@@ -64,3 +64,15 @@ func TestDecodeSourceFileRejectsURLUserInfo(t *testing.T) {
 	input := strings.Replace(validSources, "https://example.org/list.txt", "https://user:pass@example.org/list.txt", 1)
 	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil { t.Fatal("expected URL user info error") }
 }
+
+func TestDecodeSourceFileRequiresAttributionWhenLicenseDemandsIt(t *testing.T) {
+	input := strings.Replace(validSources, "enabled: false", "enabled: true", 1)
+	input = strings.Replace(input, "attribution_required: false", "attribution_required: true", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected missing attribution statement error")
+	}
+	input = strings.Replace(input, "attribution_required: true", "attribution_required: true\n      attribution: \"Example feed authors\"", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err != nil {
+		t.Fatalf("expected valid attribution statement, got %v", err)
+	}
+}
