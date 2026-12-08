@@ -67,7 +67,7 @@ func LoadSourceState(root, sourceID string) (SourceState, error) {
 	return state, nil
 }
 
-func validSHA256(value string) bool {
+func validateParsedStats(parsed ParsedList) error {\n\tunique := len(parsed.Domains) + len(parsed.Prefixes)\n\tif parsed.Stats.InputEntries <= 0 || parsed.Stats.UniqueEntries <= 0 ||\n\t\tparsed.Stats.Duplicates < 0 || parsed.Stats.UniqueEntries != unique ||\n\t\tparsed.Stats.InputEntries != parsed.Stats.UniqueEntries+parsed.Stats.Duplicates {\n\t\treturn fmt.Errorf("parsed source statistics do not match stored entries")\n\t}\n\treturn nil\n}\n\nfunc validSHA256(value string) bool {
 	if len(value) != 64 {
 		return false
 	}
