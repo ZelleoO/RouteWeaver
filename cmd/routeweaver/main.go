@@ -73,7 +73,7 @@ func main() {
 		if selected == nil {
 			fail(fmt.Errorf("source %q was not found", os.Args[2]))
 		}
-		result, err := sources.IngestSource(context.Background(), root, *selected, registry.Settings)
+		result, err := sources.IngestWithFallback(context.Background(), root, *selected, registry.Settings)
 		if err != nil {
 			fail(err)
 		}
