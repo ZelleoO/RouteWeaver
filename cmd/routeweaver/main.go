@@ -116,7 +116,7 @@ func main() {
 			}
 			inputs = append(inputs, aggregate.SourceData{
 				SourceID: source.ID, Category: source.Category, Format: state.Format,
-	\t\t\tUpdatedAt: state.UpdatedAt.UTC().Format(time.RFC3339), RawSHA256: state.RawSHA256, Parsed: state.Parsed,
+				UpdatedAt: state.UpdatedAt.UTC().Format(time.RFC3339), RawSHA256: state.RawSHA256, Parsed: state.Parsed,
 			})
 		}
 		if len(inputs) == 0 {
