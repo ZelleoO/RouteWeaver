@@ -20,7 +20,7 @@ RouteWeaver объединяет данные из нескольких исто
 - генерация Xray routing JSON с пользовательскими outbound tags и явным DIRECT fallback;
 - CLI для проверки конфигураций, списков и объяснения маршрута.
 
-Генерация GeoSite/GeoIP `.dat`, полноценный автоматический multi-source update workflow и выпуск готовых бинарных релизов ещё впереди. Xray routing JSON проверяется отдельным smoke test через закреплённый Xray-core v26.11.9.
+Гибридный workflow ежедневного обновления и публикации наборов данных уже реализован, но намеренно не запускает сборку без `config/sources.yaml` с проверенными источниками и лицензиями. Генерация GeoSite/GeoIP `.dat`, генерация полной DNS-конфигурации Xray и выпуск готовых бинарных релизов CLI остаются следующими этапами. Xray routing JSON проверяется отдельным smoke test через закреплённый Xray-core v26.11.9.
 
 ## Политика маршрутизации v1
 
@@ -28,7 +28,7 @@ RouteWeaver объединяет данные из нескольких исто
 
 1. Системные и защитные правила.
 2. `blocked` → `BLOCK` — пользовательский запрет соединения.
-3. `private` → `DIRECT` — локальные и частные сети.
+3. `private` → `DIRECT` — локальные, частные и специальные адресные диапазоны, включая multicast и unspecified.
 4. `force-vpn` → настроенный VPN outbound.
 5. `force-direct` → `DIRECT`.
 6. Географические списки `blocked-domains`, `blocked-ipv4`, `blocked-ipv6` → VPN outbound.
