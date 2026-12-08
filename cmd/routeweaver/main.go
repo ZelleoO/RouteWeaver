@@ -243,8 +243,8 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 			resolved++
 		}
 	}
-	fmt.Printf("OK: build completed. Sources: %d; resolved conflicts: %d\nAggregation: %s\nXray routing: %s\nManifest: %s\n",
-		len(inputs), resolved, written.AggregationPath, written.XrayRoutingPath, written.ManifestPath)
+	fmt.Printf("OK: build completed. Sources: %d; resolved conflicts: %d\nAggregation: %s\nXray routing: %s\nManifest: %s\nChecksums: %s\n",
+		len(inputs), resolved, written.AggregationPath, written.XrayRoutingPath, written.ManifestPath, written.ChecksumsPath)
 	return nil
 }
 
