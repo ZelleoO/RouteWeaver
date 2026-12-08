@@ -74,6 +74,9 @@ func (p Policy) DecideIP(addr netip.Addr) Decision {
 	if prefix, ok := firstContaining(p.BlockedPrefixes, addr); ok {
 		return Decision{Action: ActionBlock, Category: CategoryBlocked, Matched: prefix.String(), Reason: "user deny rule has highest priority"}
 	}
+	if addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+		return Decision{Action: ActionDirect, Category: CategoryPrivate, Matched: addr.String(), Reason: "system-protected local or special-use address is kept DIRECT"}
+	}
 	if prefix, ok := firstContaining(p.PrivatePrefixes, addr); ok {
 		return Decision{Action: ActionDirect, Category: CategoryPrivate, Matched: prefix.String(), Reason: "private or local network is kept DIRECT"}
 	}
