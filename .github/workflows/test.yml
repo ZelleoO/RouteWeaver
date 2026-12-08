@@ -69,7 +69,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path source | Out-Null
           Expand-Archive -Path source.zip -DestinationPath source
           $root = Get-ChildItem source -Directory | Select-Object -First 1
-          Copy-Item "$($root.FullName)\\*" -Destination . -Recurse -Force
+          Copy-Item (Join-Path $root.FullName '*') -Destination . -Recurse -Force
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
