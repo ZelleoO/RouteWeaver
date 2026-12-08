@@ -116,6 +116,16 @@ func findDomainConflicts(owners map[string][]domainOwner) []Conflict {
 	var conflicts []Conflict
 	for _, domain := range domains {
 		current := owners[domain]
+		for i := 0; i < len(current); i++ {
+			for j := i + 1; j < len(current); j++ {
+				if current[i].category == current[j].category {
+					continue
+				}
+				conflicts = append(conflicts, makeConflict("domain-overlap", current[i].value, current[j].value,
+					[]string{current[i].category, current[j].category}, []string{current[i].source, current[j].source},
+					"domain rules overlap across different routing categories"))
+			}
+		}
 		ancestors := []string{domain}
 		remaining := domain
 		for {
