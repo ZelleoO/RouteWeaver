@@ -100,7 +100,10 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 			return written, err
 		}
 	}
-	geoSiteHash, geoIPHash := "", ""\n\tif len(geoSite) > 0 { sum := sha256.Sum256(geoSite); geoSiteHash = hex.EncodeToString(sum[:]) }\n\tif len(geoIP) > 0 { sum := sha256.Sum256(geoIP); geoIPHash = hex.EncodeToString(sum[:]) }\n\tmanifest := ArtifactManifest{
+	geoSiteHash, geoIPHash := "", ""
+	if len(geoSite) > 0 { sum := sha256.Sum256(geoSite); geoSiteHash = hex.EncodeToString(sum[:]) }
+	if len(geoIP) > 0 { sum := sha256.Sum256(geoIP); geoIPHash = hex.EncodeToString(sum[:]) }
+	manifest := ArtifactManifest{
 		SchemaVersion: "1.0", CanPublish: true, Sources: result.Sources,
 		DomainCounts: make(map[string]int), PrefixCounts: make(map[string]int),
 		ConflictCount: unresolvedConflicts, ResolvedConflictCount: len(result.Conflicts) - unresolvedConflicts,
