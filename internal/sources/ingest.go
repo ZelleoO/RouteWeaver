@@ -53,6 +53,9 @@ func IngestSource(ctx context.Context, root string, source config.Source, settin
 	if err != nil {
 		return IngestResult{Snapshot: snapshot}, fmt.Errorf("parse source %q (raw snapshot saved at %s): %w", source.ID, snapshot.DataPath, err)
 	}
+	if parsed.Stats.InputEntries == 0 {
+		return IngestResult{Snapshot: snapshot}, fmt.Errorf("source %q contains no entries (raw snapshot saved at %s)", source.ID, snapshot.DataPath)
+	}
 	if err := validateParsedCategory(source.Category, parsed); err != nil {
 		return IngestResult{Snapshot: snapshot}, fmt.Errorf("validate source %q (raw snapshot saved at %s): %w", source.ID, snapshot.DataPath, err)
 	}
