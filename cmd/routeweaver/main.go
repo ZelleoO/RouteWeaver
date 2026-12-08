@@ -11,7 +11,7 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
 	"github.com/ZelleoO/RouteWeaver/internal/config"
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
-	"github.com/ZelleoO/RouteWeaver/internal/sources"
+	"github.com/ZelleoO/RouteWeaver/internal/sources"\n\t"github.com/ZelleoO/RouteWeaver/internal/xray"
 )
 
 const version = "0.5.0-dev"
@@ -126,7 +126,7 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		written, err := aggregate.WriteArtifacts(root, result)
+		routingJSON, err := xray.GenerateRouting(policyConfig, result)\n\t\tif err != nil { fail(err) }\n\t\twritten, err := aggregate.WriteArtifactsWithXray(root, result, routingJSON)
 		if err != nil {
 			fail(fmt.Errorf("%w; conflict report: %s", err, written.ReportPath))
 		}
@@ -187,7 +187,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-config [path]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")
 	fmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")
-	fmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root]")
+	fmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root] [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
