@@ -43,16 +43,8 @@ func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {
 // WriteArtifactsWithXray writes a content-addressed release. Its identity
 // includes both aggregate data and generated Xray routing bytes.
 func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (WrittenArtifacts, error) {
-	buildDir := filepath.Join(root, "build")
-	if err := os.MkdirAll(buildDir, 0o750); err != nil {
-		return WrittenArtifacts{}, fmt.Errorf("create build directory: %w", err)
-	}
-	reportPath := filepath.Join(buildDir, "conflicts.json")
-	report, err := json.MarshalIndent(result.Conflicts, "", "  ")
+	reportPath, err := WriteConflictReport(root, result)
 	if err != nil {
-		return WrittenArtifacts{}, fmt.Errorf("encode conflict report: %w", err)
-	}
-	if err := replaceAtomic(reportPath, append(report, '\n'), 0o640); err != nil {
 		return WrittenArtifacts{}, err
 	}
 	written := WrittenArtifacts{ReportPath: reportPath}
@@ -134,6 +126,23 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	written.ManifestPath = manifestPath
 	written.XrayRoutingPath = xrayPath
 	return written, nil
+}
+
+
+func WriteConflictReport(root string, result Result) (string, error) {
+	buildDir := filepath.Join(root, "build")
+	if err := os.MkdirAll(buildDir, 0o750); err != nil {
+		return "", fmt.Errorf("create build directory: %w", err)
+	}
+	report, err := json.MarshalIndent(result.Conflicts, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("encode conflict report: %w", err)
+	}
+	path := filepath.Join(buildDir, "conflicts.json")
+	if err := replaceAtomic(path, append(report, '\n'), 0o640); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 func replaceAtomic(path string, data []byte, mode os.FileMode) error {
