@@ -77,8 +77,12 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		fmt.Printf("OK: source %s fetched and parsed. Entries: %d; unique: %d; duplicates: %d\nRaw snapshot: %s\n",
-			selected.ID, result.Stats.InputEntries, result.Stats.UniqueEntries, result.Stats.Duplicates, result.Snapshot.DataPath)
+		if result.UsedPrevious {
+			fmt.Printf("WARNING: source %s failed; previous successful data is being reused. Error: %s\n", selected.ID, result.LastError)
+		} else {
+			fmt.Printf("OK: source %s fetched and parsed. Entries: %d; unique: %d; duplicates: %d\nRaw snapshot: %s\n",
+				selected.ID, result.Stats.InputEntries, result.Stats.UniqueEntries, result.Stats.Duplicates, result.Snapshot.DataPath)
+		}
 	case "validate-lists":
 		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
 		if err != nil {
