@@ -193,3 +193,21 @@ func TestVerifyLatestRejectsModifiedLatestPointer(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "build", "latest.json"), []byte(`{"schema_version":"1.0","release_dir":"releases/../../outside","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`), 0o640); err != nil { t.Fatal(err) }
 	if err := VerifyLatest(root); err == nil { t.Fatal("unsafe latest release path passed verification") }
 }
+
+
+func TestVerifyLatestRejectsSymlinkedReleaseFile(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{"force-vpn": {"example.org"}}, Prefixes: map[string][]string{}, CanPublish: true}
+	written, err := WriteArtifacts(root, result)
+	if err != nil { t.Fatal(err) }
+
+	external := filepath.Join(t.TempDir(), "outside.json")
+	if err := os.WriteFile(external, []byte("{}"), 0o640); err != nil { t.Fatal(err) }
+	if err := os.Remove(written.AggregationPath); err != nil { t.Fatal(err) }
+	if err := os.Symlink(external, written.AggregationPath); err != nil {
+		t.Skipf("symlink creation is unavailable on this platform: %v", err)
+	}
+	if err := VerifyLatest(root); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("expected symlinked release file to be rejected, got: %v", err)
+	}
+}
