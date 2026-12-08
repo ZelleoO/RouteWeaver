@@ -81,3 +81,15 @@ func TestIngestWithFallbackDoesNotUseDisabledSource(t *testing.T) {
 	_, err := IngestWithFallback(context.Background(), root, source, config.SourceSettings{})
 	if err == nil { t.Fatal("disabled source must not reuse cached state") }
 }
+
+func TestIngestWithFallbackRejectsChangedCategory(t *testing.T) {
+	root := t.TempDir()
+	testSourceState(t, root)
+	source := config.Source{
+		ID: "feed-one", Enabled: true, OnError: "keep_previous",
+		URL: "https://127.0.0.1/list.txt", Format: "domain-list",
+		Category: "force-vpn",
+	}
+	_, err := IngestWithFallback(context.Background(), root, source, config.SourceSettings{FetchTimeout: "1s", MaxDownloadSizeMB: 1})
+	if err == nil { t.Fatal("expected category mismatch to reject cached state") }
+}
