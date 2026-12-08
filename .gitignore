@@ -32,3 +32,8 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# RouteWeaver generated local data (never commit raw feeds or runtime state)
+/build/
+/snapshots/
+/state/
