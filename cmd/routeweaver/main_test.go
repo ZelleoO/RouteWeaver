@@ -97,8 +97,8 @@ private_networks:
 	routingPath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "xray-routing.json")
 	routingJSON, err := os.ReadFile(routingPath)
 	if err != nil { t.Fatal(err) }
-	if !contains(string(routingJSON), "manual.example.org") {
-		t.Fatalf("manual override missing from Xray routing: %s", routingJSON)
+	if !contains(string(routingJSON), "geosite:ROUTEWEAVER_FORCE_DIRECT") {
+		t.Fatalf("manual override GeoSite selector missing from Xray routing: %s", routingJSON)
 	}
 	geoIPPath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "geoip.dat")
 	geoIP, err := os.ReadFile(geoIPPath)
