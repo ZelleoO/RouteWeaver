@@ -76,3 +76,17 @@ func TestDecodeSourceFileRequiresAttributionWhenLicenseDemandsIt(t *testing.T) {
 		t.Fatalf("expected valid attribution statement, got %v", err)
 	}
 }
+
+func TestDecodeSourceFileRejectsCredentialBearingURL(t *testing.T) {
+	input := strings.Replace(validSources, "https://example.org/list.txt", "https://example.org/list.txt?access_token=secret", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected credential-bearing source URL rejection")
+	}
+}
+
+func TestDecodeSourceFileRejectsURLUserInfo(t *testing.T) {
+	input := strings.Replace(validSources, "https://example.org/list.txt", "https://user:password@example.org/list.txt", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected URL user-info rejection")
+	}
+}
