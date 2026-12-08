@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 
@@ -55,12 +56,22 @@ func main() {
 		os.Exit(1)
 	}
 	var routingFragment struct {
-		Routing json.RawMessage `json:"routing"`
+		Routing map[string]any `json:"routing"`
 	}
 	if err := json.Unmarshal(fragment, &routingFragment); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	rules, ok := routingFragment.Routing["rules"].([]any)
+	if !ok { fmt.Fprintln(os.Stderr, "generated routing rules have unexpected type"); os.Exit(1) }
+	rules = append(rules,
+		map[string]any{"type":"field","domain":[]string{"geosite:ROUTEWEAVER_BLOCKED_DOMAINS"},"outboundTag":"vpn-out"},
+		map[string]any{"type":"field","ip":[]string{"geoip:ROUTEWEAVER_BLOCKED_IPV4"},"outboundTag":"vpn-out"},
+		map[string]any{"type":"field","ip":[]string{"geoip:ROUTEWEAVER_PRIVATE"},"outboundTag":"direct-out"},
+	)
+	routingFragment.Routing["rules"] = rules
+	routingJSON, err := json.Marshal(routingFragment.Routing)
+	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 	config := struct {
 		Log struct {
 			LogLevel string `json:"loglevel"`
@@ -77,13 +88,9 @@ func main() {
 			{"tag": "vpn-out", "protocol": "blackhole", "settings": map[string]any{}},
 			{"tag": "block-out", "protocol": "blackhole", "settings": map[string]any{}},
 		},
-		Routing: routingFragment.Routing,
+		Routing: routingJSON,
 	}
 	config.Log.LogLevel = "warning"
-	config.Routing.(map[string]any)["rules"] = append(config.Routing.(map[string]any)["rules"].([]any),
-		map[string]any{"type":"field","domain":[]string{"geosite:ROUTEWEAVER_BLOCKED_DOMAINS"},"outboundTag":"vpn-out"},
-		map[string]any{"type":"field","ip":[]string{"geoip:ROUTEWEAVER_BLOCKED_IPV4","geoip:ROUTEWEAVER_PRIVATE"},"outboundTag":"direct-out"},
-	)
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(config); err != nil {
