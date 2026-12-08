@@ -70,13 +70,15 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	if err != nil {
 		return written, fmt.Errorf("encode conflict report: %w", err)
 	}
-	aggregationDigest := sha256.Sum256(aggregation)
+	aggregationFile := append(append([]byte(nil), aggregation...), '\n')
+	reportFile := append(append([]byte(nil), report...), '\n')
+	aggregationDigest := sha256.Sum256(aggregationFile)
 	aggregationHash := hex.EncodeToString(aggregationDigest[:])
-	reportDigest := sha256.Sum256(report)
+	reportDigest := sha256.Sum256(reportFile)
 	reportHash := hex.EncodeToString(reportDigest[:])
 
 	bundleHasher := sha256.New()
-	_, _ = bundleHasher.Write(aggregation)
+	_, _ = bundleHasher.Write(aggregationFile)
 	_, _ = bundleHasher.Write([]byte{0})
 	_, _ = bundleHasher.Write(xrayRouting)
 	bundleHash := hex.EncodeToString(bundleHasher.Sum(nil))
@@ -113,23 +115,24 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	if err != nil {
 		return written, fmt.Errorf("encode aggregation manifest: %w", err)
 	}
+	manifestFile := append(append([]byte(nil), manifestBytes...), '\n')
 	aggregationPath := filepath.Join(releaseDir, "aggregation.json")
 	manifestPath := filepath.Join(releaseDir, "manifest.json")
 	conflictReleasePath := filepath.Join(releaseDir, "conflicts.json")
-	if err := replaceAtomic(aggregationPath, append(aggregation, '\n'), 0o640); err != nil {
+	if err := replaceAtomic(aggregationPath, aggregationFile, 0o640); err != nil {
 		return written, err
 	}
-	if err := replaceAtomic(manifestPath, append(manifestBytes, '\n'), 0o640); err != nil {
+	if err := replaceAtomic(manifestPath, manifestFile, 0o640); err != nil {
 		return written, err
 	}
-	if err := replaceAtomic(conflictReleasePath, append(report, '\n'), 0o640); err != nil {
+	if err := replaceAtomic(conflictReleasePath, reportFile, 0o640); err != nil {
 		return written, err
 	}
 
 	checksumFiles := map[string][]byte{
-		"aggregation.json": append(aggregation, '\n'),
-		"conflicts.json": append(report, '\n'),
-		"manifest.json": append(manifestBytes, '\n'),
+		"aggregation.json": aggregationFile,
+		"conflicts.json": reportFile,
+		"manifest.json": manifestFile,
 	}
 	if len(xrayRouting) > 0 {
 		checksumFiles["xray-routing.json"] = xrayRouting
