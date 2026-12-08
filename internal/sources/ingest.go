@@ -11,6 +11,7 @@ import (
 
 type IngestResult struct {
 	Snapshot SavedSnapshot
+	Parsed   ParsedList
 	Stats    ParseStats
 }
 
