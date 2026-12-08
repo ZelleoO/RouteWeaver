@@ -1,1 +1,1 @@
-# User-defined IPv6 addresses or CIDR networks that must be blocked.
+# Geographic blocked IPv6/CIDR entries. Matching destinations are routed through VPN.
