@@ -1,0 +1,61 @@
+name: Update routing data
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: routeweaver-source-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Fetch, validate and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download repository source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" \
+            --output source.zip
+          mkdir source
+          unzip -q source.zip -d source
+          root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cp -a "$root"/. .
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+      - name: Resolve dependencies
+        run: go mod tidy
+      - name: Update enabled sources
+        id: update
+        run: |
+          if [ ! -f config/sources.yaml ]; then
+            echo "No config/sources.yaml found. Scheduled update is intentionally skipped."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          policy="config/policy.example.yaml"
+          if [ -f config/policy.yaml ]; then
+            policy="config/policy.yaml"
+          fi
+          go run ./cmd/routeweaver update config/sources.yaml . "$policy"
+      - name: Upload build and conflict report
+        if: always() && steps.update.outputs.skipped != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: routeweaver-update-${{ github.run_number }}
+          path: |
+            build/
+            state/sources/
+          if-no-files-found: ignore
+          retention-days: 14
