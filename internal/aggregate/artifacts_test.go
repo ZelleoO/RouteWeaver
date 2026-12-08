@@ -1,7 +1,9 @@
 package aggregate
 
 import (
-	"crypto/sha256"\n\t"encoding/hex"\n\t"encoding/json"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
