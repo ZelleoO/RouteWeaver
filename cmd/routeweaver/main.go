@@ -201,7 +201,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-config [path]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")
 	fmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")
-	fmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root] [policy.yaml] [policy.yaml]")
+	fmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root] [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
