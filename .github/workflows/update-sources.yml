@@ -102,21 +102,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          branch="routeweaver/source-review-${{ github.run_number }}"
-          report_path="reports/source-conflicts/run-${{ github.run_number }}.json"
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f "ref=refs/heads/$branch" \
-            -f "sha=$GITHUB_SHA"
-          encoded_report="$(base64 -w0 build/conflicts.json)"
-          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/$report_path" \
-            -f "message=Add source conflict review report" \
-            -f "content=$encoded_report" \
-            -f "branch=$branch"
-          gh api --method POST "repos/$GITHUB_REPOSITORY/pulls" \
-            -f "title=[RouteWeaver] Review conflicting source updates" \
-            -f "head=$branch" \
-            -f "base=main" \
-            -f "body=Automated source update detected ${{ steps.update.outputs.unresolved }} unresolved conflict(s). Review the attached report at $report_path. No routing data release was published; the previous successful release remains current."
+          conflict_hash="$(sha256sum build/conflicts.json | cut -c1-12)"
+          branch="routeweaver-review-$conflict_hash"
+          report_path="reports/source-conflicts/$conflict_hash.json"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" >/dev/null 2>&1; then
+            file_sha="$(gh api "repos/$GITHUB_REPOSITORY/contents/$report_path?ref=$branch" --jq '.sha' 2>/dev/null || true)"
+            if [ -n "$file_sha" ]; then
+              encoded_report="$(base64 -w0 build/conflicts.json)"
+              gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/$report_path" \
+                -f "message=Refresh source conflict review report" \
+                -f "content=$encoded_report" \
+                -f "sha=$file_sha" \
+                -f "branch=$branch"
+            fi
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=refs/heads/$branch" \
+              -f "sha=$GITHUB_SHA"
+            encoded_report="$(base64 -w0 build/conflicts.json)"
+            gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/$report_path" \
+              -f "message=Add source conflict review report" \
+              -f "content=$encoded_report" \
+              -f "branch=$branch"
+          fi
+          existing_pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY:$branch" --jq '.[0].number // empty')"
+          if [ -z "$existing_pr" ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/pulls" \
+              -f "title=[RouteWeaver] Review conflicting source updates" \
+              -f "head=$branch" \
+              -f "base=main" \
+              -f "body=Automated source update detected ${{ steps.update.outputs.unresolved }} unresolved conflict(s). Review the report at $report_path. No routing data release was published; the previous successful release remains current."
+          else
+            echo "Updated existing review PR #$existing_pr."
+          fi
       - name: Upload build and conflict report
         if: always() && steps.update.outputs.skipped != 'true'
         uses: actions/upload-artifact@v4
