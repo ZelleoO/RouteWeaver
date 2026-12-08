@@ -47,26 +47,20 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	}
 
 	var rules []RoutingRule
-	appendRules := func(tag, outbound string, domains, ips []string) {
-		domains = domainPatterns(domains)
-		ips = uniqueSorted(ips)
-		if len(domains) > 0 {
-			rules = append(rules, RoutingRule{
-				RuleTag: tag + "-domains", Domain: domains, OutboundTag: outbound,
-			})
-		}
-		if len(ips) > 0 {
-			rules = append(rules, RoutingRule{
-				RuleTag: tag + "-ip", IP: ips, OutboundTag: outbound,
-			})
-		}
+	appendGeoSite := func(tag, outbound, category string, domains []string) {
+		if len(domains) == 0 { return }
+		rules = append(rules, RoutingRule{RuleTag: tag, Domain: []string{"geosite:" + category}, OutboundTag: outbound})
+	}
+	appendGeoIP := func(tag, outbound, category string, prefixes []string) {
+		if len(prefixes) == 0 { return }
+		rules = append(rules, RoutingRule{RuleTag: tag, IP: []string{"geoip:" + category}, OutboundTag: outbound})
 	}
 
 	// 1. User deny rules always precede manual route exceptions.
-	appendRules("rw-user-block", block, data.Domains["blocked"], data.Prefixes["blocked"])
+	appendGeoSite("rw-user-block-domains", block, "ROUTEWEAVER_BLOCKED", data.Domains["blocked"])
+	appendGeoIP("rw-user-block-ip", block, "ROUTEWEAVER_BLOCKED", data.Prefixes["blocked"])
 
-	// 2. Local/private networks are protected and kept DIRECT.
-	privateIPs := append(append([]string{}, policy.Private.IPv4...), policy.Private.IPv6...)
+	// 2. Local/private domains remain inline; private IP ranges are in GeoIP.
 	privateDomains := []string{
 		"lan", "localdomain", "example", "invalid", "localhost",
 		"test", "local", "home.arpa", "internal",
@@ -75,16 +69,19 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	rules = append(rules, RoutingRule{
 		RuleTag: "rw-private-domains", Domain: privateDomainPatterns(privateDomains), OutboundTag: direct,
 	})
-	appendRules("rw-private", direct, nil, privateIPs)
+	privateIPs := append(append([]string{}, policy.Private.IPv4...), policy.Private.IPv6...)
+	appendGeoIP("rw-private-ip", direct, "ROUTEWEAVER_PRIVATE", privateIPs)
 
 	// 3-4. Explicit administrator overrides.
-	appendRules("rw-force-vpn", vpn, data.Domains["force-vpn"], data.Prefixes["force-vpn"])
-	appendRules("rw-force-direct", direct, data.Domains["force-direct"], data.Prefixes["force-direct"])
+	appendGeoSite("rw-force-vpn-domains", vpn, "ROUTEWEAVER_FORCE_VPN", data.Domains["force-vpn"])
+	appendGeoIP("rw-force-vpn-ip", vpn, "ROUTEWEAVER_FORCE_VPN", data.Prefixes["force-vpn"])
+	appendGeoSite("rw-force-direct-domains", direct, "ROUTEWEAVER_FORCE_DIRECT", data.Domains["force-direct"])
+	appendGeoIP("rw-force-direct-ip", direct, "ROUTEWEAVER_FORCE_DIRECT", data.Prefixes["force-direct"])
 
-	// 5. Geographical block lists are sent through the VPN EXIT.
-	appendRules("rw-geo-block-domains", vpn, data.Domains["blocked-domains"], nil)
-	appendRules("rw-geo-block-ipv4", vpn, nil, data.Prefixes["blocked-ipv4"])
-	appendRules("rw-geo-block-ipv6", vpn, nil, data.Prefixes["blocked-ipv6"])
+	// 5. Geographic block lists are sent through the VPN EXIT.
+	appendGeoSite("rw-geo-block-domains", vpn, "ROUTEWEAVER_BLOCKED_DOMAINS", data.Domains["blocked-domains"])
+	appendGeoIP("rw-geo-block-ipv4", vpn, "ROUTEWEAVER_BLOCKED_IPV4", data.Prefixes["blocked-ipv4"])
+	appendGeoIP("rw-geo-block-ipv6", vpn, "ROUTEWEAVER_BLOCKED_IPV6", data.Prefixes["blocked-ipv6"])
 
 	// Explicit catch-all: do not depend on the first outbound's position.
 	rules = append(rules, RoutingRule{
