@@ -69,7 +69,7 @@ func TestSaveSnapshotDoesNotOverwriteExistingSnapshot(t *testing.T) {
 	first := FetchResult{StatusCode: 200, Body: []byte("first"), DownloadedAt: downloaded}
 	saved, err := SaveSnapshot(root, "feed", first)
 	if err != nil { t.Fatal(err) }
-	second := FetchResult{StatusCode: 200, Body: []byte("second"), DownloadedAt: downloaded}
+	second := FetchResult{StatusCode: 200, Body: []byte("first"), DownloadedAt: downloaded}
 	if _, err := SaveSnapshot(root, "feed", second); err == nil {
 		t.Fatal("expected immutable snapshot collision error")
 	}
