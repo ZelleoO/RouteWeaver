@@ -5,7 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
-	"path/filepath"\n\t"runtime"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,9 @@ func TestSaveSnapshotRejectsEmptyOrFailedResponse(t *testing.T) {
 }
 
 func TestSaveSnapshotUsesPrivateFilePermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are not enforced on Windows")
+	}
 	saved, err := SaveSnapshot(t.TempDir(), "feed", FetchResult{StatusCode: 200, Body: []byte("data")})
 	if err != nil { t.Fatal(err) }
 	info, err := os.Stat(saved.DataPath)
