@@ -117,6 +117,9 @@ func IngestWithFallback(ctx context.Context, root string, source config.Source, 
 	if stateErr != nil {
 		return IngestResult{}, fmt.Errorf("source %q failed (%v) and no usable previous state exists: %w", source.ID, err, stateErr)
 	}
+	if previous.Category != source.Category || previous.Format != source.Format {
+		return IngestResult{}, fmt.Errorf("source %q failed and previous state category/format no longer matches configuration", source.ID)
+	}
 	return IngestResult{
 		Parsed: previous.Parsed, Stats: previous.Parsed.Stats,
 		UsedPrevious: true, LastError: err.Error(),
