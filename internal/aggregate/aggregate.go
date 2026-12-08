@@ -18,6 +18,7 @@ type SourceData struct {
 	RawSHA256 string
 	LicenseName string
 	LicenseURL string
+	Attribution string
 	AttributionRequired bool
 	RedistributionAllowed bool
 	Parsed sources.ParsedList
@@ -32,6 +33,7 @@ type SourceInfo struct {
 	RawSHA256 string `json:"raw_sha256,omitempty"`
 	LicenseName string `json:"license_name,omitempty"`
 	LicenseURL string `json:"license_url,omitempty"`
+	Attribution string `json:"attribution,omitempty"`
 	AttributionRequired bool `json:"attribution_required"`
 	RedistributionAllowed bool `json:"redistribution_allowed"`
 	DomainCount int `json:"domain_count"`
@@ -89,7 +91,7 @@ func Build(inputs []SourceData) (Result, error) {
 		info := SourceInfo{
 			SourceID: input.SourceID, Category: input.Category, Format: input.Format,
 			URL: input.URL, UpdatedAt: input.UpdatedAt, RawSHA256: input.RawSHA256,
-			LicenseName: input.LicenseName, LicenseURL: input.LicenseURL,
+			LicenseName: input.LicenseName, LicenseURL: input.LicenseURL, Attribution: input.Attribution,
 			AttributionRequired: input.AttributionRequired, RedistributionAllowed: input.RedistributionAllowed,
 			DomainCount: len(input.Parsed.Domains), PrefixCount: len(input.Parsed.Prefixes),
 		}
