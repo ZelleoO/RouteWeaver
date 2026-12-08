@@ -21,6 +21,7 @@ type SourceData struct {
 	Attribution string
 	AttributionRequired bool
 	RedistributionAllowed bool
+	Manual bool
 	Parsed sources.ParsedList
 }
 
@@ -36,41 +37,46 @@ type SourceInfo struct {
 	Attribution string `json:"attribution,omitempty"`
 	AttributionRequired bool `json:"attribution_required"`
 	RedistributionAllowed bool `json:"redistribution_allowed"`
+	Manual bool `json:"manual,omitempty"`
 	DomainCount int `json:"domain_count"`
 	PrefixCount int `json:"prefix_count"`
 }
 
 type Conflict struct {
-	Kind       string   `json:"kind"`
-	Entry      string   `json:"entry"`
-	OtherEntry string   `json:"other_entry,omitempty"`
+	Kind string `json:"kind"`
+	Entry string `json:"entry"`
+	OtherEntry string `json:"other_entry,omitempty"`
 	Categories []string `json:"categories"`
-	Sources    []string `json:"sources"`
-	Reason     string   `json:"reason"`
+	Sources []string `json:"sources"`
+	Reason string `json:"reason"`
+	Resolved bool `json:"resolved"`
+	WinnerCategory string `json:"winner_category,omitempty"`
 }
 
 type Result struct {
-	Sources    []SourceInfo        `json:"sources"`
-	Domains    map[string][]string `json:"domains"`
-	Prefixes   map[string][]string `json:"prefixes"`
-	Conflicts  []Conflict          `json:"conflicts"`
-	CanPublish bool                `json:"can_publish"`
+	Sources []SourceInfo `json:"sources"`
+	Domains map[string][]string `json:"domains"`
+	Prefixes map[string][]string `json:"prefixes"`
+	Conflicts []Conflict `json:"conflicts"`
+	CanPublish bool `json:"can_publish"`
 }
 
 type domainOwner struct {
 	category string
-	source   string
-	value    string
+	source string
+	value string
+	manual bool
 }
 
 type prefixOwner struct {
 	category string
-	source   string
-	prefix   netip.Prefix
+	source string
+	prefix netip.Prefix
+	manual bool
 }
 
-// Build aggregates validated source data. Cross-category overlaps are reported
-// as unresolved conflicts and block publication until an operator reviews them.
+// Build aggregates validated source data. Conflicts between external sources
+// require review; explicit local overrides are resolved by the declared policy order.
 func Build(inputs []SourceData) (Result, error) {
 	result := Result{
 		Sources: make([]SourceInfo, 0, len(inputs)),
@@ -93,7 +99,7 @@ func Build(inputs []SourceData) (Result, error) {
 			URL: input.URL, UpdatedAt: input.UpdatedAt, RawSHA256: input.RawSHA256,
 			LicenseName: input.LicenseName, LicenseURL: input.LicenseURL, Attribution: input.Attribution,
 			AttributionRequired: input.AttributionRequired, RedistributionAllowed: input.RedistributionAllowed,
-			DomainCount: len(input.Parsed.Domains), PrefixCount: len(input.Parsed.Prefixes),
+			Manual: input.Manual, DomainCount: len(input.Parsed.Domains), PrefixCount: len(input.Parsed.Prefixes),
 		}
 		result.Sources = append(result.Sources, info)
 		for _, domain := range input.Parsed.Domains {
@@ -101,7 +107,9 @@ func Build(inputs []SourceData) (Result, error) {
 				return Result{}, fmt.Errorf("source %q contains an empty normalized domain", input.SourceID)
 			}
 			result.Domains[input.Category] = append(result.Domains[input.Category], domain)
-			domainOwners[domain] = append(domainOwners[domain], domainOwner{category: input.Category, source: input.SourceID, value: domain})
+			domainOwners[domain] = append(domainOwners[domain], domainOwner{
+				category: input.Category, source: input.SourceID, value: domain, manual: input.Manual,
+			})
 		}
 		for _, prefix := range input.Parsed.Prefixes {
 			if !prefix.IsValid() {
@@ -109,7 +117,9 @@ func Build(inputs []SourceData) (Result, error) {
 			}
 			prefix = prefix.Masked()
 			result.Prefixes[input.Category] = append(result.Prefixes[input.Category], prefix.String())
-			prefixOwners = append(prefixOwners, prefixOwner{category: input.Category, source: input.SourceID, prefix: prefix})
+			prefixOwners = append(prefixOwners, prefixOwner{
+				category: input.Category, source: input.SourceID, prefix: prefix, manual: input.Manual,
+			})
 		}
 	}
 
@@ -134,7 +144,13 @@ func Build(inputs []SourceData) (Result, error) {
 		}
 		return result.Conflicts[i].OtherEntry < result.Conflicts[j].OtherEntry
 	})
-	result.CanPublish = len(result.Conflicts) == 0
+	result.CanPublish = true
+	for _, conflict := range result.Conflicts {
+		if !conflict.Resolved {
+			result.CanPublish = false
+			break
+		}
+	}
 	return result, nil
 }
 
@@ -156,12 +172,9 @@ func findDomainConflicts(owners map[string][]domainOwner) []Conflict {
 		current := owners[domain]
 		for i := 0; i < len(current); i++ {
 			for j := i + 1; j < len(current); j++ {
-				if current[i].category == current[j].category {
-					continue
+				if conflict, ok := resolveDomainPair(current[i], current[j]); ok {
+					conflicts = append(conflicts, conflict)
 				}
-				conflicts = append(conflicts, makeConflict("domain-overlap", current[i].value, current[j].value,
-					[]string{current[i].category, current[j].category}, []string{current[i].source, current[j].source},
-					"domain rules overlap across different routing categories"))
 			}
 		}
 		remaining := domain
@@ -173,18 +186,33 @@ func findDomainConflicts(owners map[string][]domainOwner) []Conflict {
 			remaining = remaining[index+1:]
 			for _, prior := range seen[remaining] {
 				for _, now := range current {
-					if prior.category == now.category {
-						continue
+					if conflict, ok := resolveDomainPair(prior, now); ok {
+						conflicts = append(conflicts, conflict)
 					}
-					conflicts = append(conflicts, makeConflict("domain-overlap", prior.value, now.value,
-						[]string{prior.category, now.category}, []string{prior.source, now.source},
-						"domain rules overlap across different routing categories"))
 				}
 			}
 		}
 		seen[domain] = append(seen[domain], current...)
 	}
 	return conflicts
+}
+
+func resolveDomainPair(a, b domainOwner) (Conflict, bool) {
+	if a.category == b.category {
+		return Conflict{}, false
+	}
+	resolved := a.manual || b.manual
+	reason := "different external source categories overlap; manual review is required"
+	winner := ""
+	if resolved {
+		winner = higherPriorityCategory(a.category, b.category)
+		reason = "local override participates; configured routing precedence determines the winning category"
+	}
+	conflict := makeConflict("domain-overlap", a.value, b.value,
+		[]string{a.category, b.category}, []string{a.source, b.source}, reason)
+	conflict.Resolved = resolved
+	conflict.WinnerCategory = winner
+	return conflict, true
 }
 
 func findPrefixConflicts(owners []prefixOwner) []Conflict {
@@ -208,14 +236,34 @@ func findPrefixConflicts(owners []prefixOwner) []Conflict {
 				if prior.category == current.category {
 					continue
 				}
-				conflicts = append(conflicts, makeConflict("ip-overlap", prior.prefix.String(), current.prefix.String(),
-					[]string{prior.category, current.category}, []string{prior.source, current.source},
-					"IP prefixes overlap across different routing categories"))
+				resolved := prior.manual || current.manual
+				reason := "different external source categories overlap; manual review is required"
+				winner := ""
+				if resolved {
+					winner = higherPriorityCategory(prior.category, current.category)
+					reason = "local override participates; configured routing precedence determines the winning category"
+				}
+				conflict := makeConflict("ip-overlap", prior.prefix.String(), current.prefix.String(),
+					[]string{prior.category, current.category}, []string{prior.source, current.source}, reason)
+				conflict.Resolved = resolved
+				conflict.WinnerCategory = winner
+				conflicts = append(conflicts, conflict)
 			}
 		}
 		seen[current.prefix] = append(seen[current.prefix], current)
 	}
 	return conflicts
+}
+
+func higherPriorityCategory(a, b string) string {
+	priority := map[string]int{
+		"blocked": 0, "private": 1, "force-vpn": 2, "force-direct": 3,
+		"blocked-domains": 4, "blocked-ipv4": 4, "blocked-ipv6": 4,
+	}
+	if priority[a] <= priority[b] {
+		return a
+	}
+	return b
 }
 
 func makeConflict(kind, entry, other string, categories, sources []string, reason string) Conflict {
