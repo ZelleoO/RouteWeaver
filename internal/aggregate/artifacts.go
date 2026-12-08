@@ -10,14 +10,14 @@ import (
 )
 
 type ArtifactManifest struct {
-	SchemaVersion string         `json:"schema_version"`
-	CanPublish    bool           `json:"can_publish"`
-	Sources       []SourceInfo   `json:"sources"`
-	DomainCounts  map[string]int `json:"domain_counts"`
-	PrefixCounts  map[string]int `json:"prefix_counts"`
-	ConflictCount int            `json:"conflict_count"`
-	SHA256        string         `json:"sha256,omitempty"`
-	XrayRoutingSHA256 string `json:"xray_routing_sha256,omitempty"`
+	SchemaVersion     string         `json:"schema_version"`
+	CanPublish        bool           `json:"can_publish"`
+	Sources           []SourceInfo   `json:"sources"`
+	DomainCounts      map[string]int `json:"domain_counts"`
+	PrefixCounts      map[string]int `json:"prefix_counts"`
+	ConflictCount     int            `json:"conflict_count"`
+	SHA256            string         `json:"sha256,omitempty"`
+	XrayRoutingSHA256 string         `json:"xray_routing_sha256,omitempty"`
 }
 
 type LatestArtifact struct {
@@ -33,12 +33,14 @@ type WrittenArtifacts struct {
 	XrayRoutingPath string
 }
 
-// WriteArtifacts always writes a conflict report. A successful aggregation is
-// written to a versioned directory, then made current via an atomic pointer.
+// WriteArtifacts writes aggregate data without an Xray routing fragment.
 func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {
 	return WriteArtifactsWithXray(root, result, nil)
 }
 
+// WriteArtifactsWithXray always writes a conflict report. A successful
+// aggregation and optional Xray fragment are written to a versioned directory.
+// The latest pointer is updated only after all release files are in place.
 func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (WrittenArtifacts, error) {
 	buildDir := filepath.Join(root, "build")
 	if err := os.MkdirAll(buildDir, 0o750); err != nil {
@@ -63,15 +65,26 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	}
 	digest := sha256.Sum256(aggregation)
 	hash := hex.EncodeToString(digest[:])
-	releaseName := hash
-	releaseDir := filepath.Join(buildDir, "releases", releaseName)
+	releaseDir := filepath.Join(buildDir, "releases", hash)
 	if err := os.MkdirAll(releaseDir, 0o750); err != nil {
 		return written, fmt.Errorf("create versioned release directory: %w", err)
 	}
+
+	xrayHash := ""
+	xrayPath := ""
+	if len(xrayRouting) > 0 {
+		sum := sha256.Sum256(xrayRouting)
+		xrayHash = hex.EncodeToString(sum[:])
+		xrayPath = filepath.Join(releaseDir, "xray-routing.json")
+		if err := replaceAtomic(xrayPath, xrayRouting, 0o640); err != nil {
+			return written, err
+		}
+	}
+
 	manifest := ArtifactManifest{
 		SchemaVersion: "1.0", CanPublish: true, Sources: result.Sources,
 		DomainCounts: make(map[string]int), PrefixCounts: make(map[string]int),
-		ConflictCount: 0, SHA256: hash,
+		ConflictCount: 0, SHA256: hash, XrayRoutingSHA256: xrayHash,
 	}
 	for category, values := range result.Domains {
 		manifest.DomainCounts[category] = len(values)
@@ -91,7 +104,11 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	if err := replaceAtomic(manifestPath, append(manifestBytes, '\n'), 0o640); err != nil {
 		return written, err
 	}
-	latest := LatestArtifact{SchemaVersion: "1.0", ReleaseDir: filepath.ToSlash(filepath.Join("releases", releaseName)), SHA256: hash}
+	latest := LatestArtifact{
+		SchemaVersion: "1.0",
+		ReleaseDir: filepath.ToSlash(filepath.Join("releases", hash)),
+		SHA256: hash,
+	}
 	latestBytes, err := json.MarshalIndent(latest, "", "  ")
 	if err != nil {
 		return written, fmt.Errorf("encode latest artifact pointer: %w", err)
@@ -101,6 +118,7 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	}
 	written.AggregationPath = aggregationPath
 	written.ManifestPath = manifestPath
+	written.XrayRoutingPath = xrayPath
 	return written, nil
 }
 
