@@ -9,7 +9,8 @@ import (
 	"time"
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
-	"github.com/ZelleoO/RouteWeaver/internal/config"\n\t"github.com/ZelleoO/RouteWeaver/internal/geodata"
+	"github.com/ZelleoO/RouteWeaver/internal/config"
+	"github.com/ZelleoO/RouteWeaver/internal/geodata"
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
 	"github.com/ZelleoO/RouteWeaver/internal/xray"
@@ -233,7 +234,11 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 	if err != nil {
 		return err
 	}
-	geoAssets, err := geodata.Encode(result)\n\tif err != nil { return fmt.Errorf("generate Xray GeoData: %w", err) }\n\twritten, err := aggregate.WriteArtifactsWithAssets(root, result, routingJSON, geoAssets.GeoSite, geoAssets.GeoIP)
+	geoAssets, err := geodata.Encode(result)
+	if err != nil {
+		return fmt.Errorf("generate Xray GeoData: %w", err)
+	}
+	written, err := aggregate.WriteArtifactsWithAssets(root, result, routingJSON, geoAssets.GeoSite, geoAssets.GeoIP)
 	if err != nil {
 		return fmt.Errorf("%w; conflict report: %s", err, written.ReportPath)
 	}
