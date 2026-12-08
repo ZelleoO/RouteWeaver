@@ -19,9 +19,9 @@ RouteWeaver объединяет данные из нескольких исто
 - версионированное сохранение агрегатов с атомарным указателем на последнюю успешную сборку;
 - генерация Xray routing JSON с пользовательскими outbound tags и явным DIRECT fallback;
 - генерация Xray-совместимых GeoSite/GeoIP protobuf assets с контрольными суммами;
-- CLI для проверки конфигураций, списков, объяснения маршрута и целостности опубликованного release.
+- CLI для проверки конфигураций, списков, объяснения маршрута, целостности release и безопасной подготовки Xray config в staging.
 
-Гибридный workflow ежедневного обновления и публикации наборов данных уже реализован, но намеренно не запускает сборку без `config/sources.yaml` с проверенными источниками и лицензиями. Production routing rules уже используют GeoSite/GeoIP selectors; CI проверяет их загрузку в Xray-core 26.11.9. CLI-команда `verify` проверяет SHA256SUMS, manifest и целостность bundle. Генерация полной DNS-конфигурации Xray, выпуск готовых бинарных релизов CLI и deployment adapter остаются следующими этапами. Xray routing JSON проверяется отдельным smoke test через закреплённый Xray-core v26.11.9.
+Гибридный workflow ежедневного обновления и публикации наборов данных уже реализован, но намеренно не запускает сборку без `config/sources.yaml` с проверенными источниками и лицензиями. Production routing rules уже используют GeoSite/GeoIP selectors; CI проверяет их загрузку в Xray-core 26.11.9. CLI-команда `verify` проверяет SHA256SUMS, manifest и целостность bundle. Генерация полной DNS-конфигурации Xray и выпуск готовых бинарных релизов CLI остаются следующими этапами. Команда `prepare-xray` уже умеет проверять outbound tags, создавать отдельный staging config с GeoData и валидировать его через указанный Xray binary; live config не меняется. Xray routing JSON проверяется отдельным smoke test через закреплённый Xray-core v26.11.9.
 
 ## Политика маршрутизации v1
 
@@ -74,6 +74,9 @@ go run ./cmd/routeweaver validate-sources
 go run ./cmd/routeweaver validate-lists
 go run ./cmd/routeweaver explain domain example.com
 go run ./cmd/routeweaver explain ip 1.1.1.1\n\n# Проверка последней опубликованной сборки\ngo run ./cmd/routeweaver verify .
+
+# Подготовка отдельной staging-конфигурации (исходный config не изменяется)
+go run ./cmd/routeweaver prepare-xray . /etc/xray/config.json /usr/local/bin/xray ./xray-staging
 ```
 
 Загрузка одного включённого источника после проверки его лицензии:
@@ -93,6 +96,7 @@ go run ./cmd/routeweaver update config/sources.yaml . config/policy.yaml
 - `internal/routing` — нормализация и Policy Engine.
 - `internal/sources` — Fetcher, парсеры, ingestion и raw snapshots.
 - `internal/aggregate` — объединение данных, конфликты и версионированные агрегаты.
+- `internal/deploy` — безопасная подготовка и проверка Xray staging без live-применения.
 - `config/` — примеры конфигурации и ручных списков.
 - `docs/` — документация и архитектурные решения.
 
