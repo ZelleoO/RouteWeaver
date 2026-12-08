@@ -64,7 +64,10 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 		len(rules[1].Domain) != 0 || len(rules[1].IP) != 1 {
 		t.Fatalf("domain and IP selectors must be separate Xray rules: %+v", rules[:2])
 	}
-	if rules[0].Domain[0] != "domain:deny.example" { t.Fatalf("domain suffix syntax missing: %+v", rules[0]) }
+	if rules[0].Domain[0] != "geosite:ROUTEWEAVER_BLOCKED" { t.Fatalf("GeoSite selector missing: %+v", rules[0]) }
+	if rules[1].IP[0] != "geoip:ROUTEWEAVER_BLOCKED" { t.Fatalf("GeoIP selector missing: %+v", rules[1]) }
+	if rules[3].IP[0] != "geoip:ROUTEWEAVER_PRIVATE" { t.Fatalf("private GeoIP selector missing: %+v", rules[3]) }
+	if rules[4].Domain[0] != "geosite:ROUTEWEAVER_FORCE_VPN" || rules[8].Domain[0] != "geosite:ROUTEWEAVER_BLOCKED_DOMAINS" { t.Fatalf("category GeoSite selectors missing: %+v", rules) }
 	last := rules[len(rules)-1]
 	if last.Network != "tcp,udp" || last.OutboundTag != "direct-out" {
 		t.Fatalf("missing explicit DIRECT fallback: %+v", last)
