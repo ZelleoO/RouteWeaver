@@ -1,0 +1,58 @@
+package sources
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/ZelleoO/RouteWeaver/internal/config"
+)
+
+type IngestResult struct {
+	Snapshot SavedSnapshot
+	Stats    ParseStats
+}
+
+// IngestSource fetches an enabled source, saves its raw response, then parses it.
+// Raw data is retained even when parsing fails, for diagnostics and audit.
+func IngestSource(ctx context.Context, root string, source config.Source, settings config.SourceSettings) (IngestResult, error) {
+	if !source.Enabled {
+		return IngestResult{}, fmt.Errorf("source %q is disabled", source.ID)
+	}
+	timeout, err := time.ParseDuration(settings.FetchTimeout)
+	if err != nil || timeout <= 0 {
+		return IngestResult{}, fmt.Errorf("invalid fetch timeout in source settings")
+	}
+	if settings.MaxDownloadSizeMB < 1 || settings.MaxDownloadSizeMB > 100 {
+		return IngestResult{}, fmt.Errorf("max_download_size_mb must be between 1 and 100")
+	}
+	fetched, err := FetchHTTPS(ctx, source.URL, FetchOptions{
+		Timeout: timeout, MaxBytes: int64(settings.MaxDownloadSizeMB) << 20,
+	})
+	if err != nil {
+		return IngestResult{}, err
+	}
+	snapshot, err := SaveSnapshot(root, source.ID, fetched)
+	if err != nil {
+		return IngestResult{}, fmt.Errorf("save raw source snapshot: %w", err)
+	}
+
+	var parsed ParsedList
+	switch source.Format {
+	case "domain-list":
+		parsed, err = ParseDomainList(bytesReader(fetched.Body))
+	case "ip-list":
+		parsed, err = ParseIPList(bytesReader(fetched.Body))
+	case "mixed-list":
+		parsed, err = ParseMixedList(bytesReader(fetched.Body))
+	default:
+		return IngestResult{Snapshot: snapshot}, fmt.Errorf("unsupported source format %q", source.Format)
+	}
+	if err != nil {
+		return IngestResult{Snapshot: snapshot}, fmt.Errorf("parse source %q (raw snapshot saved at %s): %w", source.ID, snapshot.DataPath, err)
+	}
+	if err := validateParsedCategory(source.Category, parsed); err != nil {
+		return IngestResult{Snapshot: snapshot}, fmt.Errorf("validate source %q (raw snapshot saved at %s): %w", source.ID, snapshot.DataPath, err)
+	}
+	return IngestResult{Snapshot: snapshot, Stats: parsed.Stats}, nil
+}
