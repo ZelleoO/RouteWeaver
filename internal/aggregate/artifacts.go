@@ -23,6 +23,8 @@ type ArtifactManifest struct {
 	BundleSHA256          string         `json:"bundle_sha256,omitempty"`
 	ConflictReportSHA256  string         `json:"conflict_report_sha256,omitempty"`
 	XrayRoutingSHA256     string         `json:"xray_routing_sha256,omitempty"`
+	GeoSiteSHA256         string         `json:"geosite_sha256,omitempty"`
+	GeoIPSHA256           string         `json:"geoip_sha256,omitempty"`
 }
 
 type LatestArtifact struct {
@@ -41,7 +43,7 @@ type WrittenArtifacts struct {
 
 // WriteArtifacts writes aggregate data without an Xray routing fragment.
 func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {
-	return WriteArtifactsWithXray(root, result, nil)
+	return WriteArtifactsWithAssets(root, result, nil, nil, nil)
 }
 
 // WriteArtifactsWithXray writes a content-addressed release. Its identity
@@ -98,12 +100,12 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 			return written, err
 		}
 	}
-	manifest := ArtifactManifest{
+	geoSiteHash, geoIPHash := "", ""\n\tif len(geoSite) > 0 { sum := sha256.Sum256(geoSite); geoSiteHash = hex.EncodeToString(sum[:]) }\n\tif len(geoIP) > 0 { sum := sha256.Sum256(geoIP); geoIPHash = hex.EncodeToString(sum[:]) }\n\tmanifest := ArtifactManifest{
 		SchemaVersion: "1.0", CanPublish: true, Sources: result.Sources,
 		DomainCounts: make(map[string]int), PrefixCounts: make(map[string]int),
 		ConflictCount: unresolvedConflicts, ResolvedConflictCount: len(result.Conflicts) - unresolvedConflicts,
 		SHA256: aggregationHash, BundleSHA256: bundleHash,
-		ConflictReportSHA256: reportHash, XrayRoutingSHA256: xrayHash,
+		ConflictReportSHA256: reportHash, XrayRoutingSHA256: xrayHash, GeoSiteSHA256: geoSiteHash, GeoIPSHA256: geoIPHash,
 	}
 	for category, values := range result.Domains {
 		manifest.DomainCounts[category] = len(values)
