@@ -34,7 +34,7 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	if raw := full["outbounds"]; len(raw) == 0 || json.Unmarshal(raw, &outbounds) != nil {
 		return fmt.Errorf("Xray config must contain a valid outbounds array")
 	}
-	var routing map[string]json.RawMessage
+	routing := make(map[string]json.RawMessage)
 	if raw := full["routing"]; len(raw) > 0 {
 		if err := json.Unmarshal(raw, &routing); err != nil { return fmt.Errorf("decode existing routing config: %w", err) }
 		if rules := routing["rules"]; len(rules) > 0 {
@@ -79,6 +79,8 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		entries, err := os.ReadDir(stageDir); if err != nil { return err }
 		if len(entries) != 0 { return fmt.Errorf("staging directory must be empty") }
 	} else if !os.IsNotExist(err) { return err } else if err := os.MkdirAll(stageDir, 0o750); err != nil { return err }
+	stageComplete := false
+	defer func() { if !stageComplete { _ = os.RemoveAll(stageDir) } }()
 	assetsDir := filepath.Join(stageDir, "assets")
 	if err := os.Mkdir(assetsDir, 0o750); err != nil { return fmt.Errorf("create staging assets directory: %w", err) }
 	for _, name := range []string{"geosite.dat", "geoip.dat"} {
