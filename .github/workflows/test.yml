@@ -43,5 +43,5 @@ jobs:
         run: go vet ./...
       - name: Build current platform
         run: go build ./...
-      - name: Cross-build Windows amd64
+      - name: CLI smoke tests\n        run: |\n          go run ./cmd/routeweaver validate-config\n          go run ./cmd/routeweaver validate-lists\n          go run ./cmd/routeweaver explain domain example.org\n          go run ./cmd/routeweaver explain ip 8.8.8.8\n      - name: Cross-build Windows amd64
         run: GOOS=windows GOARCH=amd64 go build -o /tmp/routeweaver.exe ./cmd/routeweaver
