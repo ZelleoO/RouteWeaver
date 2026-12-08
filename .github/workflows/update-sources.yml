@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
 
 concurrency:
   group: routeweaver-source-update
@@ -14,7 +15,7 @@ concurrency:
 
 jobs:
   update:
-    name: Fetch, validate and build
+    name: Fetch, validate and publish
     runs-on: ubuntu-latest
     steps:
       - name: Download repository source
@@ -38,6 +39,8 @@ jobs:
         run: go mod tidy
       - name: Update enabled sources
         id: update
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ ! -f config/sources.yaml ]; then
             echo "No config/sources.yaml found. Scheduled update is intentionally skipped."
@@ -48,7 +51,59 @@ jobs:
           if [ -f config/policy.yaml ]; then
             policy="config/policy.yaml"
           fi
+          set +e
           go run ./cmd/routeweaver update config/sources.yaml . "$policy"
+          status=$?
+          set -e
+          if [ -f build/conflicts.json ]; then
+            unresolved="$(jq '[.[] | select(.resolved != true)] | length' build/conflicts.json)"
+          else
+            unresolved=0
+          fi
+          if [ "$unresolved" -gt 0 ]; then
+            echo "conflicts=true" >> "$GITHUB_OUTPUT"
+            echo "unresolved=$unresolved" >> "$GITHUB_OUTPUT"
+            echo "Unresolved source conflicts detected; publication will be held for review."
+            exit 0
+          fi
+          echo "conflicts=false" >> "$GITHUB_OUTPUT"
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+      - name: Publish successful routing data release
+        if: steps.update.outputs.skipped != 'true' && steps.update.outputs.conflicts != 'true' && success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release_dir="$(jq -r '.release_dir' build/latest.json)"
+          tag="routing-data-${{ github.run_number }}"
+          gh release create "$tag" \
+            "build/$release_dir/aggregation.json" \
+            "build/$release_dir/xray-routing.json" \
+            "build/$release_dir/manifest.json" \
+            "build/conflicts.json" \
+            --title "RouteWeaver routing data ${{ github.run_number }}" \
+            --notes "Automated RouteWeaver build. Xray-core compatibility is checked in CI."
+      - name: Open review PR for unresolved source conflicts
+        if: steps.update.outputs.conflicts == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="routeweaver/source-review-${{ github.run_number }}"
+          report_path="reports/source-conflicts/run-${{ github.run_number }}.json"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/heads/$branch" \
+            -f "sha=$GITHUB_SHA"
+          encoded_report="$(base64 -w0 build/conflicts.json)"
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/$report_path" \
+            -f "message=Add source conflict review report" \
+            -f "content=$encoded_report" \
+            -f "branch=$branch"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pulls" \
+            -f "title=[RouteWeaver] Review conflicting source updates" \
+            -f "head=$branch" \
+            -f "base=main" \
+            -f "body=Automated source update detected ${{ steps.update.outputs.unresolved }} unresolved conflict(s). Review the attached report at $report_path. No routing data release was published; the previous successful release remains current."
       - name: Upload build and conflict report
         if: always() && steps.update.outputs.skipped != 'true'
         uses: actions/upload-artifact@v4
