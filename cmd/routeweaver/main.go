@@ -6,7 +6,7 @@ import (
 	"net/netip"
 	"os"
 
-	"github.com/ZelleoO/RouteWeaver/internal/routing"
+	"github.com/ZelleoO/RouteWeaver/internal/config"\n\t"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
 
 const version = "0.2.0-dev"
@@ -19,7 +19,7 @@ func main() {
 	switch os.Args[1] {
 	case "version":
 		fmt.Printf("RouteWeaver %s\n", version)
-	case "validate-lists":
+	case "validate-config":\n\t\tpath := "config/policy.example.yaml"\n\t\tif len(os.Args) == 3 { path = os.Args[2] } else if len(os.Args) > 3 { usage(); os.Exit(2) }\n\t\tif _, err := config.LoadPolicyFile(path); err != nil { fail(err) }\n\t\tfmt.Printf("OK: policy configuration %s is valid.\\n", path)\n\tcase "validate-lists":
 		policy, err := routing.LoadOverrides(".")
 		if err != nil {
 			fail(err)
@@ -71,7 +71,7 @@ func fail(err error) {
 func usage() {
 	fmt.Fprintln(os.Stderr, "Usage:")
 	fmt.Fprintln(os.Stderr, "  routeweaver version")
-	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
+	fmt.Fprintln(os.Stderr, "  routeweaver validate-config [path]")\n\tfmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
 }
