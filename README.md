@@ -107,6 +107,7 @@ go run ./cmd/routeweaver update config/sources.yaml . config/policy.yaml
 - [Конфликты и гибридная публикация](docs/conflicts-and-publication.md)
 - [Формат агрегированных артефактов](docs/build-artifacts.md)
 - [Генерация правил Xray-core](docs/xray-routing.md)
+- [Безопасное развёртывание Xray, резервное копирование и откат](docs/deployment-safety.md)
 - [Формат GeoSite/GeoIP](docs/geodata.md)
 - [Автоматическое обновление и гибридная публикация](docs/update-process.md)
 - [Политика](config/policy.example.yaml)
