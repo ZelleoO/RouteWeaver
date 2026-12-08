@@ -9,6 +9,7 @@ RouteWeaver генерирует бинарные `geosite.dat` и `geoip.dat` �
 | Категория RouteWeaver | GeoSite code | GeoIP code |
 |---|---|---|
 | `blocked` | `ROUTEWEAVER_BLOCKED` | `ROUTEWEAVER_BLOCKED` |
+| `private` | — | `ROUTEWEAVER_PRIVATE` (built-in special-use ranges + configured private networks) |
 | `force-vpn` | `ROUTEWEAVER_FORCE_VPN` | `ROUTEWEAVER_FORCE_VPN` |
 | `force-direct` | `ROUTEWEAVER_FORCE_DIRECT` | `ROUTEWEAVER_FORCE_DIRECT` |
 | `blocked-domains` | `ROUTEWEAVER_BLOCKED_DOMAINS` | — |
@@ -21,8 +22,12 @@ RouteWeaver генерирует бинарные `geosite.dat` и `geoip.dat` �
 
 `geosite.dat` и `geoip.dat` находятся рядом с `aggregation.json`, `manifest.json` и `xray-routing.json`. Их SHA-256 указывается в manifest и `SHA256SUMS`; содержимое обоих файлов входит в идентификатор bundle, поэтому изменение только GeoData создаёт новую версию артефактов.
 
-## Важное ограничение
+## Интеграция и проверка
 
-На этом этапе GeoData генерируется и публикуется как отдельные Xray-совместимые assets. Текущий routing JSON всё ещё содержит inline domain/IP selectors. Следующий этап — переключить генератор на `geosite:ROUTEWEAVER_*` и `geoip:ROUTEWEAVER_*` и проверить итоговую полную конфигурацию реальным Xray-core v26.11.9 с этими файлами в asset directory.
+CI генерирует тестовые assets и запускает закреплённый Xray-core v26.11.9 с `XRAY_LOCATION_ASSET`, проверяя загрузку пользовательских `geosite:` и `geoip:` селекторов. Это runtime smoke test формата и загрузки файлов.
+
+Основной routing JSON пока сохраняет inline domain/IP selectors. Перевод production-генератора на `geosite:ROUTEWEAVER_*` и `geoip:ROUTEWEAVER_*` остаётся отдельным следующим этапом: перед переключением нужно проверить семантику приоритетов и поведение при отсутствующем/повреждённом GeoData.
+
+`ROUTEWEAVER_PRIVATE` формируется отдельно от агрегированных источников: в него попадают встроенные защищённые special-use диапазоны и пользовательские private networks из policy. Те же эффективные диапазоны добавляются в inline private IP rules.
 
 RouteWeaver не скачивает и не перепаковывает сторонние GeoSite/GeoIP базы автоматически. Сгенерированные assets содержат только данные, прошедшие текущую агрегацию и лицензионную проверку источников.
