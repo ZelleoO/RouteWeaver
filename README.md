@@ -40,7 +40,7 @@ RouteWeaver **не** реализует VPN-протоколы, не созда�
 
 ## Быстрый старт для разработчика
 
-Требуется Go 1.23 или новее.
+Требуется Go 1.23 или новее.\n\n### Клонирование репозитория\n\nРепозиторий создан с алгоритмом объектов Git SHA-256. Для локального клонирования используйте современный Git с поддержкой SHA-256:\n\n```bash\ngit clone --object-format=sha256 https://github.com/ZelleoO/RouteWeaver.git\ncd RouteWeaver\n```\n\nОбычный SHA-1-клиент Git может завершиться ошибкой `mismatched algorithms: client sha1; server sha256`. CI проекта скачивает исходный архив через GitHub REST API, чтобы не зависеть от SHA-1 checkout actions.
 
 ```bash
 go test ./...
