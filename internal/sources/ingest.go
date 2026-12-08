@@ -100,6 +100,9 @@ func validateParsedCategory(category string, parsed ParsedList) error {
 // IngestWithFallback updates the last-known-good state or reuses it when the
 // source is configured with on_error: keep_previous.
 func IngestWithFallback(ctx context.Context, root string, source config.Source, settings config.SourceSettings) (IngestResult, error) {
+	if !source.Enabled {
+		return IngestResult{}, fmt.Errorf("source %q is disabled", source.ID)
+	}
 	result, err := IngestSource(ctx, root, source, settings)
 	if err == nil {
 		if err := SaveSourceState(root, source.ID, source.Category, source.Format, result.Snapshot, result.Parsed); err != nil {
