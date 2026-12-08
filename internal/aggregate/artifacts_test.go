@@ -174,3 +174,22 @@ func TestWriteArtifactsRejectsPartialGeoDataPair(t *testing.T) {
 		t.Fatalf("latest pointer should not be published, stat error: %v", err)
 	}
 }
+
+func TestVerifyLatestAcceptsAndDetectsTamperedRelease(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{"blocked-domains": {"example.org"}}, Prefixes: map[string][]string{"blocked-ipv4": {"203.0.113.0/24"}}, CanPublish: true}
+	site, ip := []byte("geosite-data"), []byte("geoip-data")
+	written, err := WriteArtifactsWithAssets(root, result, []byte(`{"routing":{}}`), site, ip)
+	if err != nil { t.Fatal(err) }
+	if err := VerifyLatest(root); err != nil { t.Fatalf("valid release rejected: %v", err) }
+	if err := os.WriteFile(written.GeoIPPath, []byte("tampered"), 0o640); err != nil { t.Fatal(err) }
+	if err := VerifyLatest(root); err == nil { t.Fatal("tampered GeoIP asset passed verification") }
+}
+
+func TestVerifyLatestRejectsModifiedLatestPointer(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true}
+	if _, err := WriteArtifacts(root, result); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(root, "build", "latest.json"), []byte(`{"schema_version":"1.0","release_dir":"releases/../../outside","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`), 0o640); err != nil { t.Fatal(err) }
+	if err := VerifyLatest(root); err == nil { t.Fatal("unsafe latest release path passed verification") }
+}
