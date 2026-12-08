@@ -87,17 +87,25 @@ func main() {
 				selected.ID, result.Stats.InputEntries, result.Stats.UniqueEntries, result.Stats.Duplicates, result.Snapshot.DataPath)
 		}
 	case "build":
-		if len(os.Args) > 4 {
+		if len(os.Args) > 5 {
 			usage()
 			os.Exit(2)
 		}
 		sourcesPath := "config/sources.example.yaml"
 		root := "."
+		policyPath := "config/policy.example.yaml"
 		if len(os.Args) >= 3 {
 			sourcesPath = os.Args[2]
 		}
-		if len(os.Args) == 4 {
+		if len(os.Args) >= 4 {
 			root = os.Args[3]
+		}
+		if len(os.Args) == 5 {
+			policyPath = os.Args[4]
+		}
+		policyConfig, err := config.LoadPolicyFile(policyPath)
+		if err != nil {
+			fail(err)
 		}
 		registry, err := config.LoadSourceFile(sourcesPath)
 		if err != nil {
@@ -117,7 +125,8 @@ func main() {
 			}
 			inputs = append(inputs, aggregate.SourceData{
 				SourceID: source.ID, Category: source.Category, Format: state.Format,
-				UpdatedAt: state.UpdatedAt.UTC().Format(time.RFC3339), RawSHA256: state.RawSHA256, Parsed: state.Parsed,
+				UpdatedAt: state.UpdatedAt.UTC().Format(time.RFC3339),
+				RawSHA256: state.RawSHA256, Parsed: state.Parsed,
 			})
 		}
 		if len(inputs) == 0 {
@@ -128,13 +137,15 @@ func main() {
 			fail(err)
 		}
 		routingJSON, err := xray.GenerateRouting(policyConfig, result)
-	\tif err != nil { fail(err) }
-	\twritten, err := aggregate.WriteArtifactsWithXray(root, result, routingJSON)
+		if err != nil {
+			fail(err)
+		}
+		written, err := aggregate.WriteArtifactsWithXray(root, result, routingJSON)
 		if err != nil {
 			fail(fmt.Errorf("%w; conflict report: %s", err, written.ReportPath))
 		}
-		fmt.Printf("OK: aggregate built from %d enabled sources.\nAggregation: %s\nManifest: %s\n",
-			len(inputs), written.AggregationPath, written.ManifestPath)
+		fmt.Printf("OK: aggregate built from %d enabled sources.\nAggregation: %s\nXray routing: %s\nManifest: %s\n",
+			len(inputs), written.AggregationPath, written.XrayRoutingPath, written.ManifestPath)
 	case "validate-lists":
 		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
 		if err != nil {
@@ -190,7 +201,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-config [path]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")
 	fmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")
-	fmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root] [policy.yaml]")
+	fmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root] [policy.yaml] [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
