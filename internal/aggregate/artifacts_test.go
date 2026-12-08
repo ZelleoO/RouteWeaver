@@ -5,7 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
-	"path/filepath"\n\t"strings"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
