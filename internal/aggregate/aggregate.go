@@ -10,9 +10,22 @@ import (
 )
 
 type SourceData struct {
-	SourceID string
-	Category string
-	Parsed   sources.ParsedList
+	SourceID  string
+	Category  string
+	Format    string
+	UpdatedAt string
+	RawSHA256 string
+	Parsed    sources.ParsedList
+}
+
+type SourceInfo struct {
+	SourceID    string `json:"source_id"`
+	Category    string `json:"category"`
+	Format      string `json:"format,omitempty"`
+	UpdatedAt   string `json:"updated_at,omitempty"`
+	RawSHA256   string `json:"raw_sha256,omitempty"`
+	DomainCount int    `json:"domain_count"`
+	PrefixCount int    `json:"prefix_count"`
 }
 
 type Conflict struct {
@@ -25,10 +38,11 @@ type Conflict struct {
 }
 
 type Result struct {
-	Domains   map[string][]string   `json:"domains"`
-	Prefixes  map[string][]string   `json:"prefixes"`
-	Conflicts []Conflict            `json:"conflicts"`
-	CanPublish bool                 `json:"can_publish"`
+	Sources    []SourceInfo        `json:"sources"`
+	Domains    map[string][]string `json:"domains"`
+	Prefixes   map[string][]string `json:"prefixes"`
+	Conflicts  []Conflict          `json:"conflicts"`
+	CanPublish bool                `json:"can_publish"`
 }
 
 type domainOwner struct {
@@ -47,6 +61,7 @@ type prefixOwner struct {
 // as unresolved conflicts and block publication until an operator reviews them.
 func Build(inputs []SourceData) (Result, error) {
 	result := Result{
+		Sources: make([]SourceInfo, 0, len(inputs)),
 		Domains: make(map[string][]string),
 		Prefixes: make(map[string][]string),
 		CanPublish: true,
@@ -61,6 +76,12 @@ func Build(inputs []SourceData) (Result, error) {
 		if !validCategory(input.Category) {
 			return Result{}, fmt.Errorf("source %q has unsupported category %q", input.SourceID, input.Category)
 		}
+		info := SourceInfo{
+			SourceID: input.SourceID, Category: input.Category, Format: input.Format,
+			UpdatedAt: input.UpdatedAt, RawSHA256: input.RawSHA256,
+			DomainCount: len(input.Parsed.Domains), PrefixCount: len(input.Parsed.Prefixes),
+		}
+		result.Sources = append(result.Sources, info)
 		for _, domain := range input.Parsed.Domains {
 			if strings.TrimSpace(domain) == "" {
 				return Result{}, fmt.Errorf("source %q contains an empty normalized domain", input.SourceID)
@@ -78,6 +99,9 @@ func Build(inputs []SourceData) (Result, error) {
 		}
 	}
 
+	sort.Slice(result.Sources, func(i, j int) bool {
+		return result.Sources[i].SourceID < result.Sources[j].SourceID
+	})
 	for category, values := range result.Domains {
 		result.Domains[category] = uniqueSorted(values)
 	}
@@ -126,7 +150,6 @@ func findDomainConflicts(owners map[string][]domainOwner) []Conflict {
 					"domain rules overlap across different routing categories"))
 			}
 		}
-		ancestors := []string{domain}
 		remaining := domain
 		for {
 			index := strings.IndexByte(remaining, '.')
@@ -134,10 +157,7 @@ func findDomainConflicts(owners map[string][]domainOwner) []Conflict {
 				break
 			}
 			remaining = remaining[index+1:]
-			ancestors = append(ancestors, remaining)
-		}
-		for _, ancestor := range ancestors {
-			for _, prior := range seen[ancestor] {
+			for _, prior := range seen[remaining] {
 				for _, now := range current {
 					if prior.category == now.category {
 						continue
