@@ -63,6 +63,17 @@ jobs:
         run: |
           ROUTEWEAVER_XRAY_ASSET_DIR=/tmp/routeweaver-xray-assets go run ./internal/xray/testdata > /tmp/routeweaver-xray-smoke.json
           XRAY_LOCATION_ASSET=/tmp/routeweaver-xray-assets /tmp/routeweaver-xray/xray run -test -config /tmp/routeweaver-xray-smoke.json
+      - name: End-to-end prepare-xray integration with pinned Xray
+        run: |
+          root="$(mktemp -d)"
+          mkdir -p "$root/data" "$root/stage"
+          go run ./internal/deploy/testdata "$root/data" "$root/xray-config.json"
+          go build -o "$root/routeweaver" ./cmd/routeweaver
+          "$root/routeweaver" prepare-xray "$root/data" "$root/xray-config.json" /tmp/routeweaver-xray/xray "$root/stage"
+          test -s "$root/stage/config.json"
+          test -s "$root/stage/assets/geosite.dat"
+          test -s "$root/stage/assets/geoip.dat"
+          XRAY_LOCATION_ASSET="$root/stage/assets" /tmp/routeweaver-xray/xray run -test -config "$root/stage/config.json"
       - name: Cross-build Windows amd64
         run: GOOS=windows GOARCH=amd64 go build -o /tmp/routeweaver.exe ./cmd/routeweaver
 
