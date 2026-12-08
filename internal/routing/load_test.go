@@ -48,3 +48,20 @@ func mustAddr(t *testing.T, value string) netip.Addr {
 	if err != nil { t.Fatal(err) }
 	return addr
 }
+
+func TestLoadOverridesIncludesSystemProtectedRanges(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "config", "overrides")
+	if err := os.MkdirAll(dir, 0755); err != nil { t.Fatal(err) }
+	for _, name := range []string{"blocked.txt", "blocked-domains.txt", "blocked-ipv4.txt", "blocked-ipv6.txt", "force-vpn.txt", "force-direct.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil { t.Fatal(err) }
+	}
+	p, err := LoadOverrides(root)
+	if err != nil { t.Fatal(err) }
+	for _, ip := range []string{"0.0.0.0", "224.0.0.1", "255.255.255.255", "::", "ff02::1"} {
+		got := p.DecideIP(mustAddr(t, ip))
+		if got.Action != ActionDirect || got.Category != CategoryPrivate {
+			t.Errorf("%s must be protected DIRECT, got %+v", ip, got)
+		}
+	}
+}
