@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
-	"os"
+	"os"\n\t"time"
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
 	"github.com/ZelleoO/RouteWeaver/internal/config"
@@ -114,7 +114,7 @@ func main() {
 				fail(fmt.Errorf("source %q cached state does not match configured category/format; fetch it again", source.ID))
 			}
 			inputs = append(inputs, aggregate.SourceData{
-				SourceID: source.ID, Category: source.Category, Parsed: state.Parsed,
+				SourceID: source.ID, Category: source.Category, Format: state.Format,\n\t\t\t\tUpdatedAt: state.UpdatedAt.UTC().Format(time.RFC3339), RawSHA256: state.RawSHA256, Parsed: state.Parsed,
 			})
 		}
 		if len(inputs) == 0 {
