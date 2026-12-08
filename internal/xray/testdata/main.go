@@ -61,14 +61,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	rules, ok := routingFragment.Routing["rules"].([]any)
-	if !ok { fmt.Fprintln(os.Stderr, "generated routing rules have unexpected type"); os.Exit(1) }
-	rules = append(rules,
-		map[string]any{"type":"field","domain":[]string{"geosite:ROUTEWEAVER_BLOCKED_DOMAINS"},"outboundTag":"vpn-out"},
-		map[string]any{"type":"field","ip":[]string{"geoip:ROUTEWEAVER_BLOCKED_IPV4"},"outboundTag":"vpn-out"},
-		map[string]any{"type":"field","ip":[]string{"geoip:ROUTEWEAVER_PRIVATE"},"outboundTag":"direct-out"},
-	)
-	routingFragment.Routing["rules"] = rules
+
 	routingJSON, err := json.Marshal(routingFragment.Routing)
 	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 	config := struct {
