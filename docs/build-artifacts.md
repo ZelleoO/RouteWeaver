@@ -13,12 +13,12 @@ build/
   releases/
     <content-hash-prefix>/
       aggregation.json
-      manifest.json
+      manifest.json\n      xray-routing.json
 ```
 
 - `conflicts.json` создаётся для каждого результата, в том числе неуспешного.
 - `aggregation.json` содержит детерминированные агрегированные категории.
-- `manifest.json` содержит версию схемы, список источников, категории, время последнего успешного обновления, SHA-256 исходных снимков, количество записей по категориям и SHA-256 содержимого агрегации.
+- `manifest.json` содержит версию схемы, список источников, категории, время последнего успешного обновления, SHA-256 исходных снимков, количество записей по категориям, SHA-256 агрегации и SHA-256 Xray routing JSON.\n- `xray-routing.json` — готовый фрагмент `routing` для Xray-core, построенный с использованием outbound tags из policy.
 - `latest.json` указывает на последний успешный каталог и его полный SHA-256.
 
 ## Защита последнего успешного результата
@@ -29,4 +29,4 @@ build/
 
 ## Ограничения текущего этапа
 
-CLI-команда `build` читает last-known-good состояния всех включённых источников из `state/sources/` и формирует этот агрегат.\n\nСейчас это внутренний формат агрегации RouteWeaver, а не готовые Xray GeoSite/GeoIP файлы. Генераторы Xray routing JSON, GeoSite/GeoIP, контрольных сумм релиза и проверка pinned Xray ещё впереди.
+CLI-команда `build` читает last-known-good состояния всех включённых источников из `state/sources/` и формирует этот агрегат.\n\nАгрегация и Xray routing JSON уже генерируются. GeoSite/GeoIP `.dat` файлы, автоматическая проверка через закреплённый Xray-core binary и Release packaging ещё впереди. Генераторы Xray routing JSON, GeoSite/GeoIP, контрольных сумм релиза и проверка pinned Xray ещё впереди.
