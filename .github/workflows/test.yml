@@ -61,8 +61,8 @@ jobs:
           chmod +x /tmp/routeweaver-xray/xray
       - name: Validate generated routing with Xray-core
         run: |
-          go run ./internal/xray/testdata > /tmp/routeweaver-xray-smoke.json
-          /tmp/routeweaver-xray/xray run -test -config /tmp/routeweaver-xray-smoke.json
+          ROUTEWEAVER_XRAY_ASSET_DIR=/tmp/routeweaver-xray-assets go run ./internal/xray/testdata > /tmp/routeweaver-xray-smoke.json
+          XRAY_LOCATION_ASSET=/tmp/routeweaver-xray-assets /tmp/routeweaver-xray/xray run -test -config /tmp/routeweaver-xray-smoke.json
       - name: Cross-build Windows amd64
         run: GOOS=windows GOARCH=amd64 go build -o /tmp/routeweaver.exe ./cmd/routeweaver
 
