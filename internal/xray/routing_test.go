@@ -44,7 +44,7 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 	if fragment.Routing.DomainStrategy != "IPOnDemand" { t.Fatalf("unexpected domain strategy: %s", fragment.Routing.DomainStrategy) }
 	rules := fragment.Routing.Rules
 	wantTags := []string{
-		"rw-user-block-domains", "rw-user-block-ip", "rw-private-ip",
+		"rw-user-block-domains", "rw-user-block-ip", "rw-private-domains", "rw-private-ip",
 		"rw-force-vpn-domains", "rw-force-vpn-ip",
 		"rw-force-direct-domains", "rw-force-direct-ip",
 		"rw-geo-block-domains-domains", "rw-geo-block-ipv4-ip", "rw-geo-block-ipv6-ip",
@@ -55,10 +55,11 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 		if rules[i].RuleTag != tag { t.Fatalf("rule %d tag = %q, want %q", i, rules[i].RuleTag, tag) }
 	}
 	if rules[0].OutboundTag != "blackhole-out" || rules[1].OutboundTag != "blackhole-out" ||
-		rules[2].OutboundTag != "direct-out" || rules[3].OutboundTag != "exit-out" ||
-		rules[5].OutboundTag != "direct-out" {
+		rules[2].OutboundTag != "direct-out" || rules[3].OutboundTag != "direct-out" ||
+		rules[4].OutboundTag != "exit-out" || rules[6].OutboundTag != "direct-out" {
 		t.Fatalf("unexpected outbound precedence: %+v", rules[:6])
 	}
+	if len(rules[2].Domain) == 0 || rules[2].Domain[len(rules[2].Domain)-1] != "regexp:^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$" { t.Fatalf("private domain matcher missing: %+v", rules[2]) }
 	if len(rules[0].Domain) != 1 || len(rules[0].IP) != 0 ||
 		len(rules[1].Domain) != 0 || len(rules[1].IP) != 1 {
 		t.Fatalf("domain and IP selectors must be separate Xray rules: %+v", rules[:2])
