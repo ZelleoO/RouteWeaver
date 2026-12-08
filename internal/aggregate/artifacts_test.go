@@ -151,3 +151,26 @@ func TestWriteArtifactsWithGeoDataPublishesAndChecksumsAssets(t *testing.T) {
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil { t.Fatal(err) }
 	if manifest.GeoSiteSHA256 == "" || manifest.GeoIPSHA256 == "" { t.Fatalf("GeoData hashes missing: %+v", manifest) }
 }
+
+func TestWriteArtifactsRejectsRoutingSelectorsWithoutGeoData(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true}
+	routing := []byte(`{"routing":{"rules":[{"domain":["geosite:ROUTEWEAVER_FORCE_VPN"],"ip":["geoip:ROUTEWEAVER_PRIVATE"]}]}}`)
+	if _, err := WriteArtifactsWithXray(root, result, routing); err == nil {
+		t.Fatal("expected selector-based routing without GeoData to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(root, "build", "latest.json")); !os.IsNotExist(err) {
+		t.Fatalf("latest pointer should not be published, stat error: %v", err)
+	}
+}
+
+func TestWriteArtifactsRejectsPartialGeoDataPair(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true}
+	if _, err := WriteArtifactsWithAssets(root, result, []byte("{}"), []byte{1}, nil); err == nil {
+		t.Fatal("expected incomplete GeoData pair to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(root, "build", "latest.json")); !os.IsNotExist(err) {
+		t.Fatalf("latest pointer should not be published, stat error: %v", err)
+	}
+}
