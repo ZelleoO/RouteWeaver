@@ -3,15 +3,28 @@ package config
 import (
 	"fmt"
 	"io"
-	"net/url"
-	"os"
+	"net/netip"\n\t"net/url"
+	"os"\n\t"regexp"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
-type SourceFile struct {
+var validSourceID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}package config
+
+import (
+	"fmt"
+	"io"
+	"net/netip"\n\t"net/url"
+	"os"\n\t"regexp"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+)\n\ntype SourceFile struct {
 	SchemaVersion string         `yaml:"schema_version"`
 	Settings      SourceSettings `yaml:"settings"`
 	Sources       []Source       `yaml:"sources"`
@@ -79,7 +92,7 @@ func (f SourceFile) Validate() error {
 	seen := make(map[string]struct{}, len(f.Sources))
 	for i, source := range f.Sources {
 		prefix := fmt.Sprintf("sources[%d]", i)
-		if strings.TrimSpace(source.ID) == "" || strings.TrimSpace(source.Name) == "" {
+		if !validSourceID.MatchString(source.ID) || strings.Contains(source.ID, "..") || strings.TrimSpace(source.Name) == "" {
 			return fmt.Errorf("%s: id and name are required", prefix)
 		}
 		if _, exists := seen[source.ID]; exists { return fmt.Errorf("%s: duplicate source id %q", prefix, source.ID) }
