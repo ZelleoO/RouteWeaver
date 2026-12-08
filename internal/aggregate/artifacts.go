@@ -16,7 +16,7 @@ type ArtifactManifest struct {
 	DomainCounts      map[string]int `json:"domain_counts"`
 	PrefixCounts      map[string]int `json:"prefix_counts"`
 	ConflictCount     int            `json:"conflict_count"`
-	SHA256            string         `json:"sha256,omitempty"`
+	SHA256            string         `json:"sha256,omitempty"`\n\tBundleSHA256      string         `json:"bundle_sha256,omitempty"`
 	XrayRoutingSHA256 string         `json:"xray_routing_sha256,omitempty"`
 }
 
@@ -84,7 +84,7 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	manifest := ArtifactManifest{
 		SchemaVersion: "1.0", CanPublish: true, Sources: result.Sources,
 		DomainCounts: make(map[string]int), PrefixCounts: make(map[string]int),
-		ConflictCount: 0, SHA256: hash, XrayRoutingSHA256: xrayHash,
+		ConflictCount: 0, SHA256: hash, BundleSHA256: bundleHash, XrayRoutingSHA256: xrayHash,
 	}
 	for category, values := range result.Domains {
 		manifest.DomainCounts[category] = len(values)
