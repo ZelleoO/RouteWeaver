@@ -15,7 +15,7 @@ build/
       aggregation.json
       manifest.json
       xray-routing.json
-      SHA256SUMS
+      geosite.dat\n      geoip.dat\n      SHA256SUMS
 ```
 
 - `conflicts.json` создаётся для каждого результата, в том числе неуспешного.
@@ -29,7 +29,7 @@ build/
 
 Если обнаружены неразрешённые конфликты, агрегатор записывает отчёт и возвращает ошибку. Он не меняет `latest.json`, поэтому предыдущая успешная сборка остаётся текущей.
 
-Новый результат сначала записывается в отдельный каталог версии, адресуемый хешем всего bundle. Изменение только outbound tags или Xray rules также создаёт новый release directory. Только после успешной записи агрегации, Xray routing JSON, manifest и `SHA256SUMS` атомарно заменяется указатель `latest.json`.
+Новый результат сначала записывается в отдельный каталог версии, адресуемый хешем всего bundle. Изменение только outbound tags или Xray rules также создаёт новый release directory. Только после успешной записи агрегации, Xray routing JSON, пары GeoData (если она используется), manifest и `SHA256SUMS` атомарно заменяется указатель `latest.json`. Публикация routing JSON с `geosite:`/`geoip:` без обоих GeoData-файлов запрещена.
 
 ## Сборка
 
@@ -37,4 +37,4 @@ CLI-команда `build` читает last-known-good состояния вс�
 
 ## Ограничения текущего этапа
 
-Xray routing JSON генерируется и проходит smoke test через закреплённый Xray-core v26.11.9. Гибридный workflow ежедневного обновления, автоматических Releases и PR для неразрешённых конфликтов уже добавлен. Для его активации администратор должен создать `config/sources.yaml` с проверенными источниками и лицензиями. Впереди — подключение GeoSite/GeoIP кодов к генерируемым routing rules, полноценная DNS-конфигурация Xray, бинарные CLI Releases и deployment adapter.
+Xray routing JSON генерируется и проходит smoke test через закреплённый Xray-core v26.11.9. Гибридный workflow ежедневного обновления, автоматических Releases и PR для неразрешённых конфликтов уже добавлен. Для его активации администратор должен создать `config/sources.yaml` с проверенными источниками и лицензиями. Команда `verify [data-root]` проверяет безопасный путь latest release, все записи `SHA256SUMS`, хеши manifest и content-addressed bundle. Она предназначена для проверки целостности перед передачей артефактов deployment-адаптеру. Полноценная DNS-конфигурация Xray, бинарные CLI Releases и deployment adapter остаются следующими этапами.
