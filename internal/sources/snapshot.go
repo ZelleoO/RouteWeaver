@@ -102,8 +102,11 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("close snapshot file: %w", err)
 	}
-	if err := os.Rename(temp, path); err != nil {
-		return fmt.Errorf("publish snapshot file: %w", err)
+	if err := os.Link(temp, path); err != nil {
+		return fmt.Errorf("publish immutable snapshot file: %w", err)
+	}
+	if err := os.Remove(temp); err != nil {
+		return fmt.Errorf("remove temporary snapshot link: %w", err)
 	}
 	return nil
 }
