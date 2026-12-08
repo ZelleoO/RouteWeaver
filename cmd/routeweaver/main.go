@@ -33,7 +33,7 @@ func main() {
 		}
 		fmt.Printf("OK: policy configuration %s is valid.\n", path)
 	case "validate-lists":
-		policy, err := routing.LoadOverrides(".")
+		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
 		if err != nil {
 			fail(err)
 		}
