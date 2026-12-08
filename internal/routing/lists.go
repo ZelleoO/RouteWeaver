@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"net/netip"
 	"strings"
 )
 
@@ -14,13 +15,17 @@ func ReadEntries(r io.Reader) ([]string, error) {
 	var entries []string
 	for line := 1; scanner.Scan(); line++ {
 		value := strings.TrimSpace(scanner.Text())
-		if value == "" || strings.HasPrefix(value, "#") { continue }
+		if value == "" || strings.HasPrefix(value, "#") {
+			continue
+		}
 		if strings.ContainsAny(value, " \t") {
 			return nil, fmt.Errorf("line %d: whitespace inside entry %q", line, value)
 		}
 		entries = append(entries, value)
 	}
-	if err := scanner.Err(); err != nil { return nil, fmt.Errorf("read list: %w", err) }
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read list: %w", err)
+	}
 	return entries, nil
 }
 
@@ -30,7 +35,9 @@ func NormalizeDomain(input string) (string, error) {
 	if value == "" || strings.Contains(value, "://") || strings.ContainsAny(value, "/*:@[]") {
 		return "", fmt.Errorf("invalid domain %q", input)
 	}
-	if len(value) > 253 { return "", fmt.Errorf("domain is longer than 253 characters") }
+	if len(value) > 253 {
+		return "", fmt.Errorf("domain is longer than 253 characters")
+	}
 	for _, label := range strings.Split(value, ".") {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return "", fmt.Errorf("invalid DNS label in %q", input)
@@ -42,4 +49,17 @@ func NormalizeDomain(input string) (string, error) {
 		}
 	}
 	return value, nil
+}
+
+// NormalizePrefix parses an IP address or CIDR and returns a masked prefix.
+func NormalizePrefix(input string) (netip.Prefix, error) {
+	value := strings.TrimSpace(input)
+	if addr, err := netip.ParseAddr(value); err == nil {
+		return netip.PrefixFrom(addr, addr.BitLen()), nil
+	}
+	prefix, err := netip.ParsePrefix(value)
+	if err != nil {
+		return netip.Prefix{}, fmt.Errorf("invalid IP/CIDR %q: %w", input, err)
+	}
+	return prefix.Masked(), nil
 }
