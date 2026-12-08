@@ -20,10 +20,7 @@ func LoadOverrides(root string) (Policy, error) {
 	})
 	if err != nil { return Policy{}, fmt.Errorf("built-in private networks: %w", err) }
 
-	if p.BlockedDomains, err = readDomains(filepath.Join(dir, "blocked.txt")); err != nil { return Policy{}, err }
-	blockedIPs, err := readMixed(filepath.Join(dir, "blocked.txt"))
-	if err != nil { return Policy{}, err }
-	p.BlockedPrefixes = blockedIPs
+	if p.BlockedDomains, p.BlockedPrefixes, err = readMixedSplit(filepath.Join(dir, "blocked.txt")); err != nil { return Policy{}, err }
 
 	if p.GeoBlockedDomains, err = readDomains(filepath.Join(dir, "blocked-domains.txt")); err != nil { return Policy{}, err }
 	if p.GeoBlockedPrefixes, err = readFamilyPrefixes(filepath.Join(dir, "blocked-ipv4.txt"), filepath.Join(dir, "blocked-ipv6.txt")); err != nil { return Policy{}, err }
