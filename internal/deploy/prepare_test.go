@@ -63,3 +63,30 @@ func TestPrepareRequiresEmptyStagingDirectory(t *testing.T) {
 	if err := Prepare(root, config, fakeXray(t), stage); err == nil { t.Fatal("expected non-empty staging directory rejection") }
 	if _, err := os.Stat(filepath.Join(stage, "keep")); err != nil { t.Fatal("existing staging data was removed") }
 }
+
+func TestPrepareRejectsDuplicateOutboundTags(t *testing.T) {
+	root, config, _ := fixture(t, `{"routing":{"rules":[{"outboundTag":"vpn"}]}}`)
+	data, err := os.ReadFile(config)
+	if err != nil { t.Fatal(err) }
+	data = []byte(strings.Replace(string(data), `{"tag":"vpn"}`, `{"tag":"vpn"},{"tag":"vpn"}`, 1))
+	if err := os.WriteFile(config, data, 0o640); err != nil { t.Fatal(err) }
+	err = Prepare(root, config, fakeXray(t), filepath.Join(t.TempDir(), "stage"))
+	if err == nil || !strings.Contains(err.Error(), "duplicate outbound tag") {
+		t.Fatalf("expected duplicate outbound rejection, got %v", err)
+	}
+}
+
+func TestPrepareCleansStageWhenXrayRejectsConfig(t *testing.T) {
+	root, config, _ := fixture(t, `{"routing":{"rules":[{"outboundTag":"vpn"}]}}`)
+	if runtime.GOOS == "windows" { t.Skip("fake executable test uses a POSIX shell") }
+	xray := filepath.Join(t.TempDir(), "xray-fail")
+	if err := os.WriteFile(xray, []byte("#!/bin/sh\necho invalid config >&2\nexit 9\n"), 0o750); err != nil { t.Fatal(err) }
+	stage := filepath.Join(t.TempDir(), "stage")
+	err := Prepare(root, config, xray, stage)
+	if err == nil || !strings.Contains(err.Error(), "Xray rejected staged config") {
+		t.Fatalf("expected Xray validation failure, got %v", err)
+	}
+	if _, statErr := os.Lstat(stage); !os.IsNotExist(statErr) {
+		t.Fatalf("failed staging directory should be removed, stat error: %v", statErr)
+	}
+}
