@@ -107,7 +107,7 @@ func (f SourceFile) Validate() error {
 		seen[source.ID] = struct{}{}
 
 		parsedURL, err := url.ParseRequestURI(source.URL)
-		if err != nil || parsedURL.Scheme != "https" || parsedURL.Hostname() == "" || parsedURL.User != nil || parsedURL.Fragment != "" {
+		if err != nil || parsedURL.Scheme != "https" || parsedURL.Hostname() == "" || parsedURL.User != nil || parsedURL.Fragment != "" || hasSensitiveURLQuery(parsedURL) {
 			return fmt.Errorf("%s: URL must be a valid HTTPS URL without user info or fragments", prefix)
 		}
 		if address, parseErr := netip.ParseAddr(parsedURL.Hostname()); parseErr == nil {
@@ -136,7 +136,7 @@ func (f SourceFile) Validate() error {
 		}
 		if source.License.URL != "" {
 			licenseURL, err := url.ParseRequestURI(source.License.URL)
-			if err != nil || (licenseURL.Scheme != "https" && licenseURL.Scheme != "http") || licenseURL.Hostname() == "" || licenseURL.User != nil {
+			if err != nil || (licenseURL.Scheme != "https" && licenseURL.Scheme != "http") || licenseURL.Hostname() == "" || licenseURL.User != nil || licenseURL.Fragment != "" || hasSensitiveURLQuery(licenseURL) {
 				return fmt.Errorf("%s: license.url must be a valid HTTP(S) URL", prefix)
 			}
 		}
