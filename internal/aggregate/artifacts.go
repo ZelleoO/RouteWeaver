@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 )
 
 type ArtifactManifest struct {
@@ -19,6 +21,7 @@ type ArtifactManifest struct {
 	ResolvedConflictCount int            `json:"resolved_conflict_count"`
 	SHA256                string         `json:"sha256,omitempty"`
 	BundleSHA256          string         `json:"bundle_sha256,omitempty"`
+	ConflictReportSHA256  string         `json:"conflict_report_sha256,omitempty"`
 	XrayRoutingSHA256     string         `json:"xray_routing_sha256,omitempty"`
 }
 
@@ -33,6 +36,7 @@ type WrittenArtifacts struct {
 	AggregationPath string
 	ManifestPath    string
 	XrayRoutingPath string
+	ChecksumsPath   string
 }
 
 // WriteArtifacts writes aggregate data without an Xray routing fragment.
@@ -48,7 +52,6 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 		return WrittenArtifacts{}, err
 	}
 	written := WrittenArtifacts{ReportPath: reportPath}
-	buildDir := filepath.Join(root, "build")
 	unresolvedConflicts := 0
 	for _, conflict := range result.Conflicts {
 		if !conflict.Resolved {
@@ -63,14 +66,21 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	if err != nil {
 		return written, fmt.Errorf("encode aggregation: %w", err)
 	}
+	report, err := json.MarshalIndent(result.Conflicts, "", "  ")
+	if err != nil {
+		return written, fmt.Errorf("encode conflict report: %w", err)
+	}
 	aggregationDigest := sha256.Sum256(aggregation)
 	aggregationHash := hex.EncodeToString(aggregationDigest[:])
+	reportDigest := sha256.Sum256(report)
+	reportHash := hex.EncodeToString(reportDigest[:])
 
 	bundleHasher := sha256.New()
 	_, _ = bundleHasher.Write(aggregation)
 	_, _ = bundleHasher.Write([]byte{0})
 	_, _ = bundleHasher.Write(xrayRouting)
 	bundleHash := hex.EncodeToString(bundleHasher.Sum(nil))
+	buildDir := filepath.Join(root, "build")
 	releaseDir := filepath.Join(buildDir, "releases", bundleHash)
 	if err := os.MkdirAll(releaseDir, 0o750); err != nil {
 		return written, fmt.Errorf("create versioned release directory: %w", err)
@@ -86,12 +96,12 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 			return written, err
 		}
 	}
-
 	manifest := ArtifactManifest{
 		SchemaVersion: "1.0", CanPublish: true, Sources: result.Sources,
 		DomainCounts: make(map[string]int), PrefixCounts: make(map[string]int),
 		ConflictCount: unresolvedConflicts, ResolvedConflictCount: len(result.Conflicts) - unresolvedConflicts,
-		SHA256: aggregationHash, BundleSHA256: bundleHash, XrayRoutingSHA256: xrayHash,
+		SHA256: aggregationHash, BundleSHA256: bundleHash,
+		ConflictReportSHA256: reportHash, XrayRoutingSHA256: xrayHash,
 	}
 	for category, values := range result.Domains {
 		manifest.DomainCounts[category] = len(values)
@@ -105,12 +115,40 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	}
 	aggregationPath := filepath.Join(releaseDir, "aggregation.json")
 	manifestPath := filepath.Join(releaseDir, "manifest.json")
+	conflictReleasePath := filepath.Join(releaseDir, "conflicts.json")
 	if err := replaceAtomic(aggregationPath, append(aggregation, '\n'), 0o640); err != nil {
 		return written, err
 	}
 	if err := replaceAtomic(manifestPath, append(manifestBytes, '\n'), 0o640); err != nil {
 		return written, err
 	}
+	if err := replaceAtomic(conflictReleasePath, append(report, '\n'), 0o640); err != nil {
+		return written, err
+	}
+
+	checksumFiles := map[string][]byte{
+		"aggregation.json": append(aggregation, '\n'),
+		"conflicts.json": append(report, '\n'),
+		"manifest.json": append(manifestBytes, '\n'),
+	}
+	if len(xrayRouting) > 0 {
+		checksumFiles["xray-routing.json"] = xrayRouting
+	}
+	names := make([]string, 0, len(checksumFiles))
+	for name := range checksumFiles {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var sums strings.Builder
+	for _, name := range names {
+		sum := sha256.Sum256(checksumFiles[name])
+		fmt.Fprintf(&sums, "%s  %s\n", hex.EncodeToString(sum[:]), name)
+	}
+	checksumsPath := filepath.Join(releaseDir, "SHA256SUMS")
+	if err := replaceAtomic(checksumsPath, []byte(sums.String()), 0o640); err != nil {
+		return written, err
+	}
+
 	latest := LatestArtifact{
 		SchemaVersion: "1.0",
 		ReleaseDir: filepath.ToSlash(filepath.Join("releases", bundleHash)),
@@ -126,9 +164,9 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	written.AggregationPath = aggregationPath
 	written.ManifestPath = manifestPath
 	written.XrayRoutingPath = xrayPath
+	written.ChecksumsPath = checksumsPath
 	return written, nil
 }
-
 
 func WriteConflictReport(root string, result Result) (string, error) {
 	buildDir := filepath.Join(root, "build")
