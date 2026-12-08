@@ -1,7 +1,8 @@
 package sources
 
 import (
-	"encoding/hex"\n\t"encoding/json"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,8 +21,10 @@ type SourceState struct {
 
 // SaveSourceState atomically replaces the last-known-good normalized state.
 func SaveSourceState(root string, sourceID, category, format string, snapshot SavedSnapshot, parsed ParsedList) error {
-	if !safeSourceID.MatchString(sourceID) || parsed.Stats.InputEntries == 0 || parsed.Stats.UniqueEntries == 0 || len(snapshot.Metadata.SHA256) != 64 {
-		return fmt.Errorf("invalid source state identity or empty parsed data")
+	if !safeSourceID.MatchString(sourceID) || parsed.Stats.InputEntries == 0 ||
+		parsed.Stats.UniqueEntries == 0 || !validStateCategory(category) ||
+		!validStateFormat(format) || !validSHA256(snapshot.Metadata.SHA256) {
+		return fmt.Errorf("invalid source state identity, hash or empty parsed data")
 	}
 	state := SourceState{
 		SchemaVersion: "1.0", SourceID: sourceID, Category: category, Format: format,
@@ -56,10 +59,33 @@ func LoadSourceState(root, sourceID string) (SourceState, error) {
 		return SourceState{}, fmt.Errorf("decode previous source state: %w", err)
 	}
 	if state.SchemaVersion != "1.0" || state.SourceID != sourceID ||
-		state.Parsed.Stats.InputEntries == 0 || state.Parsed.Stats.UniqueEntries == 0 {
+		!validStateCategory(state.Category) || !validStateFormat(state.Format) ||
+		!validSHA256(state.RawSHA256) || state.Parsed.Stats.InputEntries == 0 ||
+		state.Parsed.Stats.UniqueEntries == 0 {
 		return SourceState{}, fmt.Errorf("previous source state is invalid or incomplete")
 	}
 	return state, nil
+}
+
+func validSHA256(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
+
+func validStateCategory(value string) bool {
+	switch value {
+	case "blocked-domains", "blocked-ipv4", "blocked-ipv6", "force-vpn", "force-direct", "blocked":
+		return true
+	default:
+		return false
+	}
+}
+
+func validStateFormat(value string) bool {
+	return value == "domain-list" || value == "ip-list" || value == "mixed-list"
 }
 
 func replaceStateAtomic(path string, data []byte) error {
