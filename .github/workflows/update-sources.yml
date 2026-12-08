@@ -107,12 +107,11 @@ jobs:
           report_path="reports/source-conflicts/$conflict_hash.json"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" >/dev/null 2>&1; then
             file_sha="$(gh api "repos/$GITHUB_REPOSITORY/contents/$report_path?ref=$branch" --jq '.sha' 2>/dev/null || true)"
-            if [ -n "$file_sha" ]; then
+            if [ -z "$file_sha" ]; then
               encoded_report="$(base64 -w0 build/conflicts.json)"
               gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/$report_path" \
-                -f "message=Refresh source conflict review report" \
+                -f "message=Add source conflict review report" \
                 -f "content=$encoded_report" \
-                -f "sha=$file_sha" \
                 -f "branch=$branch"
             fi
           else
