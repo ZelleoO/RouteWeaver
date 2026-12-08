@@ -34,7 +34,7 @@ jobs:
         with:
           go-version: '1.23.x'
           cache: true
-      - name: Format Go files
+      - name: Resolve and verify Go dependencies\n        run: go mod tidy\n      - name: Format Go files
         run: gofmt -w ./cmd ./internal
       - name: Test
         run: go test ./...
