@@ -111,6 +111,10 @@ jobs:
           fi
           branch="$stable_head-${{ github.run_number }}"
           report_path="reports/source-conflicts/$conflict_hash.json"
+          if gh api "repos/$GITHUB_REPOSITORY/contents/$report_path?ref=main" >/dev/null 2>&1; then
+            echo "This identical conflict report was already reviewed and merged; no duplicate PR will be opened."
+            exit 0
+          fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
             -f "ref=refs/heads/$branch" \
             -f "sha=$GITHUB_SHA"
