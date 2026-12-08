@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"bytes"
 	"path/filepath"
 	"testing"
 )
@@ -99,6 +100,14 @@ private_networks:
 	if !contains(string(routingJSON), "manual.example.org") {
 		t.Fatalf("manual override missing from Xray routing: %s", routingJSON)
 	}
+	geoIPPath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "geoip.dat")
+	geoIP, err := os.ReadFile(geoIPPath)
+	if err != nil { t.Fatalf("GeoIP asset missing: %v", err) }
+	if !bytes.Contains(geoIP, []byte("ROUTEWEAVER_PRIVATE")) { t.Fatal("GeoIP asset is missing ROUTEWEAVER_PRIVATE") }
+	if !bytes.Contains(geoIP, []byte{10, 0, 0, 0}) { t.Fatal("GeoIP asset is missing configured 10.0.0.0/8 network") }
+	geoSitePath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "geosite.dat")
+	if info, err := os.Stat(geoSitePath); err != nil || info.Size() == 0 { t.Fatalf("GeoSite asset missing or empty: %v", err) }
+
 }
 
 func contains(value, part string) bool {
