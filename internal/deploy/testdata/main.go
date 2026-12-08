@@ -67,7 +67,7 @@ func main() {
 	data, err := json.MarshalIndent(full, "", "  ")
 	if err != nil { fail(err.Error()) }
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o750); err != nil { fail(err.Error()) }
-	if err := os.WriteFile(configPath, append(data, '\\n'), 0o640); err != nil { fail(err.Error()) }
+	if err := os.WriteFile(configPath, append(data, '\n'), 0o640); err != nil { fail(err.Error()) }
 	fmt.Println("Created real GeoData release and clean Xray config for integration test.")
 }
 
