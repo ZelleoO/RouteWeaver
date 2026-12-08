@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"os"
 
-	"github.com/ZelleoO/RouteWeaver/internal/config"
+	"github.com/ZelleoO/RouteWeaver/internal/aggregate"\n\t"github.com/ZelleoO/RouteWeaver/internal/config"
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
 )
@@ -83,6 +83,52 @@ func main() {
 			fmt.Printf("OK: source %s fetched and parsed. Entries: %d; unique: %d; duplicates: %d\nRaw snapshot: %s\n",
 				selected.ID, result.Stats.InputEntries, result.Stats.UniqueEntries, result.Stats.Duplicates, result.Snapshot.DataPath)
 		}
+	case "build":
+		if len(os.Args) > 4 {
+			usage()
+			os.Exit(2)
+		}
+		sourcesPath := "config/sources.example.yaml"
+		root := "."
+		if len(os.Args) >= 3 {
+			sourcesPath = os.Args[2]
+		}
+		if len(os.Args) == 4 {
+			root = os.Args[3]
+		}
+		registry, err := config.LoadSourceFile(sourcesPath)
+		if err != nil {
+			fail(err)
+		}
+		var inputs []aggregate.SourceData
+		for _, source := range registry.Sources {
+			if !source.Enabled {
+				continue
+			}
+			state, err := sources.LoadSourceState(root, source.ID)
+			if err != nil {
+				fail(fmt.Errorf("source %q has no usable successful state: %w; run fetch-source first", source.ID, err))
+			}
+			if state.Category != source.Category || state.Format != source.Format {
+				fail(fmt.Errorf("source %q cached state does not match configured category/format; fetch it again", source.ID))
+			}
+			inputs = append(inputs, aggregate.SourceData{
+				SourceID: source.ID, Category: source.Category, Parsed: state.Parsed,
+			})
+		}
+		if len(inputs) == 0 {
+			fail(fmt.Errorf("no enabled sources are configured"))
+		}
+		result, err := aggregate.Build(inputs)
+		if err != nil {
+			fail(err)
+		}
+		written, err := aggregate.WriteArtifacts(root, result)
+		if err != nil {
+			fail(fmt.Errorf("%w; conflict report: %s", err, written.ReportPath))
+		}
+		fmt.Printf("OK: aggregate built from %d enabled sources.\nAggregation: %s\nManifest: %s\n",
+			len(inputs), written.AggregationPath, written.ManifestPath)
 	case "validate-lists":
 		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
 		if err != nil {
@@ -137,7 +183,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver version")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-config [path]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")
-	fmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")
+	fmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")\n\tfmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
