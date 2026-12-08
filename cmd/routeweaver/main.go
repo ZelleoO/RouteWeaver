@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
-	"github.com/ZelleoO/RouteWeaver/internal/config"
+	"github.com/ZelleoO/RouteWeaver/internal/config"\n\t"github.com/ZelleoO/RouteWeaver/internal/geodata"
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
 	"github.com/ZelleoO/RouteWeaver/internal/xray"
@@ -233,7 +233,7 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 	if err != nil {
 		return err
 	}
-	written, err := aggregate.WriteArtifactsWithXray(root, result, routingJSON)
+	geoAssets, err := geodata.Encode(result)\n\tif err != nil { return fmt.Errorf("generate Xray GeoData: %w", err) }\n\twritten, err := aggregate.WriteArtifactsWithAssets(root, result, routingJSON, geoAssets.GeoSite, geoAssets.GeoIP)
 	if err != nil {
 		return fmt.Errorf("%w; conflict report: %s", err, written.ReportPath)
 	}
@@ -243,8 +243,8 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 			resolved++
 		}
 	}
-	fmt.Printf("OK: build completed. Sources: %d; resolved conflicts: %d\nAggregation: %s\nXray routing: %s\nManifest: %s\nChecksums: %s\n",
-		len(inputs), resolved, written.AggregationPath, written.XrayRoutingPath, written.ManifestPath, written.ChecksumsPath)
+	fmt.Printf("OK: build completed. Sources: %d; resolved conflicts: %d\nAggregation: %s\nXray routing: %s\nGeoSite: %s\nGeoIP: %s\nManifest: %s\nChecksums: %s\n",
+		len(inputs), resolved, written.AggregationPath, written.XrayRoutingPath, written.GeoSitePath, written.GeoIPPath, written.ManifestPath, written.ChecksumsPath)
 	return nil
 }
 
