@@ -86,3 +86,18 @@ func TestWriteArtifactsWithXrayIncludesRoutingAndChecksum(t *testing.T) {
 		t.Fatalf("source provenance missing from manifest: %+v", manifest.Sources)
 	}
 }
+
+func TestWriteArtifactsReleaseIdentityIncludesXrayRouting(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{"force-vpn": {"example.org"}}, Prefixes: map[string][]string{}, CanPublish: true}
+	first, err := WriteArtifactsWithXray(root, result, []byte("{\"routing\":{\"domainStrategy\":\"IPOnDemand\"}}"))
+	if err != nil { t.Fatal(err) }
+	firstLatest, err := os.ReadFile(filepath.Join(root, "build", "latest.json"))
+	if err != nil { t.Fatal(err) }
+	second, err := WriteArtifactsWithXray(root, result, []byte("{\"routing\":{\"domainStrategy\":\"AsIs\"}}"))
+	if err != nil { t.Fatal(err) }
+	secondLatest, err := os.ReadFile(filepath.Join(root, "build", "latest.json"))
+	if err != nil { t.Fatal(err) }
+	if string(firstLatest) == string(secondLatest) { t.Fatal("routing-only change did not create a new release identity") }
+	if first.AggregationPath == second.AggregationPath { t.Fatal("routing-only change reused the old release directory") }
+}
