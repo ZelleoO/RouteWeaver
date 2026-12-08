@@ -104,7 +104,7 @@ jobs:
         run: |
           conflict_hash="$(sha256sum build/conflicts.json | cut -c1-12)"
           stable_head="routeweaver-review-$conflict_hash"
-          existing_pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY:$stable_head" --jq '.[0].number // empty')"
+          existing_pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq ".[] | select(.head.ref | startswith(\"$stable_head\")) | .number" | head -n 1)"
           if [ -n "$existing_pr" ]; then
             echo "An open review PR already exists: #$existing_pr."
             exit 0
