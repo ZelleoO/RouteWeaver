@@ -101,3 +101,22 @@ func TestWriteArtifactsReleaseIdentityIncludesXrayRouting(t *testing.T) {
 	if string(firstLatest) == string(secondLatest) { t.Fatal("routing-only change did not create a new release identity") }
 	if first.AggregationPath == second.AggregationPath { t.Fatal("routing-only change reused the old release directory") }
 }
+
+func TestWriteArtifactsPublishesPolicyResolvedManualConflicts(t *testing.T) {
+	root := t.TempDir()
+	result := Result{
+		Domains: map[string][]string{"force-direct": {"example.org"}},
+		Prefixes: map[string][]string{},
+		Conflicts: []Conflict{{Kind: "domain-overlap", Entry: "example.org", Resolved: true, WinnerCategory: "force-direct"}},
+		CanPublish: true,
+	}
+	written, err := WriteArtifacts(root, result)
+	if err != nil { t.Fatalf("resolved manual conflict should not block publication: %v", err) }
+	manifestBytes, err := os.ReadFile(written.ManifestPath)
+	if err != nil { t.Fatal(err) }
+	var manifest ArtifactManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil { t.Fatal(err) }
+	if manifest.ConflictCount != 0 || manifest.ResolvedConflictCount != 1 {
+		t.Fatalf("unexpected conflict counts in manifest: %+v", manifest)
+	}
+}
