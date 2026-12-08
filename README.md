@@ -17,10 +17,10 @@ RouteWeaver объединяет данные из нескольких исто
 - агрегация источников и локальных ручных списков, обнаружение пересекающихся доменных/IP-правил;
 - отчёт о конфликтах: локальные ручные исключения разрешаются по policy precedence, конфликты внешних источников блокируют публикацию;
 - версионированное сохранение агрегатов с атомарным указателем на последнюю успешную сборку;
-- генерация Xray routing JSON с пользовательскими outbound tags и явным DIRECT fallback;
+- генерация Xray routing JSON с пользовательскими outbound tags и явным DIRECT fallback;\n- генерация Xray-совместимых GeoSite/GeoIP protobuf assets с контрольными суммами;
 - CLI для проверки конфигураций, списков и объяснения маршрута.
 
-Гибридный workflow ежедневного обновления и публикации наборов данных уже реализован, но намеренно не запускает сборку без `config/sources.yaml` с проверенными источниками и лицензиями. Генерация GeoSite/GeoIP `.dat`, генерация полной DNS-конфигурации Xray и выпуск готовых бинарных релизов CLI остаются следующими этапами. Xray routing JSON проверяется отдельным smoke test через закреплённый Xray-core v26.11.9.
+Гибридный workflow ежедневного обновления и публикации наборов данных уже реализован, но намеренно не запускает сборку без `config/sources.yaml` с проверенными источниками и лицензиями. Подключение GeoSite/GeoIP кодов к routing rules, генерация полной DNS-конфигурации Xray и выпуск готовых бинарных релизов CLI остаются следующими этапами. Xray routing JSON проверяется отдельным smoke test через закреплённый Xray-core v26.11.9.
 
 ## Политика маршрутизации v1
 
@@ -101,7 +101,7 @@ go run ./cmd/routeweaver update config/sources.yaml . config/policy.yaml
 - [Загрузка источников и исходные снимки](docs/fetcher-and-snapshots.md)
 - [Конфликты и гибридная публикация](docs/conflicts-and-publication.md)
 - [Формат агрегированных артефактов](docs/build-artifacts.md)
-- [Генерация правил Xray-core](docs/xray-routing.md)
+- [Генерация правил Xray-core](docs/xray-routing.md)\n- [Формат GeoSite/GeoIP](docs/geodata.md)
 - [Автоматическое обновление и гибридная публикация](docs/update-process.md)
 - [Политика](config/policy.example.yaml)
 - [Источники](config/sources.example.yaml)
