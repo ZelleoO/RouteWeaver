@@ -1,0 +1,88 @@
+package xray
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
+	"github.com/ZelleoO/RouteWeaver/internal/config"
+)
+
+func testPolicy() config.PolicyFile {
+	return config.PolicyFile{
+		SchemaVersion: "1.0",
+		Policy: config.PolicySettings{
+			Name: "test",
+			Outbounds: config.Outbounds{Direct: "direct-out", VPN: "exit-out", Block: "blackhole-out"},
+			DefaultAction: "direct",
+		},
+		Private: config.PrivateNetworks{IPv4: []string{"10.0.0.0/8"}, IPv6: []string{"fc00::/7"}},
+	}
+}
+
+func TestGenerateRoutingOrderAndDefault(t *testing.T) {
+	data := aggregate.Result{
+		Domains: map[string][]string{
+			"blocked": {"deny.example"},
+			"force-vpn": {"vpn.example"},
+			"force-direct": {"direct.example"},
+			"blocked-domains": {"geo.example"},
+		},
+		Prefixes: map[string][]string{
+			"blocked": {"198.51.100.0/24"},
+			"force-vpn": {"203.0.113.0/24"},
+			"force-direct": {"192.0.2.0/24"},
+			"blocked-ipv4": {"100.64.0.0/10"},
+			"blocked-ipv6": {"2001:db8::/32"},
+		},
+		CanPublish: true,
+	}
+	encoded, err := GenerateRouting(testPolicy(), data)
+	if err != nil { t.Fatal(err) }
+	var fragment RoutingFragment
+	if err := json.Unmarshal(encoded, &fragment); err != nil { t.Fatal(err) }
+	if fragment.Routing.DomainStrategy != "IPIfNonMatch" { t.Fatalf("unexpected domain strategy: %s", fragment.Routing.DomainStrategy) }
+	rules := fragment.Routing.Rules
+	wantTags := []string{
+		"rw-blocked", "rw-private", "rw-force-vpn", "rw-force-direct",
+		"rw-blocked-domains", "rw-blocked-ipv4", "rw-blocked-ipv6", "rw-default-direct",
+	}
+	if len(rules) != len(wantTags) { t.Fatalf("got %d rules, want %d", len(rules), len(wantTags)) }
+	for i, tag := range wantTags {
+		if rules[i].RuleTag != tag { t.Fatalf("rule %d tag = %q, want %q", i, rules[i].RuleTag, tag) }
+	}
+	if rules[0].OutboundTag != "blackhole-out" || rules[1].OutboundTag != "direct-out" ||
+		rules[2].OutboundTag != "exit-out" || rules[3].OutboundTag != "direct-out" {
+		t.Fatalf("unexpected outbound order: %+v", rules[:4])
+	}
+	if rules[0].Domain[0] != "domain:deny.example" { t.Fatalf("domain suffix syntax missing: %+v", rules[0]) }
+	last := rules[len(rules)-1]
+	if last.Network != "tcp,udp" || last.OutboundTag != "direct-out" {
+		t.Fatalf("missing explicit DIRECT fallback: %+v", last)
+	}
+	if strings.Contains(string(encoded), "fi-exit") { t.Fatal("generator must use configured tags, not hardcoded tags") }
+}
+
+func TestGenerateRoutingRejectsConflicts(t *testing.T) {
+	_, err := GenerateRouting(testPolicy(), aggregate.Result{
+		Conflicts: []aggregate.Conflict{{Kind: "domain-overlap"}}, CanPublish: false,
+	})
+	if err == nil { t.Fatal("expected unresolved conflict rejection") }
+}
+
+func TestGenerateRoutingRejectsDuplicateOutboundTags(t *testing.T) {
+	policy := testPolicy()
+	policy.Policy.Outbounds.VPN = policy.Policy.Outbounds.Direct
+	if _, err := GenerateRouting(policy, aggregate.Result{CanPublish: true}); err == nil {
+		t.Fatal("expected duplicate outbound tag rejection")
+	}
+}
+
+func TestGenerateRoutingRejectsNonDirectDefault(t *testing.T) {
+	policy := testPolicy()
+	policy.Policy.DefaultAction = "vpn"
+	if _, err := GenerateRouting(policy, aggregate.Result{CanPublish: true}); err == nil {
+		t.Fatal("expected non-DIRECT default rejection")
+	}
+}
