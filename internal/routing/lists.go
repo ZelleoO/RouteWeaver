@@ -35,6 +35,9 @@ func NormalizeDomain(input string) (string, error) {
 	if value == "" || strings.Contains(value, "://") || strings.ContainsAny(value, "/*:@[]") {
 		return "", fmt.Errorf("invalid domain %q", input)
 	}
+	if _, err := netip.ParseAddr(value); err == nil {
+		return "", fmt.Errorf("IP address %q is not a domain", input)
+	}
 	if len(value) > 253 {
 		return "", fmt.Errorf("domain is longer than 253 characters")
 	}
