@@ -49,3 +49,18 @@ func TestDecodeSourceFileRejectsHTTPSource(t *testing.T) {
 	input := strings.Replace(validSources, "https://example.org/list.txt", "http://example.org/list.txt", 1)
 	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil { t.Fatal("expected HTTPS requirement error") }
 }
+
+func TestDecodeSourceFileRejectsUnsafeSourceID(t *testing.T) {
+	input := strings.Replace(validSources, "feed-one", "../outside", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil { t.Fatal("expected unsafe source ID error") }
+}
+
+func TestDecodeSourceFileRejectsPrivateLiteralURL(t *testing.T) {
+	input := strings.Replace(validSources, "https://example.org/list.txt", "https://127.0.0.1/list.txt", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil { t.Fatal("expected private URL error") }
+}
+
+func TestDecodeSourceFileRejectsURLUserInfo(t *testing.T) {
+	input := strings.Replace(validSources, "https://example.org/list.txt", "https://user:pass@example.org/list.txt", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil { t.Fatal("expected URL user info error") }
+}
