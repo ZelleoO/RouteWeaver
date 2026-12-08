@@ -44,7 +44,7 @@ type SourceLicense struct {
 	Name                 string `yaml:"name"`
 	URL                  string `yaml:"url"`
 	RedistributionAllowed bool   `yaml:"redistribution_allowed"`
-	AttributionRequired  bool   `yaml:"attribution_required"`
+	AttributionRequired  bool   `yaml:"attribution_required"`\n\tAttribution string `yaml:"attribution"`
 }
 
 func LoadSourceFile(path string) (SourceFile, error) {
