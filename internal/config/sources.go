@@ -3,28 +3,19 @@ package config
 import (
 	"fmt"
 	"io"
-	"net/netip"\n\t"net/url"
-	"os"\n\t"regexp"
+	"net/netip"
+	"net/url"
+	"os"
+	"regexp"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
-var validSourceID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}package config
+var validSourceID = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
-import (
-	"fmt"
-	"io"
-	"net/netip"\n\t"net/url"
-	"os"\n\t"regexp"
-	"strings"
-	"time"
-
-	"gopkg.in/yaml.v3"
-)
-
-)\n\ntype SourceFile struct {
+type SourceFile struct {
 	SchemaVersion string         `yaml:"schema_version"`
 	Settings      SourceSettings `yaml:"settings"`
 	Sources       []Source       `yaml:"sources"`
@@ -38,15 +29,15 @@ type SourceSettings struct {
 }
 
 type Source struct {
-	ID              string        `yaml:"id"`
-	Name            string        `yaml:"name"`
-	Enabled         bool          `yaml:"enabled"`
-	URL             string        `yaml:"url"`
-	Format          string        `yaml:"format"`
-	Category        string        `yaml:"category"`
-	UpdateInterval  string        `yaml:"update_interval"`
-	OnError         string        `yaml:"on_error"`
-	License         SourceLicense `yaml:"license"`
+	ID             string        `yaml:"id"`
+	Name           string        `yaml:"name"`
+	Enabled        bool          `yaml:"enabled"`
+	URL            string        `yaml:"url"`
+	Format         string        `yaml:"format"`
+	Category       string        `yaml:"category"`
+	UpdateInterval string        `yaml:"update_interval"`
+	OnError        string        `yaml:"on_error"`
+	License        SourceLicense `yaml:"license"`
 }
 
 type SourceLicense struct {
@@ -58,7 +49,9 @@ type SourceLicense struct {
 
 func LoadSourceFile(path string) (SourceFile, error) {
 	file, err := os.Open(path)
-	if err != nil { return SourceFile{}, fmt.Errorf("open sources config: %w", err) }
+	if err != nil {
+		return SourceFile{}, fmt.Errorf("open sources config: %w", err)
+	}
 	defer file.Close()
 	return DecodeSourceFile(file)
 }
@@ -72,34 +65,55 @@ func DecodeSourceFile(reader io.Reader) (SourceFile, error) {
 	}
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil { return SourceFile{}, fmt.Errorf("sources YAML must contain exactly one document") }
+		if err == nil {
+			return SourceFile{}, fmt.Errorf("sources YAML must contain exactly one document")
+		}
 		return SourceFile{}, fmt.Errorf("read trailing sources YAML: %w", err)
 	}
-	if err := result.Validate(); err != nil { return SourceFile{}, err }
+	if err := result.Validate(); err != nil {
+		return SourceFile{}, err
+	}
 	return result, nil
 }
 
 func (f SourceFile) Validate() error {
-	if f.SchemaVersion != "1.0" { return fmt.Errorf("unsupported sources schema_version %q; expected 1.0", f.SchemaVersion) }
+	if f.SchemaVersion != "1.0" {
+		return fmt.Errorf("unsupported sources schema_version %q; expected 1.0", f.SchemaVersion)
+	}
 	timeout, err := time.ParseDuration(f.Settings.FetchTimeout)
-	if err != nil || timeout <= 0 { return fmt.Errorf("settings.fetch_timeout must be a positive Go duration") }
+	if err != nil || timeout <= 0 {
+		return fmt.Errorf("settings.fetch_timeout must be a positive Go duration")
+	}
 	if f.Settings.MaxDownloadSizeMB < 1 || f.Settings.MaxDownloadSizeMB > 100 {
 		return fmt.Errorf("settings.max_download_size_mb must be between 1 and 100")
 	}
-	if !f.Settings.VerifyTLS { return fmt.Errorf("settings.verify_tls must be true") }
-	if !f.Settings.RetainRawSnapshots { return fmt.Errorf("settings.retain_raw_snapshots must be true in v1") }
+	if !f.Settings.VerifyTLS {
+		return fmt.Errorf("settings.verify_tls must be true")
+	}
+	if !f.Settings.RetainRawSnapshots {
+		return fmt.Errorf("settings.retain_raw_snapshots must be true in v1")
+	}
 
 	seen := make(map[string]struct{}, len(f.Sources))
 	for i, source := range f.Sources {
 		prefix := fmt.Sprintf("sources[%d]", i)
 		if !validSourceID.MatchString(source.ID) || strings.Contains(source.ID, "..") || strings.TrimSpace(source.Name) == "" {
-			return fmt.Errorf("%s: id and name are required", prefix)
+			return fmt.Errorf("%s: id must be a safe identifier and name is required", prefix)
 		}
-		if _, exists := seen[source.ID]; exists { return fmt.Errorf("%s: duplicate source id %q", prefix, source.ID) }
+		if _, exists := seen[source.ID]; exists {
+			return fmt.Errorf("%s: duplicate source id %q", prefix, source.ID)
+		}
 		seen[source.ID] = struct{}{}
+
 		parsedURL, err := url.ParseRequestURI(source.URL)
-		if err != nil || parsedURL.Scheme != "https" || parsedURL.Host == "" {
-			return fmt.Errorf("%s: URL must be a valid HTTPS URL", prefix)
+		if err != nil || parsedURL.Scheme != "https" || parsedURL.Hostname() == "" || parsedURL.User != nil || parsedURL.Fragment != "" {
+			return fmt.Errorf("%s: URL must be a valid HTTPS URL without user info or fragments", prefix)
+		}
+		if address, parseErr := netip.ParseAddr(parsedURL.Hostname()); parseErr == nil {
+			if !address.IsGlobalUnicast() || address.IsPrivate() || address.IsLoopback() ||
+				address.IsLinkLocalUnicast() || address.IsMulticast() || address.IsUnspecified() {
+				return fmt.Errorf("%s: URL must not target a non-public IP address", prefix)
+			}
 		}
 		if source.Format != "domain-list" && source.Format != "ip-list" && source.Format != "mixed-list" {
 			return fmt.Errorf("%s: unsupported format %q", prefix, source.Format)
@@ -110,7 +124,9 @@ func (f SourceFile) Validate() error {
 			return fmt.Errorf("%s: unsupported category %q", prefix, source.Category)
 		}
 		interval, err := time.ParseDuration(source.UpdateInterval)
-		if err != nil || interval < time.Hour { return fmt.Errorf("%s: update_interval must be at least 1h", prefix) }
+		if err != nil || interval < time.Hour {
+			return fmt.Errorf("%s: update_interval must be at least 1h", prefix)
+		}
 		if source.OnError != "keep_previous" && source.OnError != "fail" {
 			return fmt.Errorf("%s: on_error must be keep_previous or fail", prefix)
 		}
@@ -119,7 +135,7 @@ func (f SourceFile) Validate() error {
 		}
 		if source.License.URL != "" {
 			licenseURL, err := url.ParseRequestURI(source.License.URL)
-			if err != nil || (licenseURL.Scheme != "https" && licenseURL.Scheme != "http") || licenseURL.Host == "" {
+			if err != nil || (licenseURL.Scheme != "https" && licenseURL.Scheme != "http") || licenseURL.Hostname() == "" || licenseURL.User != nil {
 				return fmt.Errorf("%s: license.url must be a valid HTTP(S) URL", prefix)
 			}
 		}
