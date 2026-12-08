@@ -11,7 +11,8 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
 	"github.com/ZelleoO/RouteWeaver/internal/config"
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
-	"github.com/ZelleoO/RouteWeaver/internal/sources"\n\t"github.com/ZelleoO/RouteWeaver/internal/xray"
+	"github.com/ZelleoO/RouteWeaver/internal/sources"
+	"github.com/ZelleoO/RouteWeaver/internal/xray"
 )
 
 const version = "0.5.0-dev"
@@ -126,7 +127,9 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		routingJSON, err := xray.GenerateRouting(policyConfig, result)\n\t\tif err != nil { fail(err) }\n\t\twritten, err := aggregate.WriteArtifactsWithXray(root, result, routingJSON)
+		routingJSON, err := xray.GenerateRouting(policyConfig, result)
+	\tif err != nil { fail(err) }
+	\twritten, err := aggregate.WriteArtifactsWithXray(root, result, routingJSON)
 		if err != nil {
 			fail(fmt.Errorf("%w; conflict report: %s", err, written.ReportPath))
 		}
