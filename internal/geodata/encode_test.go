@@ -2,6 +2,7 @@ package geodata
 
 import (
 	"encoding/binary"
+	"net/netip"
 	"testing"
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
@@ -57,4 +58,23 @@ func TestEncodeProducesXrayGeoSiteAndGeoIPWireFormat(t *testing.T) {
 
 func TestEncodeRejectsUnresolvedConflicts(t *testing.T) {
 	if _, err := Encode(aggregate.Result{CanPublish:false}); err == nil { t.Fatal("expected unresolved conflict rejection") }
+}
+
+func TestEncodeWithPrivateIncludesEffectiveProtectedRanges(t *testing.T) {
+	got, err := EncodeWithPrivate(aggregate.Result{CanPublish:true}, []netip.Prefix{
+		netip.MustParsePrefix("10.2.3.4/8"),
+		netip.MustParsePrefix("fc00::1/7"),
+		netip.MustParsePrefix("10.0.0.0/8"),
+	})
+	if err != nil { t.Fatal(err) }
+	list := fields(t, got.GeoIP)
+	if len(list[1]) != 1 { t.Fatalf("GeoIP entries = %d, want one private entry", len(list[1])) }
+	entry := fields(t, list[1][0])
+	if string(entry[1][0]) != "ROUTEWEAVER_PRIVATE" { t.Fatalf("private code = %q", entry[1][0]) }
+	if len(entry[2]) != 2 { t.Fatalf("private CIDRs = %d, want 2 unique masked prefixes", len(entry[2])) }
+}
+
+func TestEncodeWithPrivateRejectsInvalidMappedPrefix(t *testing.T) {
+	_, err := EncodeWithPrivate(aggregate.Result{CanPublish:true}, []netip.Prefix{netip.MustParsePrefix("::ffff:192.0.2.0/120")})
+	if err == nil { t.Fatal("expected IPv4-mapped IPv6 prefix rejection") }
 }
