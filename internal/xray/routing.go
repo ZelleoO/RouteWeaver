@@ -67,6 +67,14 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 
 	// 2. Local/private networks are protected and kept DIRECT.
 	privateIPs := append(append([]string{}, policy.Private.IPv4...), policy.Private.IPv6...)
+	privateDomains := []string{
+		"lan", "localdomain", "example", "invalid", "localhost",
+		"test", "local", "home.arpa", "internal",
+		"regexp:^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$",
+	}
+	rules = append(rules, RoutingRule{
+		RuleTag: "rw-private-domains", Domain: privateDomainPatterns(privateDomains), OutboundTag: direct,
+	})
 	appendRules("rw-private", direct, nil, privateIPs)
 
 	// 3-4. Explicit administrator overrides.
@@ -94,6 +102,18 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 		return nil, fmt.Errorf("encode Xray routing fragment: %w", err)
 	}
 	return output.Bytes(), nil
+}
+
+func privateDomainPatterns(values []string) []string {
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if strings.HasPrefix(value, "regexp:") {
+			result = append(result, value)
+		} else {
+			result = append(result, "domain:"+value)
+		}
+	}
+	return result
 }
 
 func domainPatterns(values []string) []string {
