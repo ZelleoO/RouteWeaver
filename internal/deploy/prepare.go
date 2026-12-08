@@ -59,7 +59,15 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	if err := json.Unmarshal(routingBytes, &fragment); err != nil { return fmt.Errorf("decode generated routing: %w", err) }
 	if len(fragment.Routing.Rules) == 0 { return fmt.Errorf("generated routing contains no rules") }
 	available := make(map[string]bool, len(outbounds))
-	for _, outbound := range outbounds { if outbound.Tag != "" { available[outbound.Tag] = true } }
+	for _, outbound := range outbounds {
+		if outbound.Tag == "" {
+			return fmt.Errorf("Xray config contains an outbound without a tag")
+		}
+		if available[outbound.Tag] {
+			return fmt.Errorf("Xray config contains duplicate outbound tag %q", outbound.Tag)
+		}
+		available[outbound.Tag] = true
+	}
 	for _, ruleBytes := range fragment.Routing.Rules {
 		var rule struct { OutboundTag string `json:"outboundTag"` }
 		if err := json.Unmarshal(ruleBytes, &rule); err != nil { return fmt.Errorf("decode generated routing rule: %w", err) }
