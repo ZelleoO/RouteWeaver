@@ -52,3 +52,33 @@ jobs:
           go run ./cmd/routeweaver explain ip 8.8.8.8
       - name: Cross-build Windows amd64
         run: GOOS=windows GOARCH=amd64 go build -o /tmp/routeweaver.exe ./cmd/routeweaver
+
+  windows:
+    name: Windows tests
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Download source archive
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
+          Invoke-WebRequest -Headers $headers -Uri "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" -OutFile source.zip
+          New-Item -ItemType Directory -Force -Path source | Out-Null
+          Expand-Archive -Path source.zip -DestinationPath source
+          $root = Get-ChildItem source -Directory | Select-Object -First 1
+          Copy-Item "$($root.FullName)\\*" -Destination . -Recurse -Force
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+      - name: Resolve dependencies
+        run: go mod tidy
+      - name: Test
+        run: go test ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Build
+        run: go build ./...
