@@ -17,7 +17,7 @@ type ParsedList struct {
 	Stats    ParseStats
 }
 
-type ParseStats struct {
+type lineEntry struct {\n\tNumber int\n\tValue string\n}\n\ntype ParseStats struct {
 	InputEntries  int
 	UniqueEntries int
 	Duplicates    int
@@ -102,7 +102,7 @@ func ParseMixedList(reader io.Reader) (ParsedList, error) {
 	return result, nil
 }
 
-func readLines(reader io.Reader) ([]string, error) {
+func readLines(reader io.Reader) ([]lineEntry, error) {
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 4096), 1024*1024)
 	var entries []string
@@ -112,7 +112,7 @@ func readLines(reader io.Reader) ([]string, error) {
 		if strings.ContainsAny(value, " \t") {
 			return nil, fmt.Errorf("line %d: whitespace inside entry %q", line, value)
 		}
-		entries = append(entries, value)
+		entries = append(entries, lineEntry{Number: line, Value: value})
 	}
 	if err := scanner.Err(); err != nil { return nil, fmt.Errorf("read source list: %w", err) }
 	return entries, nil
