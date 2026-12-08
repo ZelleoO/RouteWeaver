@@ -33,7 +33,7 @@ type RoutingRule struct {
 // fields with AND semantics. IPOnDemand preserves category priority across
 // domain and IP representations. The final tcp,udp rule enforces DIRECT default.
 func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, error) {
-	if !data.CanPublish || len(data.Conflicts) != 0 {
+	if !data.CanPublish {
 		return nil, fmt.Errorf("refusing to generate Xray routing from an aggregate with unresolved conflicts")
 	}
 	direct := strings.TrimSpace(policy.Policy.Outbounds.Direct)
