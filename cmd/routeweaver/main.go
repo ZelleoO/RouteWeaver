@@ -208,6 +208,9 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 		return fmt.Errorf("load routing policy and manual overrides: %w", err)
 	}
 	inputs = append(inputs, aggregate.FromManualOverrides(effectivePolicy)...)
+	for _, prefix := range effectivePolicy.PrivatePrefixes {
+		if prefix.Addr().Is4() { policyConfig.Private.IPv4 = append(policyConfig.Private.IPv4, prefix.String()) } else { policyConfig.Private.IPv6 = append(policyConfig.Private.IPv6, prefix.String()) }
+	}
 	if len(inputs) == 0 {
 		return fmt.Errorf("no enabled sources or manual overrides are configured")
 	}
