@@ -1,0 +1,1 @@
+# User-defined IPv6 addresses or CIDR networks that must be blocked.
