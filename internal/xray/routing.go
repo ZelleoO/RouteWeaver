@@ -29,7 +29,9 @@ type RoutingRule struct {
 }
 
 // GenerateRouting creates a standalone Xray routing fragment.
-// The final tcp,udp rule explicitly enforces DIRECT as the default route.
+// Domain and IP selectors are separate rules because Xray combines selector
+// fields with AND semantics. IPOnDemand preserves category priority across
+// domain and IP representations. The final tcp,udp rule enforces DIRECT default.
 func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, error) {
 	if !data.CanPublish || len(data.Conflicts) != 0 {
 		return nil, fmt.Errorf("refusing to generate Xray routing from an aggregate with unresolved conflicts")
@@ -45,32 +47,36 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	}
 
 	var rules []RoutingRule
-	appendRule := func(tag, outbound string, domains, ips []string) {
+	appendRules := func(tag, outbound string, domains, ips []string) {
 		domains = domainPatterns(domains)
 		ips = uniqueSorted(ips)
-		if len(domains) == 0 && len(ips) == 0 {
-			return
+		if len(domains) > 0 {
+			rules = append(rules, RoutingRule{
+				RuleTag: tag + "-domains", Domain: domains, OutboundTag: outbound,
+			})
 		}
-		rules = append(rules, RoutingRule{
-			RuleTag: tag, Domain: domains, IP: ips, OutboundTag: outbound,
-		})
+		if len(ips) > 0 {
+			rules = append(rules, RoutingRule{
+				RuleTag: tag + "-ip", IP: ips, OutboundTag: outbound,
+			})
+		}
 	}
 
 	// 1. User deny rules always precede manual route exceptions.
-	appendRule("rw-blocked", block, data.Domains["blocked"], data.Prefixes["blocked"])
+	appendRules("rw-blocked", block, data.Domains["blocked"], data.Prefixes["blocked"])
 
 	// 2. Local/private networks are protected and kept DIRECT.
 	privateIPs := append(append([]string{}, policy.Private.IPv4...), policy.Private.IPv6...)
-	appendRule("rw-private", direct, nil, privateIPs)
+	appendRules("rw-private", direct, nil, privateIPs)
 
 	// 3-4. Explicit administrator overrides.
-	appendRule("rw-force-vpn", vpn, data.Domains["force-vpn"], data.Prefixes["force-vpn"])
-	appendRule("rw-force-direct", direct, data.Domains["force-direct"], data.Prefixes["force-direct"])
+	appendRules("rw-force-vpn", vpn, data.Domains["force-vpn"], data.Prefixes["force-vpn"])
+	appendRules("rw-force-direct", direct, data.Domains["force-direct"], data.Prefixes["force-direct"])
 
 	// 5. Geographical block lists are sent through the VPN EXIT.
-	appendRule("rw-blocked-domains", vpn, data.Domains["blocked-domains"], nil)
-	appendRule("rw-blocked-ipv4", vpn, nil, data.Prefixes["blocked-ipv4"])
-	appendRule("rw-blocked-ipv6", vpn, nil, data.Prefixes["blocked-ipv6"])
+	appendRules("rw-blocked-domains", vpn, data.Domains["blocked-domains"], nil)
+	appendRules("rw-blocked-ipv4", vpn, nil, data.Prefixes["blocked-ipv4"])
+	appendRules("rw-blocked-ipv6", vpn, nil, data.Prefixes["blocked-ipv6"])
 
 	// Explicit catch-all: do not depend on the first outbound's position.
 	rules = append(rules, RoutingRule{
@@ -78,7 +84,7 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	})
 
 	fragment := RoutingFragment{Routing: RoutingObject{
-		DomainStrategy: "IPIfNonMatch",
+		DomainStrategy: "IPOnDemand",
 		Rules: rules,
 	}}
 	var output bytes.Buffer
