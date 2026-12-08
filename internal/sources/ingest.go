@@ -93,3 +93,27 @@ func validateParsedCategory(category string, parsed ParsedList) error {
 	}
 	return nil
 }
+
+
+// IngestWithFallback updates the last-known-good state or reuses it when the
+// source is configured with on_error: keep_previous.
+func IngestWithFallback(ctx context.Context, root string, source config.Source, settings config.SourceSettings) (IngestResult, error) {
+	result, err := IngestSource(ctx, root, source, settings)
+	if err == nil {
+		if err := SaveSourceState(root, source.ID, source.Category, source.Format, result.Snapshot, result.Parsed); err != nil {
+			return IngestResult{Snapshot: result.Snapshot}, fmt.Errorf("save last-known-good state: %w", err)
+		}
+		return result, nil
+	}
+	if source.OnError != "keep_previous" {
+		return IngestResult{}, err
+	}
+	previous, stateErr := LoadSourceState(root, source.ID)
+	if stateErr != nil {
+		return IngestResult{}, fmt.Errorf("source %q failed (%v) and no usable previous state exists: %w", source.ID, err, stateErr)
+	}
+	return IngestResult{
+		Parsed: previous.Parsed, Stats: previous.Parsed.Stats,
+		UsedPrevious: true, LastError: err.Error(),
+	}, nil
+}
