@@ -68,7 +68,7 @@ func TestPrepareRejectsDuplicateOutboundTags(t *testing.T) {
 	root, config, _ := fixture(t, `{"routing":{"rules":[{"outboundTag":"vpn"}]}}`)
 	data, err := os.ReadFile(config)
 	if err != nil { t.Fatal(err) }
-	data = []byte(strings.Replace(string(data), `{"tag":"vpn"}`, `{"tag":"vpn"},{"tag":"vpn"}`, 1))
+	data = []byte(strings.Replace(string(data), `"tag":"vpn"`, `"tag":"vpn"},{"tag":"vpn"`, 1))
 	if err := os.WriteFile(config, data, 0o640); err != nil { t.Fatal(err) }
 	err = Prepare(root, config, fakeXray(t), filepath.Join(t.TempDir(), "stage"))
 	if err == nil || !strings.Contains(err.Error(), "duplicate outbound tag") {
