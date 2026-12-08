@@ -15,6 +15,7 @@ const (
 type Category string
 const (
 	CategoryBlocked Category = "blocked"
+	CategoryBlockedDomain Category = "blocked-domains"
 	CategoryPrivate Category = "private"
 	CategoryForceVPN Category = "force-vpn"
 	CategoryForceDirect Category = "force-direct"
