@@ -87,7 +87,7 @@ func TestFromManualOverrides(t *testing.T) {
 		GeoBlockedPrefixes: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("2001:db8::/32")},
 	}
 	inputs := FromManualOverrides(policy)
-	if len(inputs) != 5 { t.Fatalf("got %d manual inputs, want 5", len(inputs)) }
+	if len(inputs) != 6 { t.Fatalf("got %d manual inputs, want 6", len(inputs)) }
 	for _, input := range inputs {
 		if !input.Manual || !input.RedistributionAllowed || input.LicenseName != "LOCAL-ADMIN" {
 			t.Fatalf("manual source metadata missing: %+v", input)
