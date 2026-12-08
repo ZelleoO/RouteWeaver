@@ -11,8 +11,10 @@ import (
 
 type IngestResult struct {
 	Snapshot SavedSnapshot
-	Parsed   ParsedList
-	Stats    ParseStats
+	Parsed ParsedList
+	Stats ParseStats
+	UsedPrevious bool
+	LastError string
 }
 
 // IngestSource fetches an enabled source, saves its raw response, then parses it.
