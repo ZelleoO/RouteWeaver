@@ -1,7 +1,7 @@
 package aggregate
 
 import (
-	"encoding/json"
+	"crypto/sha256"\n\t"encoding/hex"\n\t"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -57,4 +57,30 @@ func TestWriteArtifactsUpdatesLatestPointerForNewSuccessfulBuild(t *testing.T) {
 	after, err := os.ReadFile(latestPath)
 	if err != nil { t.Fatal(err) }
 	if string(before) == string(after) { t.Fatal("latest pointer did not move to the new successful build") }
+}
+
+func TestWriteArtifactsWithXrayIncludesRoutingAndChecksum(t *testing.T) {
+	root := t.TempDir()
+	result := Result{
+		Sources: []SourceInfo{{SourceID: "feed", Category: "blocked-domains", RawSHA256: "rawhash"}},
+		Domains: map[string][]string{"blocked-domains": {"example.org"}},
+		Prefixes: map[string][]string{}, CanPublish: true,
+	}
+	routing := []byte("{\"routing\":{\"domainStrategy\":\"IPIfNonMatch\"}}\n")
+	written, err := WriteArtifactsWithXray(root, result, routing)
+	if err != nil { t.Fatal(err) }
+	got, err := os.ReadFile(written.XrayRoutingPath)
+	if err != nil { t.Fatal(err) }
+	if string(got) != string(routing) { t.Fatalf("Xray routing artifact mismatch: %s", got) }
+	manifestBytes, err := os.ReadFile(written.ManifestPath)
+	if err != nil { t.Fatal(err) }
+	var manifest ArtifactManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil { t.Fatal(err) }
+	sum := sha256.Sum256(routing)
+	if manifest.XrayRoutingSHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("wrong Xray checksum: %s", manifest.XrayRoutingSHA256)
+	}
+	if len(manifest.Sources) != 1 || manifest.Sources[0].SourceID != "feed" {
+		t.Fatalf("source provenance missing from manifest: %+v", manifest.Sources)
+	}
 }
