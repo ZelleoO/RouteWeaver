@@ -19,9 +19,9 @@ RouteWeaver объединяет данные из нескольких исто
 - версионированное сохранение агрегатов с атомарным указателем на последнюю успешную сборку;
 - генерация Xray routing JSON с пользовательскими outbound tags и явным DIRECT fallback;
 - генерация Xray-совместимых GeoSite/GeoIP protobuf assets с контрольными суммами;
-- CLI для проверки конфигураций, списков и объяснения маршрута.
+- CLI для проверки конфигураций, списков, объяснения маршрута и целостности опубликованного release.
 
-Гибридный workflow ежедневного обновления и публикации наборов данных уже реализован, но намеренно не запускает сборку без `config/sources.yaml` с проверенными источниками и лицензиями. Подключение GeoSite/GeoIP кодов к routing rules, генерация полной DNS-конфигурации Xray и выпуск готовых бинарных релизов CLI остаются следующими этапами. Xray routing JSON проверяется отдельным smoke test через закреплённый Xray-core v26.11.9.
+Гибридный workflow ежедневного обновления и публикации наборов данных уже реализован, но намеренно не запускает сборку без `config/sources.yaml` с проверенными источниками и лицензиями. Production routing rules уже используют GeoSite/GeoIP selectors; CI проверяет их загрузку в Xray-core 26.11.9. CLI-команда `verify` проверяет SHA256SUMS, manifest и целостность bundle. Генерация полной DNS-конфигурации Xray, выпуск готовых бинарных релизов CLI и deployment adapter остаются следующими этапами. Xray routing JSON проверяется отдельным smoke test через закреплённый Xray-core v26.11.9.
 
 ## Политика маршрутизации v1
 
@@ -73,7 +73,7 @@ go run ./cmd/routeweaver validate-config
 go run ./cmd/routeweaver validate-sources
 go run ./cmd/routeweaver validate-lists
 go run ./cmd/routeweaver explain domain example.com
-go run ./cmd/routeweaver explain ip 1.1.1.1
+go run ./cmd/routeweaver explain ip 1.1.1.1\n\n# Проверка последней опубликованной сборки\ngo run ./cmd/routeweaver verify .
 ```
 
 Загрузка одного включённого источника после проверки его лицензии:
