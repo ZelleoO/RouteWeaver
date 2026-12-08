@@ -97,6 +97,11 @@ func main() {
 		if err := runBuild(sourcesPath, root, policyPath, updateSources); err != nil {
 			fail(err)
 		}
+	case "verify":
+		root := "."
+		if len(os.Args) == 3 { root = os.Args[2] } else if len(os.Args) > 3 { usage(); os.Exit(2) }
+		if err := aggregate.VerifyLatest(root); err != nil { fail(err) }
+		fmt.Printf("OK: latest artifact release in %s passed checksum and bundle verification.\\n", root)
 	case "validate-lists":
 		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
 		if err != nil {
@@ -263,6 +268,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root] [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver update [sources.yaml] [data-root] [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
+	fmt.Fprintln(os.Stderr, "  routeweaver verify [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
 }
