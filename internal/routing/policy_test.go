@@ -20,7 +20,7 @@ func TestDecideIPPrecedence(t *testing.T) {
 		{"unspecified is protected", "0.0.0.0", ActionDirect, CategoryPrivate},
 		{"force vpn wins over force direct", "8.8.8.8", ActionVPN, CategoryForceVPN},
 		{"geoblock uses vpn", "9.9.9.4", ActionVPN, CategoryBlockedIPv4},
-		{"unknown defaults direct", "8.8.8.8", ActionDirect, ""},
+		{"unknown defaults direct", "1.1.1.1", ActionDirect, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
