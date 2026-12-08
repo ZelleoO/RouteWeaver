@@ -15,6 +15,12 @@ import (
 // the manifest digests, and the content-addressed bundle identity.
 func VerifyLatest(root string) error {
 	buildDir := filepath.Join(root, "build")
+	if err := requireDirectory(buildDir); err != nil {
+		return fmt.Errorf("build directory: %w", err)
+	}
+	if err := requireDirectory(filepath.Join(buildDir, "releases")); err != nil {
+		return fmt.Errorf("releases directory: %w", err)
+	}
 	if err := requireRegularFile(filepath.Join(buildDir, "latest.json")); err != nil {
 		return fmt.Errorf("latest release pointer: %w", err)
 	}
@@ -66,7 +72,12 @@ func VerifyLatest(root string) error {
 	if err != nil { return fmt.Errorf("read release manifest: %w", err) }
 	var manifest ArtifactManifest
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil { return fmt.Errorf("decode release manifest: %w", err) }
-	if !manifest.CanPublish || manifest.BundleSHA256 != latest.SHA256 { return fmt.Errorf("manifest does not match latest release pointer") }
+	if !manifest.CanPublish || manifest.BundleSHA256 != latest.SHA256 {
+		return fmt.Errorf("manifest does not match latest release pointer")
+	}
+	if !checked["conflicts.json"] {
+		return fmt.Errorf("required conflict report is not covered by SHA256SUMS")
+	}
 
 	readOptional := func(name string) ([]byte, error) {
 		if !checked[name] { return nil, nil }
@@ -93,8 +104,23 @@ func VerifyLatest(root string) error {
 	_, _ = bundleHasher.Write([]byte{0})
 	_, _ = bundleHasher.Write(geoIP)
 	if hex.EncodeToString(bundleHasher.Sum(nil)) != latest.SHA256 { return fmt.Errorf("release bundle content hash mismatch") }
-	if digestHex(aggregation) != manifest.SHA256 { return fmt.Errorf("aggregation digest does not match manifest") }
-	if len(routing) > 0 && digestHex(routing) != manifest.XrayRoutingSHA256 { return fmt.Errorf("Xray routing digest does not match manifest") }
+	if digestHex(aggregation) != manifest.SHA256 {
+		return fmt.Errorf("aggregation digest does not match manifest")
+	}
+	conflicts, err := readOptional("conflicts.json")
+	if err != nil { return err }
+	if digestHex(conflicts) != manifest.ConflictReportSHA256 {
+		return fmt.Errorf("conflict report digest does not match manifest")
+	}
+	if (len(routing) > 0) != (manifest.XrayRoutingSHA256 != "") {
+		return fmt.Errorf("Xray routing presence does not match manifest")
+	}
+	if len(routing) > 0 && digestHex(routing) != manifest.XrayRoutingSHA256 {
+		return fmt.Errorf("Xray routing digest does not match manifest")
+	}
+	if (len(geoSite) > 0) != (manifest.GeoSiteSHA256 != "") || (len(geoIP) > 0) != (manifest.GeoIPSHA256 != "") {
+		return fmt.Errorf("GeoData presence does not match manifest")
+	}
 	if len(geoSite) > 0 && (digestHex(geoSite) != manifest.GeoSiteSHA256 || digestHex(geoIP) != manifest.GeoIPSHA256) {
 		return fmt.Errorf("GeoData digest does not match manifest")
 	}
