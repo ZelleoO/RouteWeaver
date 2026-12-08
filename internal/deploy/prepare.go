@@ -95,7 +95,13 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, xrayBinary, "run", "-test", "-config", configOut)
-	cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+assetsDir)
+	cmd.Env = make([]string, 0, len(os.Environ())+1)
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(entry, "XRAY_LOCATION_ASSET=") {
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	cmd.Env = append(cmd.Env, "XRAY_LOCATION_ASSET="+assetsDir)
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	if err := cmd.Run(); err != nil {
