@@ -132,3 +132,22 @@ func TestWriteArtifactsPublishesPolicyResolvedManualConflicts(t *testing.T) {
 		t.Fatalf("unexpected conflict counts in manifest: %+v", manifest)
 	}
 }
+
+func TestWriteArtifactsWithGeoDataPublishesAndChecksumsAssets(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{"blocked-domains": {"example.org"}}, Prefixes: map[string][]string{"blocked-ipv4": {"203.0.113.0/24"}}, CanPublish: true}
+	site := []byte{0x0a, 0x03, 0x0a, 0x01, 'A'}
+	ip := []byte{0x0a, 0x03, 0x0a, 0x01, 'B'}
+	written, err := WriteArtifactsWithAssets(root, result, []byte("{}"), site, ip)
+	if err != nil { t.Fatal(err) }
+	for _, item := range []struct{path string; want []byte}{{written.GeoSitePath, site}, {written.GeoIPPath, ip}} {
+		got, err := os.ReadFile(item.path); if err != nil { t.Fatal(err) }
+		if string(got) != string(item.want) { t.Fatalf("asset %s differs", item.path) }
+	}
+	sums, err := os.ReadFile(written.ChecksumsPath); if err != nil { t.Fatal(err) }
+	if !strings.Contains(string(sums), "geosite.dat") || !strings.Contains(string(sums), "geoip.dat") { t.Fatalf("GeoData checksums missing: %s", sums) }
+	var manifest ArtifactManifest
+	manifestBytes, err := os.ReadFile(written.ManifestPath); if err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil { t.Fatal(err) }
+	if manifest.GeoSiteSHA256 == "" || manifest.GeoIPSHA256 == "" { t.Fatalf("GeoData hashes missing: %+v", manifest) }
+}
