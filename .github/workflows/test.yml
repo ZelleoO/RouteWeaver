@@ -50,6 +50,19 @@ jobs:
           go run ./cmd/routeweaver validate-lists
           go run ./cmd/routeweaver explain domain example.org
           go run ./cmd/routeweaver explain ip 8.8.8.8
+      - name: Download pinned Xray-core v26.11.9
+        run: |
+          curl --fail --silent --show-error --location \
+            https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip \
+            --output /tmp/xray-linux-64.zip
+          echo "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  /tmp/xray-linux-64.zip" | sha256sum --check
+          mkdir -p /tmp/routeweaver-xray
+          unzip -q /tmp/xray-linux-64.zip -d /tmp/routeweaver-xray
+          chmod +x /tmp/routeweaver-xray/xray
+      - name: Validate generated routing with Xray-core
+        run: |
+          go run ./internal/xray/testdata > /tmp/routeweaver-xray-smoke.json
+          /tmp/routeweaver-xray/xray run -test -config /tmp/routeweaver-xray-smoke.json
       - name: Cross-build Windows amd64
         run: GOOS=windows GOARCH=amd64 go build -o /tmp/routeweaver.exe ./cmd/routeweaver
 
