@@ -1,72 +1,77 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
-	"path/filepath"
 
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
 
-const version = "0.1.0-dev"
+const version = "0.2.0-dev"
 
 func main() {
-	if len(os.Args) < 2 { usage(); os.Exit(2) }
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
 	switch os.Args[1] {
 	case "version":
 		fmt.Printf("RouteWeaver %s\n", version)
 	case "validate-lists":
-		if err := validateLists("."); err != nil {
-			fmt.Fprintln(os.Stderr, "validation failed:", err)
-			os.Exit(1)
+		policy, err := routing.LoadOverrides(".")
+		if err != nil {
+			fail(err)
 		}
-		fmt.Println("All local override lists are valid.")
+		fmt.Printf("OK: override lists loaded and validated. Private prefixes: %d.\n", len(policy.PrivatePrefixes))
+	case "explain":
+		if len(os.Args) != 4 {
+			usage()
+			os.Exit(2)
+		}
+		policy, err := routing.LoadOverrides(".")
+		if err != nil {
+			fail(err)
+		}
+		var decision routing.Decision
+		switch os.Args[2] {
+		case "domain":
+			var matched bool
+			decision, matched = policy.DecideDomain(os.Args[3])
+			if !matched {
+				fail(fmt.Errorf("invalid domain: %q", os.Args[3]))
+			}
+		case "ip":
+			addr, err := netip.ParseAddr(os.Args[3])
+			if err != nil {
+				fail(fmt.Errorf("invalid IP address %q: %w", os.Args[3], err))
+			}
+			decision = policy.DecideIP(addr)
+		default:
+			usage()
+			os.Exit(2)
+		}
+		encoder := json.NewEncoder(os.Stdout)
+		encoder.SetIndent("", "  ")
+		if err := encoder.Encode(decision); err != nil {
+			fail(err)
+		}
 	default:
 		usage()
 		os.Exit(2)
 	}
 }
 
-func validateLists(root string) error {
-	for _, name := range []string{"blocked-domains.txt"} {
-		if err := validateFile(filepath.Join(root, "config", "overrides", name), "domain"); err != nil { return err }
-	}
-	for _, name := range []string{"blocked-ipv4.txt", "blocked-ipv6.txt"} {
-		kind := "ipv4"
-		if name == "blocked-ipv6.txt" { kind = "ipv6" }
-		if err := validateFile(filepath.Join(root, "config", "overrides", name), kind); err != nil { return err }
-	}
-	for _, name := range []string{"force-vpn.txt", "force-direct.txt", "blocked.txt"} {
-		if err := validateFile(filepath.Join(root, "config", "overrides", name), "mixed"); err != nil { return err }
-	}
-	return nil
-}
-
-func validateFile(path, kind string) error {
-	f, err := os.Open(path)
-	if err != nil { return fmt.Errorf("%s: %w", path, err) }
-	defer f.Close()
-	entries, err := routing.ReadEntries(f)
-	if err != nil { return fmt.Errorf("%s: %w", path, err) }
-	for i, entry := range entries {
-		if kind == "domain" {
-			if _, err := routing.NormalizeDomain(entry); err != nil { return fmt.Errorf("%s: entry %d: %w", path, i+1, err) }
-			continue
-		}
-		if kind == "ipv4" || kind == "ipv6" {
-			prefix, err := routing.NormalizePrefix(entry)
-			if err != nil { return fmt.Errorf("%s: entry %d: %w", path, i+1, err) }
-			if kind == "ipv4" && !prefix.Addr().Is4() { return fmt.Errorf("%s: entry %d is not IPv4", path, i+1) }
-			if kind == "ipv6" && !prefix.Addr().Is6() { return fmt.Errorf("%s: entry %d is not IPv6", path, i+1) }
-			continue
-		}
-		if _, err := routing.NormalizeDomain(entry); err == nil { continue }
-		if _, err := routing.NormalizePrefix(entry); err == nil { continue }
-		return fmt.Errorf("%s: entry %d is neither a valid domain nor IP/CIDR: %q", path, i+1, entry)
-	}
-	return nil
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "error:", err)
+	os.Exit(1)
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: routeweaver <version|validate-lists>")
+	fmt.Fprintln(os.Stderr, "Usage:")
+	fmt.Fprintln(os.Stderr, "  routeweaver version")
+	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
+	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
+	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
 }
