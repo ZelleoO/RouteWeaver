@@ -27,6 +27,13 @@ var categories = []category{
 // Encode serializes deterministic GeoSiteList and GeoIPList protobuf assets.
 // The wire schema is pinned to Xray-core common/geodata/geodat.proto.
 func Encode(result aggregate.Result) (Artifacts, error) {
+	return EncodeWithPrivate(result, nil)
+}
+
+// EncodeWithPrivate adds the effective protected/private prefixes from the
+// routing policy to the ROUTEWEAVER_PRIVATE GeoIP entry. These ranges are
+// policy data, not external aggregate sources, so they are passed separately.
+func EncodeWithPrivate(result aggregate.Result, privatePrefixes []netip.Prefix) (Artifacts, error) {
 	if !result.CanPublish { return Artifacts{}, fmt.Errorf("cannot generate geodata from unresolved conflicts") }
 	var sites, ips []byte
 	for _, c := range categories {
@@ -58,8 +65,34 @@ func Encode(result aggregate.Result) (Artifacts, error) {
 			}
 			ips = appendBytes(ips, 1, entry)
 		}
+ 	}
+	private := make([]string, 0, len(privatePrefixes))
+	for _, prefix := range privatePrefixes {
+		if !prefix.IsValid() { return Artifacts{}, fmt.Errorf("invalid private prefix %q", prefix) }
+		if prefix.Addr().Is4In6() { return Artifacts{}, fmt.Errorf("IPv4-mapped IPv6 private prefix is not supported: %s", prefix) }
+		private = append(private, prefix.Masked().String())
+	}
+	if len(private) > 0 {
+		sort.Strings(private)
+		var entry []byte
+		entry = appendString(entry, 1, "ROUTEWEAVER_PRIVATE")
+		for _, raw := range unique(private) {
+			prefix, err := netip.ParsePrefix(raw)
+			if err != nil { return Artifacts{}, fmt.Errorf("invalid private prefix %q: %w", raw, err) }
+			cidr := appendBytes(nil, 1, prefix.Addr().AsSlice())
+			cidr = appendVarint(cidr, 2, uint64(prefix.Bits()))
+			entry = appendBytes(entry, 2, cidr)
+		}
+		ips = appendBytes(ips, 1, entry)
 	}
 	return Artifacts{GeoSite: sites, GeoIP: ips}, nil
+}
+
+func unique(values []string) []string {
+	if len(values) < 2 { return values }
+	out := values[:1]
+	for _, value := range values[1:] { if value != out[len(out)-1] { out = append(out, value) } }
+	return out
 }
 
 func appendTag(dst []byte, field int, wire uint64) []byte {
