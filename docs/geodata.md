@@ -26,7 +26,7 @@ RouteWeaver генерирует бинарные `geosite.dat` и `geoip.dat` �
 
 CI генерирует тестовые assets и запускает закреплённый Xray-core v26.11.9 с `XRAY_LOCATION_ASSET`, проверяя загрузку пользовательских `geosite:` и `geoip:` селекторов. Это runtime smoke test формата и загрузки файлов.
 
-Основной routing JSON пока сохраняет inline domain/IP selectors. Перевод production-генератора на `geosite:ROUTEWEAVER_*` и `geoip:ROUTEWEAVER_*` остаётся отдельным следующим этапом: перед переключением нужно проверить семантику приоритетов и поведение при отсутствующем/повреждённом GeoData.
+Production routing JSON использует `geosite:ROUTEWEAVER_*` и `geoip:ROUTEWEAVER_*` selectors. Локальные доменные имена остаются inline, чтобы поддерживать dotless hostnames и локальные суффиксы. При отсутствии или повреждении GeoData Xray должен не проходить runtime validation; deployment-адаптер обязан проверять assets до применения конфигурации.
 
 `ROUTEWEAVER_PRIVATE` формируется отдельно от агрегированных источников: в него попадают встроенные защищённые special-use диапазоны и пользовательские private networks из policy. Те же эффективные диапазоны добавляются в inline private IP rules.
 
