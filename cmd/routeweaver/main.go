@@ -131,8 +131,20 @@ func main() {
 				RedistributionAllowed: source.License.RedistributionAllowed, Parsed: state.Parsed,
 			})
 		}
+		overridePolicy, err := routing.LoadOverrides(".")
+		if err != nil {
+			fail(fmt.Errorf("load manual overrides: %w", err))
+		}
+		inputs = append(inputs, aggregate.FromManualOverrides(overridePolicy)...)
+		for _, prefix := range overridePolicy.PrivatePrefixes {
+			if prefix.Addr().Is4() {
+				policyConfig.Private.IPv4 = append(policyConfig.Private.IPv4, prefix.String())
+			} else if prefix.Addr().Is6() {
+				policyConfig.Private.IPv6 = append(policyConfig.Private.IPv6, prefix.String())
+			}
+		}
 		if len(inputs) == 0 {
-			fail(fmt.Errorf("no enabled sources are configured"))
+			fail(fmt.Errorf("no enabled sources or manual overrides are configured"))
 		}
 		result, err := aggregate.Build(inputs)
 		if err != nil {
