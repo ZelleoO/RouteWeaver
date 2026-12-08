@@ -16,6 +16,8 @@ func TestDecideIPPrecedence(t *testing.T) {
 	tests := []struct{name, ip string; want Action; category Category}{
 		{"blocked wins", "203.0.113.7", ActionBlock, CategoryBlocked},
 		{"private wins over force vpn", "10.1.2.3", ActionDirect, CategoryPrivate},
+		{"multicast is protected", "224.0.0.1", ActionDirect, CategoryPrivate},
+		{"unspecified is protected", "0.0.0.0", ActionDirect, CategoryPrivate},
 		{"force vpn wins over force direct", "198.51.100.10", ActionVPN, CategoryForceVPN},
 		{"geoblock uses vpn", "192.0.2.4", ActionVPN, CategoryBlockedIPv4},
 		{"unknown defaults direct", "8.8.8.8", ActionDirect, ""},
