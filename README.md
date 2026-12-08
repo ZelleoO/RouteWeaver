@@ -80,6 +80,7 @@ go run ./cmd/routeweaver explain ip 1.1.1.1
 ```bash
 go run ./cmd/routeweaver fetch-source <source-id> config/sources.yaml .
 go run ./cmd/routeweaver build config/sources.yaml . config/policy.yaml
+go run ./cmd/routeweaver update config/sources.yaml . config/policy.yaml
 ```
 
 `fetch-source` сохраняет исходный ответ и метаданные в `snapshots/raw/`, проверяет и нормализует содержимое, затем обновляет last-known-good состояние источника. Повторите для каждого включённого источника. `build` объединяет сохранённые успешные состояния, генерирует Xray routing JSON, записывает отчёт конфликтов и публикует версионированный агрегат только при отсутствии конфликтов. Примерный источник в репозитории намеренно выключен.
