@@ -15,7 +15,7 @@ func TestLoadOverridesAndPrecedence(t *testing.T) {
 		"blocked.txt": "deny.example\n203.0.113.8\n",
 		"blocked-domains.txt": "geo.example\n",
 		"blocked-ipv4.txt": "9.9.9.0/24\n",
-		"blocked-ipv6.txt": "2001:db8::/32\n",
+		"blocked-ipv6.txt": "2606:4700::/32\n",
 		"force-vpn.txt": "vpn.example\n8.8.8.8\n",
 		"force-direct.txt": "direct.example\n8.8.8.8\n",
 	}
@@ -34,7 +34,7 @@ func TestLoadOverridesAndPrecedence(t *testing.T) {
 	if got := p.DecideIP(mustAddr(t, "10.10.1.1")); got.Action != ActionDirect || got.Category != CategoryPrivate { t.Fatalf("private IP: %+v", got) }
 	if got := p.DecideIP(mustAddr(t, "8.8.8.8")); got.Action != ActionVPN { t.Fatalf("force vpn must beat force direct: %+v", got) }
 	if got := p.DecideIP(mustAddr(t, "9.9.9.99")); got.Action != ActionVPN { t.Fatalf("geographic IP: %+v", got) }
-	if got := p.DecideIP(mustAddr(t, "2001:db8::1")); got.Action != ActionVPN || got.Category != CategoryBlockedIPv6 { t.Fatalf("geographic IPv6: %+v", got) }
+	if got := p.DecideIP(mustAddr(t, "2606:4700::1")); got.Action != ActionVPN || got.Category != CategoryBlockedIPv6 { t.Fatalf("geographic IPv6: %+v", got) }
 }
 
 func TestLoadOverridesFailsOnMissingList(t *testing.T) {
