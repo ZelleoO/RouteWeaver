@@ -14,8 +14,7 @@ jobs:
     name: Test
     runs-on: ubuntu-latest
     steps:
-      # Download the source archive through GitHub's REST API. This avoids
-      # relying on Git's object-ID transport for repositories using SHA-256.
+      # Download source through the REST API because the repository uses SHA-256 Git objects.
       - name: Download source archive
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,7 +33,9 @@ jobs:
         with:
           go-version: '1.23.x'
           cache: true
-      - name: Resolve and verify Go dependencies\n        run: go mod tidy\n      - name: Format Go files
+      - name: Resolve and verify Go dependencies
+        run: go mod tidy
+      - name: Format Go files
         run: gofmt -w ./cmd ./internal
       - name: Test
         run: go test ./...
