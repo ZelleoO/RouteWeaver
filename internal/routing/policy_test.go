@@ -45,7 +45,7 @@ func TestDecideDomain(t *testing.T) {
 		got, ok := p.DecideDomain(tt.domain)
 		if !ok || got.Action != tt.want || got.Category != tt.category { t.Fatalf("%s: got %+v, matched=%v", tt.domain, got, ok) }
 	}
-	if _, ok := p.DecideDomain("unmatched.example"); ok { t.Fatal("unexpected match") }
+	if got, ok := p.DecideDomain("unmatched.example"); !ok || got.Action != ActionDirect { t.Fatalf("unmatched domain should default DIRECT: %+v, matched=%v", got, ok) }
 }
 
 func TestNormalizeDomain(t *testing.T) {
@@ -53,4 +53,5 @@ func TestNormalizeDomain(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if got != "www.example.com" { t.Fatalf("got %q", got) }
 	if _, err := NormalizeDomain("https://example.com/path"); err == nil { t.Fatal("expected URL rejection") }
+	if _, err := NormalizeDomain("192.0.2.1"); err == nil { t.Fatal("expected IP literal rejection") }
 }
