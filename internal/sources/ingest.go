@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"time"
@@ -40,11 +41,11 @@ func IngestSource(ctx context.Context, root string, source config.Source, settin
 	var parsed ParsedList
 	switch source.Format {
 	case "domain-list":
-		parsed, err = ParseDomainList(bytesReader(fetched.Body))
+		parsed, err = ParseDomainList(bytes.NewReader(fetched.Body))
 	case "ip-list":
-		parsed, err = ParseIPList(bytesReader(fetched.Body))
+		parsed, err = ParseIPList(bytes.NewReader(fetched.Body))
 	case "mixed-list":
-		parsed, err = ParseMixedList(bytesReader(fetched.Body))
+		parsed, err = ParseMixedList(bytes.NewReader(fetched.Body))
 	default:
 		return IngestResult{Snapshot: snapshot}, fmt.Errorf("unsupported source format %q", source.Format)
 	}
@@ -55,4 +56,36 @@ func IngestSource(ctx context.Context, root string, source config.Source, settin
 		return IngestResult{Snapshot: snapshot}, fmt.Errorf("validate source %q (raw snapshot saved at %s): %w", source.ID, snapshot.DataPath, err)
 	}
 	return IngestResult{Snapshot: snapshot, Stats: parsed.Stats}, nil
+}
+
+func validateParsedCategory(category string, parsed ParsedList) error {
+	switch category {
+	case "blocked-domains":
+		if len(parsed.Prefixes) != 0 {
+			return fmt.Errorf("blocked-domains source contains IP/CIDR entries")
+		}
+	case "blocked-ipv4":
+		if len(parsed.Domains) != 0 {
+			return fmt.Errorf("blocked-ipv4 source contains domain entries")
+		}
+		for _, prefix := range parsed.Prefixes {
+			if !prefix.Addr().Is4() {
+				return fmt.Errorf("blocked-ipv4 source contains IPv6 prefix %q", prefix)
+			}
+		}
+	case "blocked-ipv6":
+		if len(parsed.Domains) != 0 {
+			return fmt.Errorf("blocked-ipv6 source contains domain entries")
+		}
+		for _, prefix := range parsed.Prefixes {
+			if !prefix.Addr().Is6() {
+				return fmt.Errorf("blocked-ipv6 source contains IPv4 prefix %q", prefix)
+			}
+		}
+	case "force-vpn", "force-direct", "blocked":
+		// These categories intentionally support domain and IP/CIDR entries.
+	default:
+		return fmt.Errorf("unsupported source category %q", category)
+	}
+	return nil
 }
