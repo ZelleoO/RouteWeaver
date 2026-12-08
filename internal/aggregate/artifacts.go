@@ -36,7 +36,10 @@ type WrittenArtifacts struct {
 // WriteArtifacts always writes a conflict report. A successful aggregation is
 // written to a versioned directory, then made current via an atomic pointer.
 func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {
-	return WriteArtifactsWithXray(root, result, nil)\n}\n\nfunc WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (WrittenArtifacts, error) {
+	return WriteArtifactsWithXray(root, result, nil)
+}
+
+func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (WrittenArtifacts, error) {
 	buildDir := filepath.Join(root, "build")
 	if err := os.MkdirAll(buildDir, 0o750); err != nil {
 		return WrittenArtifacts{}, fmt.Errorf("create build directory: %w", err)
