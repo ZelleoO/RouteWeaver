@@ -21,12 +21,12 @@ Builder генерирует JSON-фрагмент следующей формы
 }
 ```
 
-Доменные записи генерируются как `domain:example.org`: правило совпадает с доменом и его поддоменами. IP-адреса и CIDR передаются в `ip`. Domain и IP условия генерируются отдельными правилами: Xray объединяет разные селекторы внутри одного правила по логике AND, поэтому смешивать домены и IP в одном объекте нельзя.
+Доменные и IP-списки генерируются в `geosite.dat` и `geoip.dat`. Правила Xray ссылаются на пользовательские коды `geosite:ROUTEWEAVER_*` и `geoip:ROUTEWEAVER_*`. Domain и IP условия остаются отдельными правилами: Xray объединяет разные селекторы внутри одного правила по логике AND, поэтому смешивать домены и IP в одном объекте нельзя. Для локальных доменных имён (включая dotless hostnames) используется отдельный inline matcher, а private/special-use IP берутся из `geoip:ROUTEWEAVER_PRIVATE`.
 
 ## Порядок правил
 
 1. `blocked` → настроенный block outbound.
-2. `private` → DIRECT: встроенные special-use IP-диапазоны и локальные доменные имена (`localhost`, `.local`, `.lan`, `home.arpa`, dotless hostnames и др.).
+2. `private` → DIRECT: `geoip:ROUTEWEAVER_PRIVATE` (встроенные special-use диапазоны + пользовательские private networks) и локальные доменные имена (`localhost`, `.local`, `.lan`, `home.arpa`, dotless hostnames и др.).
 3. `force-vpn` → настроенный VPN outbound.
 4. `force-direct` → DIRECT.
 5. `blocked-domains` → VPN.
@@ -44,7 +44,7 @@ Builder генерирует JSON-фрагмент следующей формы
 
 ## Outbound tags
 
-Генератор не создаёт outbounds. Он использует только значения из `config/policy.yaml`:
+Генератор не создаёт outbounds. Он использует только значения из `config/policy.yaml`. Для работы правил с `geosite:`/`geoip:` рядом с Xray должны быть доступны созданные RouteWeaver `geosite.dat` и `geoip.dat`; без них соответствующие селекторы не разрешатся. Он использует только значения из `config/policy.yaml`:
 
 - `direct` — должен указывать на реальный DIRECT outbound;
 - `vpn` — должен указывать на нужный VPN EXIT outbound;
@@ -67,4 +67,4 @@ Builder генерирует JSON-фрагмент следующей формы
 
 ## Проверка синтаксиса
 
-CI скачивает официальный архив Xray-core v26.11.9, проверяет его SHA-256 и запускает `xray run -test` на полной тестовой конфигурации, содержащей фрагмент, созданный самим генератором RouteWeaver. Это проверяет совместимость синтаксиса с закреплённой версией ядра, но не заменяет проверку реальных outbound tags и DNS-поведения конкретного сервера.
+CI скачивает официальный архив Xray-core v26.11.9, проверяет его SHA-256, генерирует GeoData и запускает `xray run -test` на полной тестовой конфигурации с production-фрагментом RouteWeaver и реальными `geosite:`/`geoip:` selectors. Это проверяет загрузку пользовательских кодов и совместимость синтаксиса с закреплённой версией ядра, но не заменяет проверку реальных outbound tags и DNS-поведения конкретного сервера.
