@@ -222,6 +222,13 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 	if err != nil {
 		return err
 	}
+	if !result.CanPublish {
+		reportPath, reportErr := aggregate.WriteConflictReport(root, result)
+		if reportErr != nil {
+			return reportErr
+		}
+		return fmt.Errorf("unresolved external source conflicts; review %s", reportPath)
+	}
 	routingJSON, err := xray.GenerateRouting(policyConfig, result)
 	if err != nil {
 		return err
