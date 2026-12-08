@@ -12,6 +12,7 @@ import (
 type ArtifactManifest struct {
 	SchemaVersion string         `json:"schema_version"`
 	CanPublish    bool           `json:"can_publish"`
+	Sources       []SourceInfo   `json:"sources"`
 	DomainCounts  map[string]int `json:"domain_counts"`
 	PrefixCounts  map[string]int `json:"prefix_counts"`
 	ConflictCount int            `json:"conflict_count"`
@@ -56,13 +57,13 @@ func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {
 	}
 	digest := sha256.Sum256(aggregation)
 	hash := hex.EncodeToString(digest[:])
-	releaseName := hash[:16]
+	releaseName := hash
 	releaseDir := filepath.Join(buildDir, "releases", releaseName)
 	if err := os.MkdirAll(releaseDir, 0o750); err != nil {
 		return written, fmt.Errorf("create versioned release directory: %w", err)
 	}
 	manifest := ArtifactManifest{
-		SchemaVersion: "1.0", CanPublish: true,
+		SchemaVersion: "1.0", CanPublish: true, Sources: result.Sources,
 		DomainCounts: make(map[string]int), PrefixCounts: make(map[string]int),
 		ConflictCount: 0, SHA256: hash,
 	}
@@ -84,11 +85,7 @@ func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {
 	if err := replaceAtomic(manifestPath, append(manifestBytes, '\n'), 0o640); err != nil {
 		return written, err
 	}
-	latest := LatestArtifact{
-		SchemaVersion: "1.0",
-		ReleaseDir: filepath.ToSlash(filepath.Join("releases", releaseName)),
-		SHA256: hash,
-	}
+	latest := LatestArtifact{SchemaVersion: "1.0", ReleaseDir: filepath.ToSlash(filepath.Join("releases", releaseName)), SHA256: hash}
 	latestBytes, err := json.MarshalIndent(latest, "", "  ")
 	if err != nil {
 		return written, fmt.Errorf("encode latest artifact pointer: %w", err)
