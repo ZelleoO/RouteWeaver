@@ -203,18 +203,11 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 		})
 	}
 
-	overrides, err := routing.LoadOverrides(".")
+	effectivePolicy, _, err := routing.LoadPolicy(root, policyPath)
 	if err != nil {
-		return fmt.Errorf("load manual overrides: %w", err)
+		return fmt.Errorf("load routing policy and manual overrides: %w", err)
 	}
-	inputs = append(inputs, aggregate.FromManualOverrides(overrides)...)
-	for _, prefix := range overrides.PrivatePrefixes {
-		if prefix.Addr().Is4() {
-			policyConfig.Private.IPv4 = append(policyConfig.Private.IPv4, prefix.String())
-		} else if prefix.Addr().Is6() {
-			policyConfig.Private.IPv6 = append(policyConfig.Private.IPv6, prefix.String())
-		}
-	}
+	inputs = append(inputs, aggregate.FromManualOverrides(effectivePolicy)...)
 	if len(inputs) == 0 {
 		return fmt.Errorf("no enabled sources or manual overrides are configured")
 	}
@@ -234,7 +227,7 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 	if err != nil {
 		return err
 	}
-	geoAssets, err := geodata.Encode(result)
+	geoAssets, err := geodata.EncodeWithPrivate(result, effectivePolicy.PrivatePrefixes)
 	if err != nil {
 		return fmt.Errorf("generate Xray GeoData: %w", err)
 	}
