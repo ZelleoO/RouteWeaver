@@ -93,3 +93,22 @@ func TestIngestWithFallbackRejectsChangedCategory(t *testing.T) {
 	_, err := IngestWithFallback(context.Background(), root, source, config.SourceSettings{FetchTimeout: "1s", MaxDownloadSizeMB: 1})
 	if err == nil { t.Fatal("expected category mismatch to reject cached state") }
 }
+
+func TestSaveSourceStateReplacesPreviousState(t *testing.T) {
+	root := t.TempDir()
+	testSourceState(t, root)
+	parsed := ParsedList{
+		Domains: []string{"new.example"},
+		Stats: ParseStats{InputEntries: 1, UniqueEntries: 1},
+	}
+	snapshot := SavedSnapshot{Metadata: SnapshotMetadata{
+		Downloaded: time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC),
+		SHA256: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+	}}
+	if err := SaveSourceState(root, "feed-one", "blocked-domains", "domain-list", snapshot, parsed); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadSourceState(root, "feed-one")
+	if err != nil { t.Fatal(err) }
+	if got.Parsed.Domains[0] != "new.example" { t.Fatalf("state was not updated: %+v", got.Parsed) }
+}
