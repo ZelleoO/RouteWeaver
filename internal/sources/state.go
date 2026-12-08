@@ -1,7 +1,7 @@
 package sources
 
 import (
-	"encoding/json"
+	"encoding/hex"\n\t"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,7 +20,7 @@ type SourceState struct {
 
 // SaveSourceState atomically replaces the last-known-good normalized state.
 func SaveSourceState(root string, sourceID, category, format string, snapshot SavedSnapshot, parsed ParsedList) error {
-	if !safeSourceID.MatchString(sourceID) || parsed.Stats.InputEntries == 0 || parsed.Stats.UniqueEntries == 0 {
+	if !safeSourceID.MatchString(sourceID) || parsed.Stats.InputEntries == 0 || parsed.Stats.UniqueEntries == 0 || len(snapshot.Metadata.SHA256) != 64 {
 		return fmt.Errorf("invalid source state identity or empty parsed data")
 	}
 	state := SourceState{
