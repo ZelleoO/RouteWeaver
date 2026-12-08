@@ -179,7 +179,7 @@ func validateHTTPSURL(raw string) (*url.URL, error) {
 	if parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
 		return nil, fmt.Errorf("source URL must be HTTPS, include a hostname and contain no user info")
 	}
-	if parsed.Fragment != "" {
+	if strings.Contains(raw, "#") || parsed.Fragment != "" {
 		return nil, fmt.Errorf("source URL must not contain a fragment")
 	}
 	port := parsed.Port()
