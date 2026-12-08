@@ -7,7 +7,8 @@ import (
 	"net/netip"
 	"os"
 
-	"github.com/ZelleoO/RouteWeaver/internal/aggregate"\n\t"github.com/ZelleoO/RouteWeaver/internal/config"
+	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
+	"github.com/ZelleoO/RouteWeaver/internal/config"
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
 )
@@ -183,7 +184,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver version")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-config [path]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")
-	fmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")\n\tfmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root]")
+	fmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")
+	fmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
