@@ -94,6 +94,7 @@ jobs:
             "build/$release_dir/aggregation.json" \
             "build/$release_dir/xray-routing.json" \
             "build/$release_dir/manifest.json" \
+            "build/$release_dir/SHA256SUMS" \
             "build/conflicts.json" \
             --title "RouteWeaver routing data ${{ github.run_number }}" \
             --notes "Automated RouteWeaver build. Xray-core compatibility is checked in CI."
