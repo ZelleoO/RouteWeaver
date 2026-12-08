@@ -92,3 +92,11 @@ func TestGenerateRoutingRejectsNonDirectDefault(t *testing.T) {
 		t.Fatal("expected non-DIRECT default rejection")
 	}
 }
+
+func TestGenerateRoutingAllowsResolvedManualConflict(t *testing.T) {
+	_, err := GenerateRouting(testPolicy(), aggregate.Result{
+		Conflicts: []aggregate.Conflict{{Kind: "domain-overlap", Resolved: true, WinnerCategory: "force-direct"}},
+		CanPublish: true,
+	})
+	if err != nil { t.Fatalf("resolved conflict should allow Xray generation: %v", err) }
+}
