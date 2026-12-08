@@ -58,3 +58,18 @@ func TestSaveSnapshotUsesPrivateFilePermissions(t *testing.T) {
 	if info.Mode().Perm()&0o007 != 0 { t.Fatalf("snapshot is accessible by other users: %o", info.Mode().Perm()) }
 	if !strings.HasSuffix(saved.DataPath, ".txt") { t.Fatalf("unexpected data path: %s", saved.DataPath) }
 }
+
+func TestSaveSnapshotDoesNotOverwriteExistingSnapshot(t *testing.T) {
+	root := t.TempDir()
+	downloaded := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	first := FetchResult{StatusCode: 200, Body: []byte("first"), DownloadedAt: downloaded}
+	saved, err := SaveSnapshot(root, "feed", first)
+	if err != nil { t.Fatal(err) }
+	second := FetchResult{StatusCode: 200, Body: []byte("second"), DownloadedAt: downloaded}
+	if _, err := SaveSnapshot(root, "feed", second); err == nil {
+		t.Fatal("expected immutable snapshot collision error")
+	}
+	got, err := os.ReadFile(saved.DataPath)
+	if err != nil { t.Fatal(err) }
+	if string(got) != "first" { t.Fatalf("existing snapshot was overwritten: %q", got) }
+}
