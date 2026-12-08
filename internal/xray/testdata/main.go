@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
 	"github.com/ZelleoO/RouteWeaver/internal/config"
+	"github.com/ZelleoO/RouteWeaver/internal/geodata"
 	"github.com/ZelleoO/RouteWeaver/internal/xray"
 )
 
@@ -35,10 +37,18 @@ func main() {
 			"force-vpn": {"203.0.113.0/24"},
 			"force-direct": {"192.0.2.0/24"},
 			"blocked-ipv4": {"100.64.0.0/10"},
+			"private": {"10.0.0.0/8"},
 			"blocked-ipv6": {"2001:db8::/32"},
 		},
 		CanPublish: true,
 	}
+	assets, err := geodata.EncodeWithPrivate(data, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fc00::/7")})
+	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+	assetDir := os.Getenv("ROUTEWEAVER_XRAY_ASSET_DIR")
+	if assetDir == "" { fmt.Fprintln(os.Stderr, "ROUTEWEAVER_XRAY_ASSET_DIR is required"); os.Exit(1) }
+	if err := os.MkdirAll(assetDir, 0o755); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+	if err := os.WriteFile(filepath.Join(assetDir, "geosite.dat"), assets.GeoSite, 0o644); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+	if err := os.WriteFile(filepath.Join(assetDir, "geoip.dat"), assets.GeoIP, 0o644); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 	fragment, err := xray.GenerateRouting(policy, data)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -70,6 +80,10 @@ func main() {
 		Routing: routingFragment.Routing,
 	}
 	config.Log.LogLevel = "warning"
+	config.Routing.(map[string]any)["rules"] = append(config.Routing.(map[string]any)["rules"].([]any),
+		map[string]any{"type":"field","domain":[]string{"geosite:ROUTEWEAVER_BLOCKED_DOMAINS"},"outboundTag":"vpn-out"},
+		map[string]any{"type":"field","ip":[]string{"geoip:ROUTEWEAVER_BLOCKED_IPV4","geoip:ROUTEWEAVER_PRIVATE"},"outboundTag":"direct-out"},
+	)
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(config); err != nil {
