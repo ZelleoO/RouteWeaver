@@ -39,6 +39,8 @@ type WrittenArtifacts struct {
 	ManifestPath    string
 	XrayRoutingPath string
 	ChecksumsPath   string
+	GeoSitePath     string
+	GeoIPPath       string
 }
 
 // WriteArtifacts writes aggregate data without an Xray routing fragment.
@@ -49,6 +51,11 @@ func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {
 // WriteArtifactsWithXray writes a content-addressed release. Its identity
 // includes both aggregate data and generated Xray routing bytes.
 func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (WrittenArtifacts, error) {
+	return WriteArtifactsWithAssets(root, result, xrayRouting, nil, nil)
+}
+
+// WriteArtifactsWithAssets publishes routing JSON and optional Xray GeoData assets.
+func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, geoIP []byte) (WrittenArtifacts, error) {
 	reportPath, err := WriteConflictReport(root, result)
 	if err != nil {
 		return WrittenArtifacts{}, err
