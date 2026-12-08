@@ -143,6 +143,9 @@ func (f SourceFile) Validate() error {
 		if source.Enabled && !source.License.RedistributionAllowed {
 			return fmt.Errorf("%s: enabled source must explicitly allow redistribution", prefix)
 		}
+		if source.Enabled && source.License.AttributionRequired && strings.TrimSpace(source.License.Attribution) == "" {
+			return fmt.Errorf("%s: enabled source requires an attribution statement", prefix)
+		}
 		if source.Category == "blocked-domains" && source.Format == "ip-list" {
 			return fmt.Errorf("%s: blocked-domains cannot use ip-list format", prefix)
 		}
