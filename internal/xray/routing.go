@@ -63,7 +63,7 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	}
 
 	// 1. User deny rules always precede manual route exceptions.
-	appendRules("rw-blocked", block, data.Domains["blocked"], data.Prefixes["blocked"])
+	appendRules("rw-user-block", block, data.Domains["blocked"], data.Prefixes["blocked"])
 
 	// 2. Local/private networks are protected and kept DIRECT.
 	privateIPs := append(append([]string{}, policy.Private.IPv4...), policy.Private.IPv6...)
@@ -74,9 +74,9 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	appendRules("rw-force-direct", direct, data.Domains["force-direct"], data.Prefixes["force-direct"])
 
 	// 5. Geographical block lists are sent through the VPN EXIT.
-	appendRules("rw-blocked-domains", vpn, data.Domains["blocked-domains"], nil)
-	appendRules("rw-blocked-ipv4", vpn, nil, data.Prefixes["blocked-ipv4"])
-	appendRules("rw-blocked-ipv6", vpn, nil, data.Prefixes["blocked-ipv6"])
+	appendRules("rw-geo-block-domains", vpn, data.Domains["blocked-domains"], nil)
+	appendRules("rw-geo-block-ipv4", vpn, nil, data.Prefixes["blocked-ipv4"])
+	appendRules("rw-geo-block-ipv6", vpn, nil, data.Prefixes["blocked-ipv6"])
 
 	// Explicit catch-all: do not depend on the first outbound's position.
 	rules = append(rules, RoutingRule{
