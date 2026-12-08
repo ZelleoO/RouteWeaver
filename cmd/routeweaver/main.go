@@ -203,7 +203,7 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 		})
 	}
 
-	effectivePolicy, _, err := routing.LoadPolicy(root, policyPath)
+	effectivePolicy, _, err := routing.LoadPolicy(".", policyPath)
 	if err != nil {
 		return fmt.Errorf("load routing policy and manual overrides: %w", err)
 	}
