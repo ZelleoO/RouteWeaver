@@ -1,0 +1,51 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+const validSources = `schema_version: "1.0"
+settings:
+  fetch_timeout: "30s"
+  max_download_size_mb: 25
+  verify_tls: true
+  retain_raw_snapshots: true
+sources:
+  - id: "feed-one"
+    name: "Example feed"
+    enabled: false
+    url: "https://example.org/list.txt"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "24h"
+    on_error: "keep_previous"
+    license:
+      name: "CC0-1.0"
+      url: "https://example.org/license"
+      redistribution_allowed: true
+      attribution_required: false
+`
+
+func TestDecodeSourceFile(t *testing.T) {
+	got, err := DecodeSourceFile(strings.NewReader(validSources))
+	if err != nil { t.Fatal(err) }
+	if len(got.Sources) != 1 || got.Sources[0].ID != "feed-one" { t.Fatalf("unexpected source data: %+v", got.Sources) }
+}
+
+func TestDecodeSourceFileRejectsEnabledUnlicensedSource(t *testing.T) {
+	input := strings.Replace(validSources, "enabled: false", "enabled: true", 1)
+	input = strings.Replace(input, "redistribution_allowed: true", "redistribution_allowed: false", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil { t.Fatal("expected redistribution validation error") }
+}
+
+func TestDecodeSourceFileRejectsDuplicateIDs(t *testing.T) {
+	input := strings.Replace(validSources, "sources:\n  - id:", "sources:\n  - id:", 1)
+	input += strings.Replace(validSources[strings.Index(validSources, "  - id:"):], "feed-one", "feed-one", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil { t.Fatal("expected duplicate ID error") }
+}
+
+func TestDecodeSourceFileRejectsHTTPSource(t *testing.T) {
+	input := strings.Replace(validSources, "https://example.org/list.txt", "http://example.org/list.txt", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil { t.Fatal("expected HTTPS requirement error") }
+}
