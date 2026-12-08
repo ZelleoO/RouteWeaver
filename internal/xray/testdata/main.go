@@ -38,7 +38,6 @@ func main() {
 			"force-vpn": {"203.0.113.0/24"},
 			"force-direct": {"192.0.2.0/24"},
 			"blocked-ipv4": {"100.64.0.0/10"},
-			"private": {"10.0.0.0/8"},
 			"blocked-ipv6": {"2001:db8::/32"},
 		},
 		CanPublish: true,
