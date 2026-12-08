@@ -10,12 +10,18 @@ import (
 )
 
 type ArtifactManifest struct {
-	SchemaVersion string            `json:"schema_version"`
-	CanPublish    bool              `json:"can_publish"`
-	DomainCounts  map[string]int    `json:"domain_counts"`
-	PrefixCounts  map[string]int    `json:"prefix_counts"`
-	ConflictCount int               `json:"conflict_count"`
-	SHA256        string            `json:"sha256,omitempty"`
+	SchemaVersion string         `json:"schema_version"`
+	CanPublish    bool           `json:"can_publish"`
+	DomainCounts  map[string]int `json:"domain_counts"`
+	PrefixCounts  map[string]int `json:"prefix_counts"`
+	ConflictCount int            `json:"conflict_count"`
+	SHA256        string         `json:"sha256,omitempty"`
+}
+
+type LatestArtifact struct {
+	SchemaVersion string `json:"schema_version"`
+	ReleaseDir    string `json:"release_dir"`
+	SHA256        string `json:"sha256"`
 }
 
 type WrittenArtifacts struct {
@@ -24,8 +30,8 @@ type WrittenArtifacts struct {
 	ManifestPath    string
 }
 
-// WriteArtifacts always writes a conflict report. It only replaces the
-// last-known-good aggregation when the new result has no unresolved conflicts.
+// WriteArtifacts always writes a conflict report. A successful aggregation is
+// written to a versioned directory, then made current via an atomic pointer.
 func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {
 	buildDir := filepath.Join(root, "build")
 	if err := os.MkdirAll(buildDir, 0o750); err != nil {
@@ -49,10 +55,16 @@ func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {
 		return written, fmt.Errorf("encode aggregation: %w", err)
 	}
 	digest := sha256.Sum256(aggregation)
+	hash := hex.EncodeToString(digest[:])
+	releaseName := hash[:16]
+	releaseDir := filepath.Join(buildDir, "releases", releaseName)
+	if err := os.MkdirAll(releaseDir, 0o750); err != nil {
+		return written, fmt.Errorf("create versioned release directory: %w", err)
+	}
 	manifest := ArtifactManifest{
 		SchemaVersion: "1.0", CanPublish: true,
 		DomainCounts: make(map[string]int), PrefixCounts: make(map[string]int),
-		ConflictCount: 0, SHA256: hex.EncodeToString(digest[:]),
+		ConflictCount: 0, SHA256: hash,
 	}
 	for category, values := range result.Domains {
 		manifest.DomainCounts[category] = len(values)
@@ -64,12 +76,24 @@ func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {
 	if err != nil {
 		return written, fmt.Errorf("encode aggregation manifest: %w", err)
 	}
-	aggregationPath := filepath.Join(buildDir, "aggregation.json")
-	manifestPath := filepath.Join(buildDir, "manifest.json")
+	aggregationPath := filepath.Join(releaseDir, "aggregation.json")
+	manifestPath := filepath.Join(releaseDir, "manifest.json")
 	if err := replaceAtomic(aggregationPath, append(aggregation, '\n'), 0o640); err != nil {
 		return written, err
 	}
 	if err := replaceAtomic(manifestPath, append(manifestBytes, '\n'), 0o640); err != nil {
+		return written, err
+	}
+	latest := LatestArtifact{
+		SchemaVersion: "1.0",
+		ReleaseDir: filepath.ToSlash(filepath.Join("releases", releaseName)),
+		SHA256: hash,
+	}
+	latestBytes, err := json.MarshalIndent(latest, "", "  ")
+	if err != nil {
+		return written, fmt.Errorf("encode latest artifact pointer: %w", err)
+	}
+	if err := replaceAtomic(filepath.Join(buildDir, "latest.json"), append(latestBytes, '\n'), 0o640); err != nil {
 		return written, err
 	}
 	written.AggregationPath = aggregationPath
