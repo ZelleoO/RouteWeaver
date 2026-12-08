@@ -32,6 +32,7 @@ type Decision struct {
 // Domain entries match the exact domain and all its subdomains.
 type Policy struct {
 	BlockedDomains []string
+	GeoBlockedDomains []string
 	BlockedPrefixes []netip.Prefix
 	PrivatePrefixes []netip.Prefix
 	ForceVPNDomains []string
@@ -52,6 +53,9 @@ func (p Policy) DecideDomain(domain string) (Decision, bool) {
 	}
 	if matched, ok := matchDomain(p.ForceDirectDomains, name); ok {
 		return Decision{Action: ActionDirect, Category: CategoryForceDirect, Matched: matched}, true
+	}
+	if matched, ok := matchDomain(p.GeoBlockedDomains, name); ok {
+		return Decision{Action: ActionVPN, Category: CategoryBlockedDomain, Matched: matched}, true
 	}
 	return Decision{}, false
 }
