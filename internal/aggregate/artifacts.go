@@ -10,15 +10,16 @@ import (
 )
 
 type ArtifactManifest struct {
-	SchemaVersion     string         `json:"schema_version"`
-	CanPublish        bool           `json:"can_publish"`
-	Sources           []SourceInfo   `json:"sources"`
-	DomainCounts      map[string]int `json:"domain_counts"`
-	PrefixCounts      map[string]int `json:"prefix_counts"`
-	ConflictCount     int            `json:"conflict_count"`\n\tResolvedConflictCount int `json:"resolved_conflict_count"`
-	SHA256            string         `json:"sha256,omitempty"`
-	BundleSHA256      string         `json:"bundle_sha256,omitempty"`
-	XrayRoutingSHA256 string         `json:"xray_routing_sha256,omitempty"`
+	SchemaVersion         string         `json:"schema_version"`
+	CanPublish            bool           `json:"can_publish"`
+	Sources               []SourceInfo   `json:"sources"`
+	DomainCounts          map[string]int `json:"domain_counts"`
+	PrefixCounts          map[string]int `json:"prefix_counts"`
+	ConflictCount         int            `json:"conflict_count"`
+	ResolvedConflictCount int            `json:"resolved_conflict_count"`
+	SHA256                string         `json:"sha256,omitempty"`
+	BundleSHA256          string         `json:"bundle_sha256,omitempty"`
+	XrayRoutingSHA256     string         `json:"xray_routing_sha256,omitempty"`
 }
 
 type LatestArtifact struct {
@@ -55,8 +56,14 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 		return WrittenArtifacts{}, err
 	}
 	written := WrittenArtifacts{ReportPath: reportPath}
-	if !result.CanPublish || len(result.Conflicts) != 0 {
-		return written, fmt.Errorf("aggregation has %d unresolved conflict(s); last-known-good output was preserved", len(result.Conflicts))
+	unresolvedConflicts := 0
+	for _, conflict := range result.Conflicts {
+		if !conflict.Resolved {
+			unresolvedConflicts++
+		}
+	}
+	if !result.CanPublish || unresolvedConflicts > 0 {
+		return written, fmt.Errorf("aggregation has %d unresolved conflict(s); last-known-good output was preserved", unresolvedConflicts)
 	}
 
 	aggregation, err := json.MarshalIndent(result, "", "  ")
@@ -90,8 +97,8 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	manifest := ArtifactManifest{
 		SchemaVersion: "1.0", CanPublish: true, Sources: result.Sources,
 		DomainCounts: make(map[string]int), PrefixCounts: make(map[string]int),
-		ConflictCount: unresolvedConflicts, ResolvedConflictCount: len(result.Conflicts) - unresolvedConflicts, SHA256: aggregationHash,
-		BundleSHA256: bundleHash, XrayRoutingSHA256: xrayHash,
+		ConflictCount: unresolvedConflicts, ResolvedConflictCount: len(result.Conflicts) - unresolvedConflicts,
+		SHA256: aggregationHash, BundleSHA256: bundleHash, XrayRoutingSHA256: xrayHash,
 	}
 	for category, values := range result.Domains {
 		manifest.DomainCounts[category] = len(values)
