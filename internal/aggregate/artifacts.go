@@ -16,7 +16,7 @@ type ArtifactManifest struct {
 	DomainCounts  map[string]int `json:"domain_counts"`
 	PrefixCounts  map[string]int `json:"prefix_counts"`
 	ConflictCount int            `json:"conflict_count"`
-	SHA256        string         `json:"sha256,omitempty"`
+	SHA256        string         `json:"sha256,omitempty"`\n\tXrayRoutingSHA256 string `json:"xray_routing_sha256,omitempty"`
 }
 
 type LatestArtifact struct {
@@ -28,12 +28,12 @@ type LatestArtifact struct {
 type WrittenArtifacts struct {
 	ReportPath      string
 	AggregationPath string
-	ManifestPath    string
+	ManifestPath    string\n\tXrayRoutingPath string
 }
 
 // WriteArtifacts always writes a conflict report. A successful aggregation is
 // written to a versioned directory, then made current via an atomic pointer.
-func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {
+func WriteArtifacts(root string, result Result) (WrittenArtifacts, error) {\n\treturn WriteArtifactsWithXray(root, result, nil)\n}\n\nfunc WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (WrittenArtifacts, error) {
 	buildDir := filepath.Join(root, "build")
 	if err := os.MkdirAll(buildDir, 0o750); err != nil {
 		return WrittenArtifacts{}, fmt.Errorf("create build directory: %w", err)
