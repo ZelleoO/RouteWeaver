@@ -4,7 +4,7 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ZelleoO/RouteWeaver/internal/sources"
+	"github.com/ZelleoO/RouteWeaver/internal/sources"\n\t"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
 
 func TestBuildDeduplicatesAndSortsWithoutConflicts(t *testing.T) {
@@ -50,4 +50,46 @@ func TestBuildDetectsOverlappingIPPrefixes(t *testing.T) {
 func TestBuildRejectsUnsupportedCategory(t *testing.T) {
 	_, err := Build([]SourceData{{SourceID: "feed", Category: "video-services"}})
 	if err == nil { t.Fatal("expected unsupported category error") }
+}
+
+func TestManualOverrideResolvesExternalSourceConflictByPolicyPriority(t *testing.T) {
+	result, err := Build([]SourceData{
+		{SourceID: "feed-geo", Category: "blocked-domains", Parsed: sources.ParsedList{Domains: []string{"example.org"}}},
+		{SourceID: "manual-force-direct", Category: "force-direct", Manual: true, Parsed: sources.ParsedList{Domains: []string{"example.org"}}},
+	})
+	if err != nil { t.Fatal(err) }
+	if !result.CanPublish || len(result.Conflicts) != 1 || !result.Conflicts[0].Resolved {
+		t.Fatalf("expected a resolved manual conflict, got %+v", result)
+	}
+	if result.Conflicts[0].WinnerCategory != "force-direct" {
+		t.Fatalf("unexpected winning category: %+v", result.Conflicts[0])
+	}
+}
+
+func TestManualForceVPNDoesNotOverrideHigherPriorityForceDirect(t *testing.T) {
+	result, err := Build([]SourceData{
+		{SourceID: "manual-force-vpn", Category: "force-vpn", Manual: true, Parsed: sources.ParsedList{Domains: []string{"example.org"}}},
+		{SourceID: "feed-force-direct", Category: "force-direct", Parsed: sources.ParsedList{Domains: []string{"example.org"}}},
+	})
+	if err != nil { t.Fatal(err) }
+	if !result.CanPublish || len(result.Conflicts) != 1 || result.Conflicts[0].WinnerCategory != "force-vpn" {
+		t.Fatalf("policy priority was not applied: %+v", result)
+	}
+}
+
+func TestFromManualOverrides(t *testing.T) {
+	policy := routing.Policy{
+		BlockedDomains: []string{"deny.example"},
+		ForceVPNDomains: []string{"vpn.example"},
+		ForceDirectDomains: []string{"direct.example"},
+		GeoBlockedDomains: []string{"geo.example"},
+		GeoBlockedPrefixes: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("2001:db8::/32")},
+	}
+	inputs := FromManualOverrides(policy)
+	if len(inputs) != 5 { t.Fatalf("got %d manual inputs, want 5", len(inputs)) }
+	for _, input := range inputs {
+		if !input.Manual || !input.RedistributionAllowed || input.LicenseName != "LOCAL-ADMIN" {
+			t.Fatalf("manual source metadata missing: %+v", input)
+		}
+	}
 }
