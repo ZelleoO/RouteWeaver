@@ -10,22 +10,32 @@ import (
 )
 
 type SourceData struct {
-	SourceID  string
-	Category  string
-	Format    string
+	SourceID string
+	Category string
+	Format string
+	URL string
 	UpdatedAt string
 	RawSHA256 string
-	Parsed    sources.ParsedList
+	LicenseName string
+	LicenseURL string
+	AttributionRequired bool
+	RedistributionAllowed bool
+	Parsed sources.ParsedList
 }
 
 type SourceInfo struct {
-	SourceID    string `json:"source_id"`
-	Category    string `json:"category"`
-	Format      string `json:"format,omitempty"`
-	UpdatedAt   string `json:"updated_at,omitempty"`
-	RawSHA256   string `json:"raw_sha256,omitempty"`
-	DomainCount int    `json:"domain_count"`
-	PrefixCount int    `json:"prefix_count"`
+	SourceID string `json:"source_id"`
+	Category string `json:"category"`
+	Format string `json:"format,omitempty"`
+	URL string `json:"url,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+	RawSHA256 string `json:"raw_sha256,omitempty"`
+	LicenseName string `json:"license_name,omitempty"`
+	LicenseURL string `json:"license_url,omitempty"`
+	AttributionRequired bool `json:"attribution_required"`
+	RedistributionAllowed bool `json:"redistribution_allowed"`
+	DomainCount int `json:"domain_count"`
+	PrefixCount int `json:"prefix_count"`
 }
 
 type Conflict struct {
@@ -78,7 +88,9 @@ func Build(inputs []SourceData) (Result, error) {
 		}
 		info := SourceInfo{
 			SourceID: input.SourceID, Category: input.Category, Format: input.Format,
-			UpdatedAt: input.UpdatedAt, RawSHA256: input.RawSHA256,
+			URL: input.URL, UpdatedAt: input.UpdatedAt, RawSHA256: input.RawSHA256,
+			LicenseName: input.LicenseName, LicenseURL: input.LicenseURL,
+			AttributionRequired: input.AttributionRequired, RedistributionAllowed: input.RedistributionAllowed,
 			DomainCount: len(input.Parsed.Domains), PrefixCount: len(input.Parsed.Prefixes),
 		}
 		result.Sources = append(result.Sources, info)
