@@ -16,10 +16,10 @@ RouteWeaver объединяет данные из нескольких исто
 - дедупликация и проверка содержимого по техническим категориям;
 - агрегация источников и обнаружение пересекающихся доменных/IP-правил;
 - отчёт о конфликтах и блокировка публикации при неразрешённых конфликтах;
-- версионированное сохранение агрегатов с атомарным указателем на последнюю успешную сборку;
+- версионированное сохранение агрегатов с атомарным указателем на последнюю успешную сборку;\n- генерация Xray routing JSON с пользовательскими outbound tags и явным DIRECT fallback;
 - CLI для проверки конфигураций, списков и объяснения маршрута.
 
-Генерация Xray routing JSON и GeoSite/GeoIP, полноценный multi-source update workflow и выпуск готовых бинарных релизов ещё впереди.
+Генерация GeoSite/GeoIP `.dat`, полноценный автоматический multi-source update workflow и выпуск готовых бинарных релизов ещё впереди. Xray routing JSON проверяется отдельным smoke test через закреплённый Xray-core v26.11.9.
 
 ## Политика маршрутизации v1
 
@@ -98,7 +98,7 @@ go run ./cmd/routeweaver build config/sources.yaml . config/policy.yaml
 - [Реестр источников и лицензии](docs/sources.md)
 - [Загрузка источников и исходные снимки](docs/fetcher-and-snapshots.md)
 - [Конфликты и гибридная публикация](docs/conflicts-and-publication.md)
-- [Формат агрегированных артефактов](docs/build-artifacts.md)
+- [Формат агрегированных артефактов](docs/build-artifacts.md)\n- [Генерация правил Xray-core](docs/xray-routing.md)
 - [Политика](config/policy.example.yaml)
 - [Источники](config/sources.example.yaml)
 - [Ручные правила](config/overrides/README.md)
