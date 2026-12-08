@@ -73,3 +73,11 @@ func TestSaveSourceStateRejectsEmptyData(t *testing.T) {
 		ParsedList{Prefixes: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}})
 	if err == nil { t.Fatal("expected empty parsed state rejection") }
 }
+
+func TestIngestWithFallbackDoesNotUseDisabledSource(t *testing.T) {
+	root := t.TempDir()
+	testSourceState(t, root)
+	source := config.Source{ID: "feed-one", Enabled: false, OnError: "keep_previous"}
+	_, err := IngestWithFallback(context.Background(), root, source, config.SourceSettings{})
+	if err == nil { t.Fatal("disabled source must not reuse cached state") }
+}
