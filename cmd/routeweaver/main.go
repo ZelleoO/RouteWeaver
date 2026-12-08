@@ -1,16 +1,18 @@
 package main
 
 import (
-	"context"\n\t"encoding/json"
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"os"
 
 	"github.com/ZelleoO/RouteWeaver/internal/config"
-	"github.com/ZelleoO/RouteWeaver/internal/routing"\n\t"github.com/ZelleoO/RouteWeaver/internal/sources"
+	"github.com/ZelleoO/RouteWeaver/internal/routing"
+	"github.com/ZelleoO/RouteWeaver/internal/sources"
 )
 
-const version = "0.4.0-dev"
+const version = "0.5.0-dev"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -44,6 +46,39 @@ func main() {
 			fail(err)
 		}
 		fmt.Printf("OK: source registry %s is valid.\n", path)
+	case "fetch-source":
+		if len(os.Args) < 3 || len(os.Args) > 5 {
+			usage()
+			os.Exit(2)
+		}
+		sourcesPath := "config/sources.example.yaml"
+		root := "."
+		if len(os.Args) >= 4 {
+			sourcesPath = os.Args[3]
+		}
+		if len(os.Args) == 5 {
+			root = os.Args[4]
+		}
+		registry, err := config.LoadSourceFile(sourcesPath)
+		if err != nil {
+			fail(err)
+		}
+		var selected *config.Source
+		for i := range registry.Sources {
+			if registry.Sources[i].ID == os.Args[2] {
+				selected = &registry.Sources[i]
+				break
+			}
+		}
+		if selected == nil {
+			fail(fmt.Errorf("source %q was not found", os.Args[2]))
+		}
+		result, err := sources.IngestSource(context.Background(), root, *selected, registry.Settings)
+		if err != nil {
+			fail(err)
+		}
+		fmt.Printf("OK: source %s fetched and parsed. Entries: %d; unique: %d; duplicates: %d\nRaw snapshot: %s\n",
+			selected.ID, result.Stats.InputEntries, result.Stats.UniqueEntries, result.Stats.Duplicates, result.Snapshot.DataPath)
 	case "validate-lists":
 		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
 		if err != nil {
@@ -97,7 +132,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "Usage:")
 	fmt.Fprintln(os.Stderr, "  routeweaver version")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-config [path]")
-	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")\n\tfmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")
+	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")
+	fmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
