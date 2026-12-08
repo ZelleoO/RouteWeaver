@@ -43,3 +43,18 @@ func TestWriteArtifactsConflictPreservesLastKnownGood(t *testing.T) {
 	if string(before) != string(after) { t.Fatal("latest pointer changed despite unresolved conflicts") }
 	if _, err := os.Stat(written.ReportPath); err != nil { t.Fatalf("conflict report was not written: %v", err) }
 }
+
+func TestWriteArtifactsUpdatesLatestPointerForNewSuccessfulBuild(t *testing.T) {
+	root := t.TempDir()
+	first := Result{Domains: map[string][]string{"force-vpn": {"first.example"}}, Prefixes: map[string][]string{}, CanPublish: true}
+	if _, err := WriteArtifacts(root, first); err != nil { t.Fatal(err) }
+	latestPath := filepath.Join(root, "build", "latest.json")
+	before, err := os.ReadFile(latestPath)
+	if err != nil { t.Fatal(err) }
+
+	second := Result{Domains: map[string][]string{"force-vpn": {"second.example"}}, Prefixes: map[string][]string{}, CanPublish: true}
+	if _, err := WriteArtifacts(root, second); err != nil { t.Fatal(err) }
+	after, err := os.ReadFile(latestPath)
+	if err != nil { t.Fatal(err) }
+	if string(before) == string(after) { t.Fatal("latest pointer did not move to the new successful build") }
+}
