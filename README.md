@@ -45,12 +45,12 @@ RouteWeaver **не** реализует VPN-протоколы, не созда�
 ```bash
 go test ./...
 go run ./cmd/routeweaver version
-go run ./cmd/routeweaver validate-lists
+go run ./cmd/routeweaver validate-config\ngo run ./cmd/routeweaver validate-lists
 go run ./cmd/routeweaver explain domain example.com
 go run ./cmd/routeweaver explain ip 1.1.1.1
 ```
 
-На текущем этапе CLI загружает и проверяет локальные списки, а команда `explain` показывает принятое решение и причину. Загрузка внешних источников, чтение YAML-политики, генерация GeoSite/GeoIP и Xray routing JSON будут добавляться отдельными этапами.
+На текущем этапе CLI проверяет YAML-политику, загружает и проверяет локальные списки, а команда `explain` показывает принятое решение и причину. Загрузка внешних источников, чтение YAML-политики, генерация GeoSite/GeoIP и Xray routing JSON будут добавляться отдельными этапами.
 
 ## Ручные списки\n\nФайлы находятся в `config/overrides/`. `blocked.txt` — пользовательский запрет соединения (BLOCK); географические `blocked-domains.txt`, `blocked-ipv4.txt` и `blocked-ipv6.txt` означают VPN-маршрут. `force-vpn.txt` и `force-direct.txt` принимают домены, IP-адреса и CIDR. Private/local IP-сети встроены в первую версию политики и направляются DIRECT.\n\n## Конфигурация
 
