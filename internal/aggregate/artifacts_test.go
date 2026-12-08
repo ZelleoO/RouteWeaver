@@ -86,6 +86,17 @@ func TestWriteArtifactsWithXrayIncludesRoutingAndChecksum(t *testing.T) {
 	if len(manifest.Sources) != 1 || manifest.Sources[0].SourceID != "feed" {
 		t.Fatalf("source provenance missing from manifest: %+v", manifest.Sources)
 	}
+	sumsBytes, err := os.ReadFile(written.ChecksumsPath)
+	if err != nil { t.Fatal(err) }
+	for _, line := range strings.Split(strings.TrimSpace(string(sumsBytes)), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 { t.Fatalf("invalid SHA256SUMS line: %q", line) }
+		fileBytes, err := os.ReadFile(filepath.Join(filepath.Dir(written.ChecksumsPath), fields[1]))
+		if err != nil { t.Fatal(err) }
+		fileHash := sha256.Sum256(fileBytes)
+		if hex.EncodeToString(fileHash[:]) != fields[0] { t.Fatalf("checksum mismatch for %s", fields[1]) }
+	}
+
 }
 
 func TestWriteArtifactsReleaseIdentityIncludesXrayRouting(t *testing.T) {
