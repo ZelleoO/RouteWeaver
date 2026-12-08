@@ -70,6 +70,12 @@ jobs:
           if [ "$status" -ne 0 ]; then
             exit "$status"
           fi
+      - name: Validate code before publication
+        if: steps.update.outputs.skipped != 'true' && steps.update.outputs.conflicts != 'true'
+        run: |
+          go test ./...
+          go vet ./...
+          go build ./...
       - name: Publish successful routing data release
         if: steps.update.outputs.skipped != 'true' && steps.update.outputs.conflicts != 'true' && success()
         env:
