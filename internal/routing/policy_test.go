@@ -9,17 +9,17 @@ func TestDecideIPPrecedence(t *testing.T) {
 	p := Policy{
 		BlockedPrefixes: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")},
 		PrivatePrefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
-		ForceVPNPrefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("198.51.100.10/32")},
-		ForceDirectPrefixes: []netip.Prefix{netip.MustParsePrefix("198.51.100.10/32")},
-		GeoBlockedPrefixes: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")},
+		ForceVPNPrefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("8.8.8.8/32")},
+		ForceDirectPrefixes: []netip.Prefix{netip.MustParsePrefix("8.8.8.8/32")},
+		GeoBlockedPrefixes: []netip.Prefix{netip.MustParsePrefix("9.9.9.0/24")},
 	}
 	tests := []struct{name, ip string; want Action; category Category}{
 		{"blocked wins", "203.0.113.7", ActionBlock, CategoryBlocked},
 		{"private wins over force vpn", "10.1.2.3", ActionDirect, CategoryPrivate},
 		{"multicast is protected", "224.0.0.1", ActionDirect, CategoryPrivate},
 		{"unspecified is protected", "0.0.0.0", ActionDirect, CategoryPrivate},
-		{"force vpn wins over force direct", "198.51.100.10", ActionVPN, CategoryForceVPN},
-		{"geoblock uses vpn", "192.0.2.4", ActionVPN, CategoryBlockedIPv4},
+		{"force vpn wins over force direct", "8.8.8.8", ActionVPN, CategoryForceVPN},
+		{"geoblock uses vpn", "9.9.9.4", ActionVPN, CategoryBlockedIPv4},
 		{"unknown defaults direct", "8.8.8.8", ActionDirect, ""},
 	}
 	for _, tt := range tests {
