@@ -159,6 +159,9 @@ func (f SourceFile) Validate() error {
 func hasSensitiveURLQuery(value *url.URL) bool {
 	for key := range value.Query() {
 		key = strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "-", ""), "_", ""))
+		if key == "key" || key == "sig" || key == "jwt" || key == "bearer" {
+			return true
+		}
 		for _, marker := range []string{"token", "apikey", "accesskey", "secret", "password", "passwd", "auth", "signature", "credential"} {
 			if strings.Contains(key, marker) {
 				return true
