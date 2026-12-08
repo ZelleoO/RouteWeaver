@@ -127,7 +127,7 @@ func main() {
 				SourceID: source.ID, Category: source.Category, Format: state.Format,
 				URL: source.URL, UpdatedAt: state.UpdatedAt.UTC().Format(time.RFC3339),
 				RawSHA256: state.RawSHA256, LicenseName: source.License.Name,
-				LicenseURL: source.License.URL, AttributionRequired: source.License.AttributionRequired,
+				LicenseURL: source.License.URL, Attribution: source.License.Attribution, AttributionRequired: source.License.AttributionRequired,
 				RedistributionAllowed: source.License.RedistributionAllowed, Parsed: state.Parsed,
 			})
 		}
