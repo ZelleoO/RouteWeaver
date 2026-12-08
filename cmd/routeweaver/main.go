@@ -10,7 +10,7 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
 
-const version = "0.3.0-dev"
+const version = "0.4.0-dev"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -32,6 +32,18 @@ func main() {
 			fail(err)
 		}
 		fmt.Printf("OK: policy configuration %s is valid.\n", path)
+	case "validate-sources":
+		path := "config/sources.example.yaml"
+		if len(os.Args) == 3 {
+			path = os.Args[2]
+		} else if len(os.Args) > 3 {
+			usage()
+			os.Exit(2)
+		}
+		if _, err := config.LoadSourceFile(path); err != nil {
+			fail(err)
+		}
+		fmt.Printf("OK: source registry %s is valid.\n", path)
 	case "validate-lists":
 		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
 		if err != nil {
@@ -43,7 +55,7 @@ func main() {
 			usage()
 			os.Exit(2)
 		}
-		policy, err := routing.LoadOverrides(".")
+		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
 		if err != nil {
 			fail(err)
 		}
@@ -85,6 +97,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "Usage:")
 	fmt.Fprintln(os.Stderr, "  routeweaver version")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-config [path]")
+	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
