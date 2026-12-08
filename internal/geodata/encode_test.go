@@ -15,7 +15,7 @@ func fields(t *testing.T, data []byte) map[uint64][][]byte {
 		field, wire := tag>>3, tag&7
 		switch wire {
 		case 0:
-			_, n = binary.Uvarint(data); if n <= 0 { t.Fatal("invalid varint") }; data = data[n:]
+			value, m := binary.Uvarint(data); if m <= 0 { t.Fatal("invalid varint") }; data = data[m:]; out[field] = append(out[field], binary.AppendUvarint(nil, value))
 		case 2:
 			length, m := binary.Uvarint(data); if m <= 0 || uint64(len(data)-m) < length { t.Fatal("invalid length-delimited field") }
 			data = data[m:]; value := append([]byte(nil), data[:length]...); data = data[length:]
@@ -50,7 +50,7 @@ func TestEncodeProducesXrayGeoSiteAndGeoIPWireFormat(t *testing.T) {
 		entry := fields(t, raw)
 		for _, rawCIDR := range entry[2] {
 			cidr := fields(t, rawCIDR)
-			if len(cidr[1]) != 1 || len(cidr[2]) != 1 { t.Fatalf("invalid CIDR protobuf: %+v", cidr) }
+			if len(cidr[1]) != 1 || len(cidr[2]) != 1 { t.Fatalf("invalid CIDR protobuf: %+v", cidr) }; prefix, n := binary.Uvarint(cidr[2][0]); if n <= 0 || (len(cidr[1][0]) == 4 && prefix != 24) || (len(cidr[1][0]) == 16 && prefix != 32) { t.Fatalf("invalid CIDR prefix length: %+v", cidr) }
 		}
 	}
 }
