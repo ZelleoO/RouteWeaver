@@ -15,7 +15,7 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/xray"
 )
 
-const version = "0.5.0-dev"
+const version = "0.6.0-dev"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -86,80 +86,16 @@ func main() {
 			fmt.Printf("OK: source %s fetched and parsed. Entries: %d; unique: %d; duplicates: %d\nRaw snapshot: %s\n",
 				selected.ID, result.Stats.InputEntries, result.Stats.UniqueEntries, result.Stats.Duplicates, result.Snapshot.DataPath)
 		}
-	case "build":
-		if len(os.Args) > 5 {
+	case "build", "update":
+		sourcesPath, root, policyPath, err := parseBuildArgs(os.Args[2:])
+		if err != nil {
 			usage()
 			os.Exit(2)
 		}
-		sourcesPath := "config/sources.example.yaml"
-		root := "."
-		policyPath := "config/policy.example.yaml"
-		if len(os.Args) >= 3 {
-			sourcesPath = os.Args[2]
-		}
-		if len(os.Args) >= 4 {
-			root = os.Args[3]
-		}
-		if len(os.Args) == 5 {
-			policyPath = os.Args[4]
-		}
-		policyConfig, err := config.LoadPolicyFile(policyPath)
-		if err != nil {
+		updateSources := os.Args[1] == "update"
+		if err := runBuild(sourcesPath, root, policyPath, updateSources); err != nil {
 			fail(err)
 		}
-		registry, err := config.LoadSourceFile(sourcesPath)
-		if err != nil {
-			fail(err)
-		}
-		var inputs []aggregate.SourceData
-		for _, source := range registry.Sources {
-			if !source.Enabled {
-				continue
-			}
-			state, err := sources.LoadSourceState(root, source.ID)
-			if err != nil {
-				fail(fmt.Errorf("source %q has no usable successful state: %w; run fetch-source first", source.ID, err))
-			}
-			if state.Category != source.Category || state.Format != source.Format {
-				fail(fmt.Errorf("source %q cached state does not match configured category/format; fetch it again", source.ID))
-			}
-			inputs = append(inputs, aggregate.SourceData{
-				SourceID: source.ID, Category: source.Category, Format: state.Format,
-				URL: source.URL, UpdatedAt: state.UpdatedAt.UTC().Format(time.RFC3339),
-				RawSHA256: state.RawSHA256, LicenseName: source.License.Name,
-				LicenseURL: source.License.URL, Attribution: source.License.Attribution, AttributionRequired: source.License.AttributionRequired,
-				RedistributionAllowed: source.License.RedistributionAllowed, Parsed: state.Parsed,
-			})
-		}
-		overridePolicy, err := routing.LoadOverrides(".")
-		if err != nil {
-			fail(fmt.Errorf("load manual overrides: %w", err))
-		}
-		inputs = append(inputs, aggregate.FromManualOverrides(overridePolicy)...)
-		for _, prefix := range overridePolicy.PrivatePrefixes {
-			if prefix.Addr().Is4() {
-				policyConfig.Private.IPv4 = append(policyConfig.Private.IPv4, prefix.String())
-			} else if prefix.Addr().Is6() {
-				policyConfig.Private.IPv6 = append(policyConfig.Private.IPv6, prefix.String())
-			}
-		}
-		if len(inputs) == 0 {
-			fail(fmt.Errorf("no enabled sources or manual overrides are configured"))
-		}
-		result, err := aggregate.Build(inputs)
-		if err != nil {
-			fail(err)
-		}
-		routingJSON, err := xray.GenerateRouting(policyConfig, result)
-		if err != nil {
-			fail(err)
-		}
-		written, err := aggregate.WriteArtifactsWithXray(root, result, routingJSON)
-		if err != nil {
-			fail(fmt.Errorf("%w; conflict report: %s", err, written.ReportPath))
-		}
-		fmt.Printf("OK: aggregate built from %d enabled sources.\nAggregation: %s\nXray routing: %s\nManifest: %s\n",
-			len(inputs), written.AggregationPath, written.XrayRoutingPath, written.ManifestPath)
 	case "validate-lists":
 		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
 		if err != nil {
@@ -204,6 +140,107 @@ func main() {
 	}
 }
 
+func parseBuildArgs(args []string) (sourcesPath, root, policyPath string, err error) {
+	if len(args) > 3 {
+		return "", "", "", fmt.Errorf("too many build arguments")
+	}
+	sourcesPath = "config/sources.example.yaml"
+	root = "."
+	policyPath = "config/policy.example.yaml"
+	if len(args) >= 1 {
+		sourcesPath = args[0]
+	}
+	if len(args) >= 2 {
+		root = args[1]
+	}
+	if len(args) == 3 {
+		policyPath = args[2]
+	}
+	return sourcesPath, root, policyPath, nil
+}
+
+func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
+	policyConfig, err := config.LoadPolicyFile(policyPath)
+	if err != nil {
+		return err
+	}
+	registry, err := config.LoadSourceFile(sourcesPath)
+	if err != nil {
+		return err
+	}
+
+	var inputs []aggregate.SourceData
+	for _, source := range registry.Sources {
+		if !source.Enabled {
+			continue
+		}
+		if updateSources {
+			result, err := sources.IngestWithFallback(context.Background(), root, source, registry.Settings)
+			if err != nil {
+				return fmt.Errorf("update source %q: %w", source.ID, err)
+			}
+			if result.UsedPrevious {
+				fmt.Fprintf(os.Stderr, "WARNING: source %s failed; reusing previous successful data: %s\n", source.ID, result.LastError)
+			} else {
+				fmt.Printf("Updated source %s: %d unique entries\n", source.ID, result.Stats.UniqueEntries)
+			}
+		}
+		state, err := sources.LoadSourceState(root, source.ID)
+		if err != nil {
+			return fmt.Errorf("source %q has no usable successful state: %w; run fetch-source or update first", source.ID, err)
+		}
+		if state.Category != source.Category || state.Format != source.Format {
+			return fmt.Errorf("source %q cached state does not match configured category/format; fetch it again", source.ID)
+		}
+		inputs = append(inputs, aggregate.SourceData{
+			SourceID: source.ID, Category: source.Category, Format: state.Format,
+			URL: source.URL, UpdatedAt: state.UpdatedAt.UTC().Format(time.RFC3339),
+			RawSHA256: state.RawSHA256, LicenseName: source.License.Name,
+			LicenseURL: source.License.URL, Attribution: source.License.Attribution,
+			AttributionRequired: source.License.AttributionRequired,
+			RedistributionAllowed: source.License.RedistributionAllowed, Parsed: state.Parsed,
+		})
+	}
+
+	overrides, err := routing.LoadOverrides(".")
+	if err != nil {
+		return fmt.Errorf("load manual overrides: %w", err)
+	}
+	inputs = append(inputs, aggregate.FromManualOverrides(overrides)...)
+	for _, prefix := range overrides.PrivatePrefixes {
+		if prefix.Addr().Is4() {
+			policyConfig.Private.IPv4 = append(policyConfig.Private.IPv4, prefix.String())
+		} else if prefix.Addr().Is6() {
+			policyConfig.Private.IPv6 = append(policyConfig.Private.IPv6, prefix.String())
+		}
+	}
+	if len(inputs) == 0 {
+		return fmt.Errorf("no enabled sources or manual overrides are configured")
+	}
+
+	result, err := aggregate.Build(inputs)
+	if err != nil {
+		return err
+	}
+	routingJSON, err := xray.GenerateRouting(policyConfig, result)
+	if err != nil {
+		return err
+	}
+	written, err := aggregate.WriteArtifactsWithXray(root, result, routingJSON)
+	if err != nil {
+		return fmt.Errorf("%w; conflict report: %s", err, written.ReportPath)
+	}
+	resolved := 0
+	for _, conflict := range result.Conflicts {
+		if conflict.Resolved {
+			resolved++
+		}
+	}
+	fmt.Printf("OK: build completed. Sources: %d; resolved conflicts: %d\nAggregation: %s\nXray routing: %s\nManifest: %s\n",
+		len(inputs), resolved, written.AggregationPath, written.XrayRoutingPath, written.ManifestPath)
+	return nil
+}
+
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "error:", err)
 	os.Exit(1)
@@ -216,6 +253,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")
 	fmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root] [policy.yaml]")
+	fmt.Fprintln(os.Stderr, "  routeweaver update [sources.yaml] [data-root] [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
