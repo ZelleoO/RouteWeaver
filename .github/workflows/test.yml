@@ -14,11 +14,21 @@ jobs:
     name: Test
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 1
+      # Download the source archive through GitHub's REST API. This avoids
+      # relying on Git's object-ID transport for repositories using SHA-256.
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/zipball/main" \
+            --output source.zip
+          mkdir source
+          unzip -q source.zip -d source
+          root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cp -a "$root"/. .
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
