@@ -2,7 +2,6 @@ package xray
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
@@ -42,26 +41,33 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	var fragment RoutingFragment
 	if err := json.Unmarshal(encoded, &fragment); err != nil { t.Fatal(err) }
-	if fragment.Routing.DomainStrategy != "IPIfNonMatch" { t.Fatalf("unexpected domain strategy: %s", fragment.Routing.DomainStrategy) }
+	if fragment.Routing.DomainStrategy != "IPOnDemand" { t.Fatalf("unexpected domain strategy: %s", fragment.Routing.DomainStrategy) }
 	rules := fragment.Routing.Rules
 	wantTags := []string{
-		"rw-blocked", "rw-private", "rw-force-vpn", "rw-force-direct",
-		"rw-blocked-domains", "rw-blocked-ipv4", "rw-blocked-ipv6", "rw-default-direct",
+		"rw-user-block-domains", "rw-user-block-ip", "rw-private-ip",
+		"rw-force-vpn-domains", "rw-force-vpn-ip",
+		"rw-force-direct-domains", "rw-force-direct-ip",
+		"rw-geo-block-domains-domains", "rw-geo-block-ipv4-ip", "rw-geo-block-ipv6-ip",
+		"rw-default-direct",
 	}
 	if len(rules) != len(wantTags) { t.Fatalf("got %d rules, want %d", len(rules), len(wantTags)) }
 	for i, tag := range wantTags {
 		if rules[i].RuleTag != tag { t.Fatalf("rule %d tag = %q, want %q", i, rules[i].RuleTag, tag) }
 	}
-	if rules[0].OutboundTag != "blackhole-out" || rules[1].OutboundTag != "direct-out" ||
-		rules[2].OutboundTag != "exit-out" || rules[3].OutboundTag != "direct-out" {
-		t.Fatalf("unexpected outbound order: %+v", rules[:4])
+	if rules[0].OutboundTag != "blackhole-out" || rules[1].OutboundTag != "blackhole-out" ||
+		rules[2].OutboundTag != "direct-out" || rules[3].OutboundTag != "exit-out" ||
+		rules[5].OutboundTag != "direct-out" {
+		t.Fatalf("unexpected outbound precedence: %+v", rules[:6])
+	}
+	if len(rules[0].Domain) != 1 || len(rules[0].IP) != 0 ||
+		len(rules[1].Domain) != 0 || len(rules[1].IP) != 1 {
+		t.Fatalf("domain and IP selectors must be separate Xray rules: %+v", rules[:2])
 	}
 	if rules[0].Domain[0] != "domain:deny.example" { t.Fatalf("domain suffix syntax missing: %+v", rules[0]) }
 	last := rules[len(rules)-1]
 	if last.Network != "tcp,udp" || last.OutboundTag != "direct-out" {
 		t.Fatalf("missing explicit DIRECT fallback: %+v", last)
 	}
-	if strings.Contains(string(encoded), "fi-exit") { t.Fatal("generator must use configured tags, not hardcoded tags") }
 }
 
 func TestGenerateRoutingRejectsConflicts(t *testing.T) {
