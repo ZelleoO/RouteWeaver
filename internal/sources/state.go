@@ -21,10 +21,13 @@ type SourceState struct {
 
 // SaveSourceState atomically replaces the last-known-good normalized state.
 func SaveSourceState(root string, sourceID, category, format string, snapshot SavedSnapshot, parsed ParsedList) error {
-	if !safeSourceID.MatchString(sourceID) || parsed.Stats.InputEntries == 0 ||
-		parsed.Stats.UniqueEntries == 0 || !validStateCategory(category) ||
-		!validStateFormat(format) || !validSHA256(snapshot.Metadata.SHA256) {
-		return fmt.Errorf("invalid source state identity, hash or empty parsed data")
+	if !safeSourceID.MatchString(sourceID) || validateParsedStats(parsed) != nil ||
+		!validStateCategory(category) || !validStateFormat(format) ||
+		!validSHA256(snapshot.Metadata.SHA256) {
+		return fmt.Errorf("invalid source state identity, hash or parsed data")
+	}
+	if err := validateParsedCategory(category, parsed); err != nil {
+		return fmt.Errorf("source state category mismatch: %w", err)
 	}
 	state := SourceState{
 		SchemaVersion: "1.0", SourceID: sourceID, Category: category, Format: format,
@@ -60,14 +63,24 @@ func LoadSourceState(root, sourceID string) (SourceState, error) {
 	}
 	if state.SchemaVersion != "1.0" || state.SourceID != sourceID ||
 		!validStateCategory(state.Category) || !validStateFormat(state.Format) ||
-		!validSHA256(state.RawSHA256) || state.Parsed.Stats.InputEntries == 0 ||
-		state.Parsed.Stats.UniqueEntries == 0 {
+		!validSHA256(state.RawSHA256) || validateParsedStats(state.Parsed) != nil ||
+		validateParsedCategory(state.Category, state.Parsed) != nil {
 		return SourceState{}, fmt.Errorf("previous source state is invalid or incomplete")
 	}
 	return state, nil
 }
 
-func validateParsedStats(parsed ParsedList) error {\n\tunique := len(parsed.Domains) + len(parsed.Prefixes)\n\tif parsed.Stats.InputEntries <= 0 || parsed.Stats.UniqueEntries <= 0 ||\n\t\tparsed.Stats.Duplicates < 0 || parsed.Stats.UniqueEntries != unique ||\n\t\tparsed.Stats.InputEntries != parsed.Stats.UniqueEntries+parsed.Stats.Duplicates {\n\t\treturn fmt.Errorf("parsed source statistics do not match stored entries")\n\t}\n\treturn nil\n}\n\nfunc validSHA256(value string) bool {
+func validateParsedStats(parsed ParsedList) error {
+	unique := len(parsed.Domains) + len(parsed.Prefixes)
+	if parsed.Stats.InputEntries <= 0 || parsed.Stats.UniqueEntries <= 0 ||
+		parsed.Stats.Duplicates < 0 || parsed.Stats.UniqueEntries != unique ||
+		parsed.Stats.InputEntries != parsed.Stats.UniqueEntries+parsed.Stats.Duplicates {
+		return fmt.Errorf("parsed source statistics do not match stored entries")
+	}
+	return nil
+}
+
+func validSHA256(value string) bool {
 	if len(value) != 64 {
 		return false
 	}
