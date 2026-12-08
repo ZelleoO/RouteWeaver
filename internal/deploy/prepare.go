@@ -103,6 +103,7 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		if ctx.Err() != nil { return fmt.Errorf("Xray validation timed out: %w", ctx.Err()) }
 		return fmt.Errorf("Xray rejected staged config: %w: %s", err, strings.TrimSpace(output.String()))
 	}
+	stageComplete = true
 	return nil
 }
 
