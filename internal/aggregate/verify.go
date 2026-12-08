@@ -15,6 +15,9 @@ import (
 // the manifest digests, and the content-addressed bundle identity.
 func VerifyLatest(root string) error {
 	buildDir := filepath.Join(root, "build")
+	if err := requireRegularFile(filepath.Join(buildDir, "latest.json")); err != nil {
+		return fmt.Errorf("latest release pointer: %w", err)
+	}
 	latestBytes, err := os.ReadFile(filepath.Join(buildDir, "latest.json"))
 	if err != nil { return fmt.Errorf("read latest release pointer: %w", err) }
 	var latest LatestArtifact
@@ -26,6 +29,12 @@ func VerifyLatest(root string) error {
 	expectedDir := filepath.ToSlash(filepath.Join("releases", latest.SHA256))
 	if latest.ReleaseDir != expectedDir { return fmt.Errorf("latest release path does not match its content hash") }
 	releaseDir := filepath.Join(buildDir, filepath.FromSlash(latest.ReleaseDir))
+	if err := requireDirectory(releaseDir); err != nil {
+		return fmt.Errorf("release directory: %w", err)
+	}
+	if err := requireRegularFile(filepath.Join(releaseDir, "SHA256SUMS")); err != nil {
+		return fmt.Errorf("release checksums: %w", err)
+	}
 
 	sumsFile, err := os.Open(filepath.Join(releaseDir, "SHA256SUMS"))
 	if err != nil { return fmt.Errorf("open release checksums: %w", err) }
@@ -39,7 +48,11 @@ func VerifyLatest(root string) error {
 		}
 		if checked[fields[1]] { return fmt.Errorf("duplicate checksum entry for %q", fields[1]) }
 		expected, err := hex.DecodeString(fields[0]); if err != nil { return fmt.Errorf("invalid checksum for %q", fields[1]) }
-		data, err := os.ReadFile(filepath.Join(releaseDir, fields[1])); if err != nil { return fmt.Errorf("read release file %q: %w", fields[1], err) }
+		filePath := filepath.Join(releaseDir, fields[1])
+		if err := requireRegularFile(filePath); err != nil {
+			return fmt.Errorf("release file %q: %w", fields[1], err)
+		}
+		data, err := os.ReadFile(filePath); if err != nil { return fmt.Errorf("read release file %q: %w", fields[1], err) }
 		actual := sha256.Sum256(data)
 		if !equalBytes(expected, actual[:]) { return fmt.Errorf("checksum mismatch for %q", fields[1]) }
 		checked[fields[1]] = true
@@ -57,7 +70,11 @@ func VerifyLatest(root string) error {
 
 	readOptional := func(name string) ([]byte, error) {
 		if !checked[name] { return nil, nil }
-		return os.ReadFile(filepath.Join(releaseDir, name))
+		path := filepath.Join(releaseDir, name)
+		if err := requireRegularFile(path); err != nil {
+			return nil, fmt.Errorf("release file %q: %w", name, err)
+		}
+		return os.ReadFile(path)
 	}
 	aggregation, err := readOptional("aggregation.json"); if err != nil { return err }
 	routing, err := readOptional("xray-routing.json"); if err != nil { return err }
@@ -91,4 +108,26 @@ func equalBytes(a, b []byte) bool {
 	var diff byte
 	for i := range a { diff |= a[i] ^ b[i] }
 	return diff == 0
+}
+
+func requireRegularFile(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%q is not a regular file (symlinks and special files are not allowed)", path)
+	}
+	return nil
+}
+
+func requireDirectory(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%q is not a real directory (symlinks are not allowed)", path)
+	}
+	return nil
 }
