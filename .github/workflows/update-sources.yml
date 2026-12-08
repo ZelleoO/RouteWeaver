@@ -1,6 +1,13 @@
 name: Update routing data
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "config/sources.yaml"
+      - "config/policy.yaml"
+      - "config/overrides/**"
+      - ".github/workflows/update-sources.yml"
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
