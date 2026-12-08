@@ -142,6 +142,16 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 	if len(xrayRouting) > 0 {
 		checksumFiles["xray-routing.json"] = xrayRouting
 	}
+	if len(geoSite) > 0 {
+		if err := replaceAtomic(filepath.Join(releaseDir, "geosite.dat"), geoSite, 0o640); err != nil { return written, err }
+		checksumFiles["geosite.dat"] = geoSite
+		written.GeoSitePath = filepath.Join(releaseDir, "geosite.dat")
+	}
+	if len(geoIP) > 0 {
+		if err := replaceAtomic(filepath.Join(releaseDir, "geoip.dat"), geoIP, 0o640); err != nil { return written, err }
+		checksumFiles["geoip.dat"] = geoIP
+		written.GeoIPPath = filepath.Join(releaseDir, "geoip.dat")
+	}
 	names := make([]string, 0, len(checksumFiles))
 	for name := range checksumFiles {
 		names = append(names, name)
