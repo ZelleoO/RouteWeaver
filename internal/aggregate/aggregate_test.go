@@ -4,7 +4,8 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/ZelleoO/RouteWeaver/internal/sources"\n\t"github.com/ZelleoO/RouteWeaver/internal/routing"
+	"github.com/ZelleoO/RouteWeaver/internal/sources"
+	"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
 
 func TestBuildDeduplicatesAndSortsWithoutConflicts(t *testing.T) {
