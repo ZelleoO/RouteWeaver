@@ -47,7 +47,7 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 		"rw-user-block-domains", "rw-user-block-ip", "rw-private-domains", "rw-private-ip",
 		"rw-force-vpn-domains", "rw-force-vpn-ip",
 		"rw-force-direct-domains", "rw-force-direct-ip",
-		"rw-geo-block-domains", "rw-geo-block-ipv4-ip", "rw-geo-block-ipv6-ip",
+		"rw-geo-block-domains", "rw-geo-block-ipv4", "rw-geo-block-ipv6",
 		"rw-default-direct",
 	}
 	if len(rules) != len(wantTags) { t.Fatalf("got %d rules, want %d", len(rules), len(wantTags)) }
