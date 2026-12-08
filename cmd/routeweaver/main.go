@@ -10,6 +10,7 @@ import (
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
 	"github.com/ZelleoO/RouteWeaver/internal/config"
+	"github.com/ZelleoO/RouteWeaver/internal/deploy"
 	"github.com/ZelleoO/RouteWeaver/internal/geodata"
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
@@ -102,6 +103,10 @@ func main() {
 		if len(os.Args) == 3 { root = os.Args[2] } else if len(os.Args) > 3 { usage(); os.Exit(2) }
 		if err := aggregate.VerifyLatest(root); err != nil { fail(err) }
 		fmt.Printf("OK: latest artifact release in %s passed checksum and bundle verification.\\n", root)
+	case "prepare-xray":
+		if len(os.Args) != 6 { usage(); os.Exit(2) }
+		if err := deploy.Prepare(os.Args[2], os.Args[3], os.Args[4], os.Args[5]); err != nil { fail(err) }
+		fmt.Printf("OK: staged Xray config validated in %s. Live configuration was not changed.\\n", os.Args[5])
 	case "validate-lists":
 		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
 		if err != nil {
@@ -269,6 +274,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver update [sources.yaml] [data-root] [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver verify [data-root]")
+	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
 }
