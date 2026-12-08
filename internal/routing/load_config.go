@@ -21,7 +21,7 @@ func LoadPolicy(root, configPath string) (Policy, config.PolicyFile, error) {
 	if err != nil {
 		return Policy{}, config.PolicyFile{}, err
 	}
-	policy.PrivatePrefixes = private
+	policy.PrivatePrefixes = append(policy.PrivatePrefixes, private...)
 	return policy, configuration, nil
 }
 
