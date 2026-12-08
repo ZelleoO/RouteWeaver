@@ -1,1 +1,1 @@
-# User-defined domains that must be blocked.
+# Geographic blocked domains. Matching destinations are routed through VPN.
