@@ -48,6 +48,7 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 		return WrittenArtifacts{}, err
 	}
 	written := WrittenArtifacts{ReportPath: reportPath}
+	buildDir := filepath.Join(root, "build")
 	unresolvedConflicts := 0
 	for _, conflict := range result.Conflicts {
 		if !conflict.Resolved {
