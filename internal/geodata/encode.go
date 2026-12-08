@@ -16,7 +16,6 @@ type category struct { key, code string }
 
 var categories = []category{
 	{"blocked", "ROUTEWEAVER_BLOCKED"},
-	{"private", "ROUTEWEAVER_PRIVATE"},
 	{"force-vpn", "ROUTEWEAVER_FORCE_VPN"},
 	{"force-direct", "ROUTEWEAVER_FORCE_DIRECT"},
 	{"blocked-domains", "ROUTEWEAVER_BLOCKED_DOMAINS"},
