@@ -9,11 +9,11 @@ import (
 
 func TestBuildDeduplicatesAndSortsWithoutConflicts(t *testing.T) {
 	result, err := Build([]SourceData{
-		{SourceID: "feed-a", Category: "blocked-domains", Parsed: sources.ParsedList{Domains: []string{"z.example", "a.example", "a.example"}}},
+		{SourceID: "feed-a", Category: "blocked-domains", Format: "domain-list", UpdatedAt: "2026-12-08T10:00:00Z", RawSHA256: "abc123", Parsed: sources.ParsedList{Domains: []string{"z.example", "a.example", "a.example"}}},
 		{SourceID: "feed-b", Category: "blocked-ipv4", Parsed: sources.ParsedList{Prefixes: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}}},
 	})
 	if err != nil { t.Fatal(err) }
-	if !result.CanPublish || len(result.Conflicts) != 0 { t.Fatalf("unexpected conflicts: %+v", result.Conflicts) }
+	if !result.CanPublish || len(result.Conflicts) != 0 { t.Fatalf("unexpected conflicts: %+v", result.Conflicts) }\n\tif len(result.Sources) != 2 || result.Sources[0].SourceID != "feed-a" || result.Sources[0].RawSHA256 != "abc123" { t.Fatalf("source provenance missing: %+v", result.Sources) }
 	if len(result.Domains["blocked-domains"]) != 2 || result.Domains["blocked-domains"][0] != "a.example" {
 		t.Fatalf("unexpected domain aggregation: %#v", result.Domains)
 	}
