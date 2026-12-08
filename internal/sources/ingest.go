@@ -55,7 +55,7 @@ func IngestSource(ctx context.Context, root string, source config.Source, settin
 	if err := validateParsedCategory(source.Category, parsed); err != nil {
 		return IngestResult{Snapshot: snapshot}, fmt.Errorf("validate source %q (raw snapshot saved at %s): %w", source.ID, snapshot.DataPath, err)
 	}
-	return IngestResult{Snapshot: snapshot, Stats: parsed.Stats}, nil
+	return IngestResult{Snapshot: snapshot, Parsed: parsed, Stats: parsed.Stats}, nil
 }
 
 func validateParsedCategory(category string, parsed ParsedList) error {
