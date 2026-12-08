@@ -1,13 +1,13 @@
 package main
 
 import (
-	"encoding/json"
+	"context"\n\t"encoding/json"
 	"fmt"
 	"net/netip"
 	"os"
 
 	"github.com/ZelleoO/RouteWeaver/internal/config"
-	"github.com/ZelleoO/RouteWeaver/internal/routing"
+	"github.com/ZelleoO/RouteWeaver/internal/routing"\n\t"github.com/ZelleoO/RouteWeaver/internal/sources"
 )
 
 const version = "0.4.0-dev"
@@ -97,7 +97,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "Usage:")
 	fmt.Fprintln(os.Stderr, "  routeweaver version")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-config [path]")
-	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")
+	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")\n\tfmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
