@@ -226,13 +226,13 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 		}
 		return fmt.Errorf("unresolved external source conflicts; review %s", reportPath)
 	}
-	routingJSON, err := xray.GenerateRouting(policyConfig, result)
-	if err != nil {
-		return err
-	}
 	geoAssets, err := geodata.EncodeWithPrivate(result, effectivePolicy.PrivatePrefixes)
 	if err != nil {
 		return fmt.Errorf("generate Xray GeoData: %w", err)
+	}
+	routingJSON, err := xray.GenerateRouting(policyConfig, result)
+	if err != nil {
+		return err
 	}
 	written, err := aggregate.WriteArtifactsWithAssets(root, result, routingJSON, geoAssets.GeoSite, geoAssets.GeoIP)
 	if err != nil {
