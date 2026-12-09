@@ -195,6 +195,9 @@ func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, 
 		ReleaseDir: filepath.ToSlash(filepath.Join("releases", bundleHash)),
 		SHA256: bundleHash,
 	}
+	if err := verifyReleaseDirectory(releaseDir, latest); err != nil {
+		return written, fmt.Errorf("verify generated release before publication: %w", err)
+	}
 	latestBytes, err := json.MarshalIndent(latest, "", "  ")
 	if err != nil {
 		return written, fmt.Errorf("encode latest artifact pointer: %w", err)
