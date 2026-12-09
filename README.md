@@ -73,7 +73,7 @@ go run ./cmd/routeweaver version
 go run ./cmd/routeweaver validate-config
 go run ./cmd/routeweaver validate-sources
 go run ./cmd/routeweaver validate-lists
-go run ./cmd/routeweaver explain domain example.com
+\n# Read-only inspection of an existing 3x-ui Xray template (HTTPS + Bearer token)\n# ROUTEWEAVER_3XUI_TOKEN must be set in the environment\ngo run ./cmd/routeweaver inspect-3xui https://panel.example.com/<panel-path>\ngo run ./cmd/routeweaver explain domain example.com
 go run ./cmd/routeweaver explain ip 1.1.1.1
 
 # Скачать последний опубликованный routing-data bundle и проверить его
