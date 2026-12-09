@@ -130,7 +130,7 @@ func (c *Client) GetXrayTemplate(ctx context.Context) (Template, error) {
 	}
 	var object xraySettingsObject
 	if len(envelope.Object) == 0 || string(envelope.Object) == "null" ||
-		json.Unmarshal(envelope.Object, &object) != nil || strings.TrimSpace(object.XraySetting) == "" {
+		json.Unmarshal(envelope.Object, &object) != nil {
 		return Template{}, errors.New("3x-ui response does not contain obj.xraySetting")
 	}
 	var raw []byte
