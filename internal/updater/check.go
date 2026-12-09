@@ -20,21 +20,21 @@ const (
 )
 
 var (
-	repositoryRE = regexp.MustCompile(\`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$\`)
-	versionRE = regexp.MustCompile(\`^v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$\`)
+	repositoryRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	versionRE = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$`)
 )
 
 type Release struct {
-	TagName string \`json:"tag_name"\`
-	Draft bool \`json:"draft"\`
-	Prerelease bool \`json:"prerelease"\`
-	Assets []Asset \`json:"assets"\`
+	TagName string `json:"tag_name"`
+	Draft bool `json:"draft"`
+	Prerelease bool `json:"prerelease"`
+	Assets []Asset `json:"assets"`
 }
 
 type Asset struct {
-	Name string \`json:"name"\`
-	Size int64 \`json:"size"\`
-	BrowserDownloadURL string \`json:"browser_download_url"\`
+	Name string `json:"name"`
+	Size int64 `json:"size"`
+	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
 type Result struct {
@@ -76,7 +76,7 @@ func check(ctx context.Context, repository, currentVersion, goos, goarch string,
 	if err != nil {
 		return Result{}, fmt.Errorf("current RouteWeaver version is invalid: %w", err)
 	}
-	if goos == "" || goarch == "" || strings.ContainsAny(goos+goarch, \`/\\\\\`) {
+	if goos == "" || goarch == "" || strings.ContainsAny(goos+goarch, `/\\\\`) {
 		return Result{}, fmt.Errorf("operating system and architecture are required")
 	}
 	ext := "tar.gz"
