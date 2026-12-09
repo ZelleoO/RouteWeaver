@@ -185,7 +185,7 @@ jobs:
 
   macos:
     name: macOS updater lifecycle tests
-    runs-on: macos-latest
+    runs-on: macos-14
     permissions:
       contents: read
     steps:
