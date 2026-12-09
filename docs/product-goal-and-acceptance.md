@@ -137,8 +137,8 @@ RouteWeaver управляет политикой, списками, генер�
 - [ ] Полноценный production write/deployment адаптер 3x-ui с матрицей поддерживаемых версий и изолированным end-to-end тестированием с проверкой поддерживаемых версий API/конфигурации, backup, apply, health checks и rollback.
 - [ ] Сохранение пользовательских inbounds/outbounds/DNS и неизвестных RouteWeaver настроек.
 - [x] Real-panel E2E на закреплённых 3x-ui 3.12.0 + Xray-core 26.11.9: реальный API read/write, read-after-write и 13 live routeTest assertions для доменов, IPv4/IPv6, UDP/443, DIRECT/VPN/BLOCK и всех согласованных пересечений приоритетов; route-checks выполняются внутри Apply transaction.
-- [x] Transaction rollback при route assertion mismatch реализован и покрыт mock API tests; успешный route-check path подтверждён на реальной панели.
-- [ ] Расширенный E2E: несколько версий 3x-ui/Xray, negative real-panel rollback test, реальный traffic/DNS/QUIC и проверка целевых ОС.
+- [x] Transaction rollback при route assertion mismatch реализован, покрыт mock API tests и проверен negative real-panel E2E на 3x-ui 3.12.0: после намеренно неверного outbound восстановлены исходный template, runtime state и routeTest baseline.
+- [ ] Расширенный E2E: несколько версий 3x-ui/Xray, реальный traffic/DNS/QUIC и проверка целевых ОС.
 
 ### Этап E — Production readiness
 
