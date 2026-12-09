@@ -12,9 +12,13 @@ import (
 
 func fixture(t *testing.T, routing string) (string, string, string) {
 	t.Helper()
+	return fixtureWithGeoData(t, routing, []byte("site"), []byte("ip"))
+}
+
+func fixtureWithGeoData(t *testing.T, routing string, site, ip []byte) (string, string, string) {
+	t.Helper()
 	root := t.TempDir()
 	result := aggregate.Result{Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true}
-	site, ip := []byte("site"), []byte("ip")
 	if _, err := aggregate.WriteArtifactsWithAssets(root, result, []byte(routing), site, ip); err != nil { t.Fatal(err) }
 	config := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(config, []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}]}`), 0o640); err != nil { t.Fatal(err) }
@@ -22,10 +26,19 @@ func fixture(t *testing.T, routing string) (string, string, string) {
 }
 
 func fakeXray(t *testing.T) string {
+	return fakeXrayWithAssets(t, "geosite.dat", "geoip.dat")
+}
+
+func fakeXrayWithAssets(t *testing.T, names ...string) string {
 	t.Helper()
 	if runtime.GOOS == "windows" { t.Skip("fake executable test uses a POSIX shell") }
 	path := filepath.Join(t.TempDir(), "xray")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n[ -f \"$XRAY_LOCATION_ASSET/geosite.dat\" ] || exit 4\n[ -f \"$XRAY_LOCATION_ASSET/geoip.dat\" ] || exit 5\nexit 0\n"), 0o750); err != nil { t.Fatal(err) }
+	script := "#!/bin/sh\n"
+	for _, name := range names {
+		script += "[ -f \"$XRAY_LOCATION_ASSET/" + name + "\" ] || exit 4\n"
+	}
+	script += "exit 0\n"
+	if err := os.WriteFile(path, []byte(script), 0o750); err != nil { t.Fatal(err) }
 	return path
 }
 
@@ -88,5 +101,36 @@ func TestPrepareCleansStageWhenXrayRejectsConfig(t *testing.T) {
 	}
 	if _, statErr := os.Lstat(stage); !os.IsNotExist(statErr) {
 		t.Fatalf("failed staging directory should be removed, stat error: %v", statErr)
+	}
+}
+
+
+func TestPrepareStagesIPOnlyGeoData(t *testing.T) {
+	routing := `{"routing":{"domainStrategy":"IPOnDemand","rules":[{"ip":["geoip:ROUTEWEAVER_BLOCKED_IPV4"],"outboundTag":"vpn"}]}}`
+	root, config, _ := fixtureWithGeoData(t, routing, nil, []byte("ip-only"))
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := Prepare(root, config, fakeXrayWithAssets(t, "geoip.dat"), stage); err != nil {
+		t.Fatalf("IP-only staging failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(stage, "assets", "geoip.dat")); err != nil {
+		t.Fatalf("GeoIP asset missing from staging: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(stage, "assets", "geosite.dat")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected GeoSite asset in IP-only staging: %v", err)
+	}
+}
+
+func TestPrepareStagesGeoSiteOnlyGeoData(t *testing.T) {
+	routing := `{"routing":{"domainStrategy":"IPOnDemand","rules":[{"domain":["geosite:ROUTEWEAVER_BLOCKED_DOMAINS"],"outboundTag":"vpn"}]}}`
+	root, config, _ := fixtureWithGeoData(t, routing, []byte("site-only"), nil)
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := Prepare(root, config, fakeXrayWithAssets(t, "geosite.dat"), stage); err != nil {
+		t.Fatalf("GeoSite-only staging failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(stage, "assets", "geosite.dat")); err != nil {
+		t.Fatalf("GeoSite asset missing from staging: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(stage, "assets", "geoip.dat")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected GeoIP asset in GeoSite-only staging: %v", err)
 	}
 }
