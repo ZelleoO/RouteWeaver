@@ -69,7 +69,9 @@ RouteWeaver управляет routing policy и жизненным циклом
 
 ### Обычный Xray
 
-prepare-xray проверяет существующие outbound tags, формирует отдельный staging-комплект и валидирует его переданным Xray binary. Это read-only относительно live-конфигурации: команда не делает live switch, backup production config, reload/restart или автоматический rollback. Полноценный production deployment для обычного Xray остаётся незавершённой задачей.
+`prepare-xray` проверяет существующие outbound tags, формирует отдельный staging-комплект и валидирует его переданным Xray binary; сама команда не меняет live-конфигурацию. Для Linux с systemd дополнительно реализован отдельный guarded activation через `activate-xray`: preflight проверяет systemd unit и staging тем же Xray binary, затем транзакция с journal останавливает службу, сохраняет предыдущий каталог config+GeoData, переключает staging в active path, запускает службу и проверяет её состояние. При ошибке активация выполняет rollback; `recover-xray` обрабатывает незавершённую транзакцию, а `rollback-xray` позволяет явно вернуть backup. Опциональный `traffic-checks.json` добавляет HTTPS/TCP probes через loopback SOCKS5 с проверкой TLS, HTTP status и ожидаемого body marker до фиксации транзакции.
+
+Это ограниченный guarded deployment, а не полная production matrix: поддерживается только Linux/systemd; остаются открытыми Windows и другие init systems, отдельный service user/group, backup Xray binary и systemd unit, DNS/DoQ, QUIC и полноценные egress checks.
 
 ### 3x-ui
 
@@ -91,7 +93,7 @@ CI включает Go tests/build/vet, проверки workflow, провер�
 - CLI self-update не реализован.
 - Реальный routing-data Release ещё не опубликован; downloader проверен на синтетических bundles.
 - Полный DNS-блок Xray не генерируется.
-- Обычный Xray live deployment не реализован.
+- Для обычного Xray реализован ограниченный guarded activation на Linux/systemd; полная production deployment matrix и проверки на других ОС/init systems не завершены.
 - 3x-ui apply остаётся экспериментальным и проверен на одной закреплённой версии.
 - Стабильный v1.0.0 нельзя выпускать до выполнения обязательных критериев docs/release-readiness.md.
 
