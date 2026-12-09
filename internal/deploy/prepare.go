@@ -148,7 +148,7 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 			_ = os.RemoveAll(tempDir)
 		}
 	}()
-	if err := os.Chmod(tempDir, 0o750); err != nil {
+	if err := os.Chmod(tempDir, 0o700); err != nil {
 		return fmt.Errorf("set staging directory permissions: %w", err)
 	}
 	assetsDir := filepath.Join(tempDir, "assets")
@@ -169,7 +169,7 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		}
 	}
 	configOut := filepath.Join(tempDir, "config.json")
-	if err := writeNew(configOut, stagedConfig, 0o640); err != nil {
+	if err := writeNew(configOut, stagedConfig, 0o600); err != nil {
 		return err
 	}
 
