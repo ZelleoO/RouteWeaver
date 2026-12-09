@@ -99,6 +99,18 @@ func TestNewestDataReleaseOrdersWorkflowAttempts(t *testing.T) {
 	if selected.TagName != "routing-data-48250608407-1" {
 		t.Fatalf("selected %q, want latest valid workflow run", selected.TagName)
 	}
+
+	selected, err = newestDataRelease([]Release{
+		{TagName: "routing-data-48250608406-1"},
+		{TagName: "routing-data-48250608406-3"},
+		{TagName: "routing-data-48250608406-2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected.TagName != "routing-data-48250608406-3" {
+		t.Fatalf("selected %q, want latest attempt for the same run", selected.TagName)
+	}
 }
 
 func TestValidateAssetsRejectsUntrustedURL(t *testing.T) {
