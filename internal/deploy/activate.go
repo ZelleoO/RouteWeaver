@@ -149,6 +149,9 @@ func RecoverActivation(ctx context.Context, parent, xrayBinary string, service S
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("activation parent must be a real directory")
 	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return errors.New("activation parent must not be group- or world-writable")
+	}
 	resolvedParent, err := filepath.EvalSymlinks(parent)
 	if err != nil || filepath.Clean(resolvedParent) != parent {
 		return errors.New("activation parent path must not contain symbolic links")
@@ -287,20 +290,23 @@ func validateBundleDirectory(label, path string) error {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("%s path must be a real directory", label)
 	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s directory must not be group- or world-writable", label)
+	}
 	configInfo, err := os.Lstat(filepath.Join(path, "config.json"))
 	if err != nil {
 		return fmt.Errorf("%s bundle is missing config.json: %w", label, err)
 	}
-	if !configInfo.Mode().IsRegular() || configInfo.Mode()&os.ModeSymlink != 0 || configInfo.Size() > 32<<20 {
-		return fmt.Errorf("%s config.json must be a regular non-symlink file no larger than 32 MiB", label)
+	if !configInfo.Mode().IsRegular() || configInfo.Mode()&os.ModeSymlink != 0 || configInfo.Size() > 32<<20 || configInfo.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s config.json must be a protected regular non-symlink file no larger than 32 MiB", label)
 	}
 	assetsPath := filepath.Join(path, "assets")
 	assetsInfo, err := os.Lstat(assetsPath)
 	if err != nil {
 		return fmt.Errorf("%s bundle is missing assets: %w", label, err)
 	}
-	if !assetsInfo.IsDir() || assetsInfo.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%s assets must be a real directory", label)
+	if !assetsInfo.IsDir() || assetsInfo.Mode()&os.ModeSymlink != 0 || assetsInfo.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%s assets must be a protected real directory", label)
 	}
 	assets, err := os.ReadDir(assetsPath)
 	if err != nil {
@@ -314,8 +320,8 @@ func validateBundleDirectory(label, path string) error {
 		if err != nil {
 			return fmt.Errorf("inspect %s asset %s: %w", label, asset.Name(), err)
 		}
-		if !assetInfo.Mode().IsRegular() || assetInfo.Mode()&os.ModeSymlink != 0 || assetInfo.Size() > 512<<20 {
-			return fmt.Errorf("%s asset %s must be a regular non-symlink file no larger than 512 MiB", label, asset.Name())
+		if !assetInfo.Mode().IsRegular() || assetInfo.Mode()&os.ModeSymlink != 0 || assetInfo.Size() > 512<<20 || assetInfo.Mode().Perm()&0o022 != 0 {
+			return fmt.Errorf("%s asset %s must be a protected regular non-symlink file no larger than 512 MiB", label, asset.Name())
 		}
 	}
 	return nil
@@ -380,6 +386,9 @@ func validateActivationInputs(journal activationJournal) error {
 	}
 	if !parentInfo.IsDir() || parentInfo.Mode()&os.ModeSymlink != 0 {
 		return errors.New("activation parent must be a real directory")
+	}
+	if parentInfo.Mode().Perm()&0o022 != 0 {
+		return errors.New("activation parent must not be group- or world-writable")
 	}
 	resolvedParent, err := filepath.EvalSymlinks(filepath.Dir(journal.ActiveDir))
 	if err != nil || filepath.Clean(resolvedParent) != filepath.Dir(journal.ActiveDir) {
