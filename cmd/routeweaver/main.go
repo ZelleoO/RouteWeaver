@@ -763,12 +763,12 @@ func loadRouteAssertions(path string) ([]threexui.RouteAssertion, error) {
 
 func printUpdateCheck(w io.Writer, result updater.Result) {
 	if !result.UpdateAvailable {
-		fmt.Fprintf(w, "RouteWeaver %s is up to date (latest stable: %s).\\n", result.CurrentVersion, result.LatestVersion)
+		fmt.Fprintf(w, "RouteWeaver %s is up to date (latest stable: %s).\n", result.CurrentVersion, result.LatestVersion)
 		return
 	}
-	fmt.Fprintf(w, "RouteWeaver update available: %s -> %s\\n", result.CurrentVersion, result.LatestVersion)
-	fmt.Fprintf(w, "Platform archive: %s (%d bytes)\\n", result.AssetName, result.AssetSize)
-	fmt.Fprintf(w, "Archive URL: %s\\nChecksums: %s\\n", result.AssetURL, result.ChecksumsURL)
+	fmt.Fprintf(w, "RouteWeaver update available: %s -> %s\n", result.CurrentVersion, result.LatestVersion)
+	fmt.Fprintf(w, "Platform archive: %s (%d bytes)\n", result.AssetName, result.AssetSize)
+	fmt.Fprintf(w, "Archive URL: %s\nChecksums: %s\n", result.AssetURL, result.ChecksumsURL)
 	fmt.Fprintln(w, "Note: SHA256SUMS detects accidental corruption but does not authenticate the publisher.")
 }
 
