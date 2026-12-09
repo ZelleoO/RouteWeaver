@@ -45,6 +45,7 @@ type Result struct {
 	AssetName string
 	AssetURL string
 	AssetSize int64
+	ChecksumsSize int64
 	ChecksumsName string
 	ChecksumsURL string
 }
@@ -145,7 +146,7 @@ func check(ctx context.Context, repository, currentVersion, goos, goarch string,
 		Repository: repository, CurrentVersion: currentVersion, LatestVersion: release.TagName,
 		UpdateAvailable: compareVersions(latest, current) > 0,
 		AssetName: assetName, AssetURL: archiveURL, AssetSize: archive.Size,
-		ChecksumsName: checksums.Name, ChecksumsURL: checksumURL,
+		ChecksumsName: checksums.Name, ChecksumsURL: checksumURL, ChecksumsSize: checksums.Size,
 	}, nil
 }
 
