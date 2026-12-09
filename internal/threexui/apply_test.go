@@ -96,3 +96,19 @@ func TestApplyRollsBackWhenRuntimeHealthFails(t *testing.T) {
 	if *current != original { t.Fatal("rollback did not restore original panel template") }
 	if _, err := os.Stat(backupPath); err != nil { t.Fatalf("backup missing after rollback: %v", err) }
 }
+
+
+func TestApplyRollsBackWhenUpdateResponseIsUncertain(t *testing.T) {
+	original := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[]}}`
+	desired := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"outboundTag":"direct","domain":["domain:uncertain.example"]}]}}`
+	_, client, current, _ := applyPanel(t, original, "running", func(next string, setRuntime func(string)) bool {
+		setRuntime("running")
+		return strings.Contains(next, "uncertain.example")
+	})
+	backupPath := filepath.Join(t.TempDir(), "backup.json")
+	_, err := Apply(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath)
+	if err == nil || !strings.Contains(err.Error(), "restored and runtime state verified") {
+		t.Fatalf("expected rollback after uncertain API response, got %v", err)
+	}
+	if *current != original { t.Fatal("uncertain update was not rolled back") }
+}
