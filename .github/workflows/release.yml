@@ -69,7 +69,7 @@ jobs:
           CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
             -trimpath \
             -ldflags="-s -w -X main.version=$VERSION" \
-            -o "dist/$name/routeweaver${GOOS:+}" ./cmd/routeweaver
+            -o "dist/$name/routeweaver" ./cmd/routeweaver
           if [ "$GOOS" = "windows" ]; then
             mv "dist/$name/routeweaver" "dist/$name/routeweaver.exe"
             cp README.md LICENSE "dist/$name/"
