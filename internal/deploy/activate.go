@@ -81,12 +81,18 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary st
 		return err
 	}
 	if err := service.Stop(ctx); err != nil {
-		startErr := service.Start(ctx)
+		recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		startErr := service.Start(recoveryCtx)
 		if startErr == nil {
-			startErr = service.Health(ctx)
+			startErr = service.Health(recoveryCtx)
 		}
 		if startErr == nil {
-			_ = os.Remove(journalPath)
+			if removeErr := os.Remove(journalPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				startErr = fmt.Errorf("remove activation journal after service recovery: %w", removeErr)
+			} else {
+				startErr = syncDirectory(parent)
+			}
 		}
 		return errors.Join(fmt.Errorf("stop Xray service: %w", err), startErr)
 	}
@@ -215,6 +221,11 @@ func restoreActivation(ctx context.Context, journalPath string, journal activati
 }
 
 func rollbackActivation(ctx context.Context, journalPath string, journal activationJournal, xrayBinary string, service ServiceController) error {
+	// Once rollback begins, caller cancellation must not strand Xray stopped or
+	// leave a half-switched directory tree. Bound cleanup independently.
+	recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
+	ctx = recoveryCtx
 	var failures []error
 	backupExists := pathExists(journal.BackupDir)
 	if backupExists {
