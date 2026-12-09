@@ -29,7 +29,7 @@ var ErrAlreadyLatest = errors.New("RouteWeaver is already up to date")
 // can safely replace a running .exe.
 func Install(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client) error {
 	if goos == "windows" {
-		return fmt.Errorf("self-update is not supported on Windows yet; download and verify the release archive manually")
+		return installWindowsExecutable(ctx, repository, currentVersion, executablePath, goarch, client)
 	}
 	if goos != "linux" && goos != "darwin" {
 		return fmt.Errorf("self-update is supported only on Linux and macOS; current platform is %s", goos)
