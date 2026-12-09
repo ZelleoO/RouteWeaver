@@ -33,13 +33,13 @@
 
 ## Обязательные условия до объявления v1.0.0
 
-- [x] Зафиксировать границы текущего v1: самостоятельный CLI/Builder, автоматизация обновления routing-data через GitHub Actions, генерация Xray routing JSON и GeoSite/GeoIP, проверка bundle, безопасная подготовка Xray staging и экспериментальный guarded apply через 3x-ui API. Автоматический live deployment обычного Xray и production-ready 3x-ui adapter остаются вне подтверждённой готовности.
+- [x] Зафиксировать границы текущего v1: самостоятельный CLI/Builder, автоматизация обновления routing-data через GitHub Actions, генерация Xray routing JSON и GeoSite/GeoIP, проверка bundle, безопасная подготовка Xray staging, ограниченный guarded activation обычного Xray на Linux/systemd и экспериментальный guarded apply через 3x-ui API. Полная production deployment matrix обычного Xray и production-ready 3x-ui adapter остаются вне подтверждённой готовности.
 - [ ] Проверить и включить публичные источники для реально используемых внешних категорий `blocked-domains`, `blocked-ipv4` и `blocked-ipv6` (если для категории выбран внешний feed). `blocked`, `private`, `force-vpn` и `force-direct` остаются системными/локальными правилами и не требуют внешних feed. Для каждого включаемого источника подтвердить лицензию, право публичного распространения, коммерческое повторное использование, отсутствие ShareAlike-ограничений и атрибуцию. Непроверенные списки не включать.
 - [ ] Провести полный end-to-end прогон обновления routing data с рабочим `config/sources.yaml`: успешная сборка, manifest, GeoSite/GeoIP, checksums и публикация data Release.
 - [ ] Проверить негативные сценарии обновления: недоступный источник, пустой/повреждённый список, превышение порога изменений, внешний конфликт и сохранение последнего успешного bundle.
 - [ ] Выпустить тестовый prerelease через tag-triggered Release workflow, скачать реальные архивы, проверить опубликованный `SHA256SUMS` и запустить готовые бинарные файлы на целевых ОС.
 - [x] Сверить README, документацию установки, ограничения DNS, источники данных и deployment safety с фактическим поведением CLI.
-- [ ] Закрыть production-интеграцию Xray/3x-ui: нужны матрица версий, проверка реального трафика/DNS/QUIC и отдельный live deployment path для обычного Xray.
+- [ ] Закрыть production-интеграцию Xray/3x-ui: нужны матрица версий, проверка реального трафика/DNS/QUIC и расширение уже существующего Linux/systemd live deployment path обычного Xray на поддерживаемые способы установки и целевые ОС.
 - [x] Реализован CLI-путь получения последнего опубликованного routing-data Release через `download-data` с повторной локальной проверкой через `verify`.
 - [ ] Проверить загрузку на реальном опубликованном routing-data Release после включения лицензированных источников.
 - [ ] Проверить публичные/боевые DNS upstream, DoQ, QUIC sniffing, DNS leaks и реальное поведение IPOnDemand с внешним DNS. Уже проверены DNS UDP/TCP через локальные upstream, TCP/UDP outbound selection, IPv4/IPv6, UDP/443 и отсутствие DIRECT fallback при недоступном VPN на локальном Xray harness; полноценный QUIC handshake и реальные DNS-сценарии остаются открытыми.
@@ -53,7 +53,7 @@
 - CLI не выполняет self-update.
 - `download-data` реализован и проверен на синтетических bundle в unit tests, но пока не прошёл проверку против реального опубликованного data Release: такого Release ещё нет, поскольку источники не активированы.
 - DNS-политика документирована, но RouteWeaver не генерирует полный DNS-блок Xray и не заменяет DNS-сервер.
-- `prepare-xray` для обычного Xray создаёт и проверяет staging, но сам не делает backup, live switch, reload/restart или автоматический rollback. Отдельный 3x-ui apply prototype ограничен совместимыми template и не считается production-ready.
+- `prepare-xray` для обычного Xray создаёт и проверяет staging, но сам не меняет live-конфигурацию. Отдельный `activate-xray` реализует guarded activation только для Linux/systemd: transaction journal, backup config+GeoData, переключение каталога, service health check, rollback/recovery и опциональные HTTPS/TCP probes через loopback SOCKS5. Полная production matrix не закрыта: Windows/другие init systems, отдельный service user/group, backup systemd unit/Xray binary, DNS/DoQ, QUIC и полноценные egress checks остаются открытыми. 3x-ui apply prototype ограничен совместимыми template и не считается production-ready.
 - 3x-ui stock template с дополнительными routing rules или private finalRules намеренно отклоняется; ручная миграция и согласование защиты обязательны. API не предоставляет compare-and-swap; rollback после route assertion failure проверен mock API и negative E2E на закреплённой 3x-ui 3.12.0; сама транзакция теперь сравнивает route baseline после rollback. Проверка нескольких версий остаётся открытой. routeTest проверяет выбор outbound, но не внешний трафик/IP/DNS/QUIC.
 - SHA256SUMS защищает от незаметного повреждения, но не заменяет подпись релиза и provenance/SBOM.
 
