@@ -322,3 +322,30 @@ func TestPrintDownloadResultEndsWithNewline(t *testing.T) {
 		t.Fatalf("download result output contains a literal backslash-n: %q", got)
 	}
 }
+
+
+func TestLoadRouteAssertions(t *testing.T) {
+	dir:=t.TempDir()
+	path:=filepath.Join(dir,"checks.json")
+	valid:=`{"checks":[{"domain":"vpn.example.net","port":443,"network":"tcp","expectedOutboundTag":"vpn"},{"ip":"2001:db8::1","expectedOutboundTag":"direct"}]}`
+	if err:=os.WriteFile(path,[]byte(valid),0o600);err!=nil{t.Fatal(err)}
+	checks,err:=loadRouteAssertions(path)
+	if err!=nil{t.Fatal(err)}
+	if len(checks)!=2||checks[0].Domain!="vpn.example.net"||checks[1].IP!="2001:db8::1"{t.Fatalf("unexpected route checks: %+v",checks)}
+}
+
+func TestLoadRouteAssertionsRejectsInvalidFiles(t *testing.T) {
+	dir:=t.TempDir()
+	for _,tc:=range []struct{name,content string}{
+		{name:"unknown field",content:`{"checks":[{"domain":"example.org","expectedOutboundTag":"direct","unexpected":true}]}`},
+		{name:"empty checks",content:`{"checks":[]}`},
+		{name:"trailing JSON",content:`{"checks":[{"domain":"example.org","expectedOutboundTag":"direct"}]} {}`},
+		{name:"invalid JSON",content:"{broken"},
+	}{
+		t.Run(tc.name,func(t *testing.T){
+			path:=filepath.Join(dir,"checks-"+strings.ReplaceAll(tc.name," ","-")+".json")
+			if err:=os.WriteFile(path,[]byte(tc.content),0o600);err!=nil{t.Fatal(err)}
+			if _,err:=loadRouteAssertions(path);err==nil{t.Fatal("invalid route checks file was accepted")}
+		})
+	}
+}
