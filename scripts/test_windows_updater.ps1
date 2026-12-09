@@ -7,6 +7,7 @@ New-Item -ItemType Directory -Path $root | Out-Null
 $target = Join-Path $root "routeweaver.exe"
 $backup = "$target.previous"
 $result = "$target.update-result.json"
+$ready = "$target.update-ready"
 
 function Invoke-HelperAfterParentExit([string]$action, [string]$staged) {
     if (Test-Path -LiteralPath $result) { Remove-Item -LiteralPath $result -Force }
@@ -15,7 +16,7 @@ function Invoke-HelperAfterParentExit([string]$action, [string]$staged) {
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $workerScript,
         "-HelperPath", $helper, "-Action", $action, "-Target", $target,
         "-Staged", $staged, "-Backup", $backup, "-Result", $result,
-        "-HelperPidFile", $pidFile
+        "-HelperPidFile", $pidFile, "-ReadyPath", $ready
     )
     $quoted = ($workerArgs | ForEach-Object { '"' + $_.Replace('"','""') + '"' }) -join " "
     $worker = Start-Process -FilePath (Join-Path $PSHOME "powershell.exe") -ArgumentList $quoted -PassThru -Wait
