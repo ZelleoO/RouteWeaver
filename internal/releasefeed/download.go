@@ -1,11 +1,10 @@
 package releasefeed
 
 import (
-	"context"
 	"bytes"
 	"context"
-	"encoding/json"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
