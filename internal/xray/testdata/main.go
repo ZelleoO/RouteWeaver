@@ -29,8 +29,8 @@ func main() {
 	data := aggregate.Result{
 		Domains: map[string][]string{
 			"blocked": {"deny.routeweaver.net"},
-			"force-vpn": {"vpn.routeweaver.net", "router.local"},
-			"force-direct": {"direct.routeweaver.net"},
+			"force-vpn": {"vpn.routeweaver.net", "router.local", "deny.routeweaver.net"},
+			"force-direct": {"direct.routeweaver.net", "vpn.routeweaver.net"},
 			"blocked-domains": {"geo.routeweaver.net"},
 		},
 		Prefixes: map[string][]string{
