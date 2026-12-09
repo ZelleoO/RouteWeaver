@@ -180,7 +180,7 @@ routeweaver apply-3xui --confirm \
 ```
 
 Команда требует явный флаг `--confirm`. До сетевой записи она:
-1. проверяет routing-data bundle и preview через переданный Xray binary;
+1. проверяет routing-data bundle, заново строит ожидаемый preview из текущего panel template и bundle, сравнивает его с сохранённым файлом, затем проверяет те же байты через переданный Xray binary;
 2. читает текущий template и проверяет, что preview основан именно на нём;
 3. разрешает менять только `routing.rules` и `routing.domainStrategy`; любые изменения inbounds, outbounds, DNS и других полей приводят к отказу;
 4. сохраняет единственное известное системное API-rule и отказывается от применения при любых дополнительных пользовательских/неизвестных routing rules;
