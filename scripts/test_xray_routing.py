@@ -10,6 +10,7 @@ import os
 import queue
 import tempfile
 import socket
+import signal
 import ssl
 import subprocess
 import sys
@@ -28,7 +29,7 @@ def fail(message: str, process: subprocess.Popen[str] | None = None, logs: list[
 
 
 
-def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock, str, subprocess.Popen[bytes], tempfile.TemporaryDirectory[str]]:
+def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock, str, subprocess.Popen[bytes], tempfile.TemporaryDirectory[str], tempfile._TemporaryFileWrapper]:
     """Start deterministic local DNS-over-UDP and DNS-over-TCP responders."""
     stop = threading.Event()
     counts = {"udp": 0, "tcp": 0}
@@ -116,15 +117,19 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    doh_log = tempfile.TemporaryFile()
     doh_process = subprocess.Popen(
         ["go", "run", "./internal/xray/testdata/dohserver", cert_path, key_path],
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        stderr=doh_log,
+        start_new_session=True,
     )
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         if doh_process.poll() is not None:
-            output = doh_process.stderr.read().decode("utf-8", errors="replace") if doh_process.stderr else ""
+            doh_log.seek(0)
+            output = doh_log.read().decode("utf-8", errors="replace")
+            doh_log.close()
             cert_dir.cleanup()
             raise RuntimeError(f"local DoH fixture server exited during startup: {output[-2000:]}")
         try:
@@ -133,7 +138,19 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
         except OSError:
             time.sleep(0.1)
     else:
-        doh_process.terminate()
+        try:
+            os.killpg(doh_process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            doh_process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(doh_process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            doh_process.wait(timeout=5)
+        doh_log.close()
         cert_dir.cleanup()
         raise RuntimeError("local DoH fixture server did not become ready")
 
@@ -144,7 +161,7 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
     for thread in threads:
         thread.start()
     time.sleep(0.15)
-    return stop, counts, lock, cert_path, doh_process, cert_dir
+    return stop, counts, lock, cert_path, doh_process, cert_dir, doh_log
 
 def make_tls_client_hello(server_name: str) -> bytes:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -390,13 +407,23 @@ def main() -> None:
             process.kill()
             process.wait(timeout=5)
         dns_stop.set()
-        doh_process.terminate()
         try:
-            _, doh_output = doh_process.communicate(timeout=5)
+            os.killpg(doh_process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            doh_process.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            doh_process.kill()
-            _, doh_output = doh_process.communicate(timeout=5)
-        if b"ROUTEWEAVER_DOH_QUERY" not in (doh_output or b""):
+            try:
+                os.killpg(doh_process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            doh_process.wait(timeout=5)
+        doh_log.flush()
+        doh_log.seek(0)
+        doh_output = doh_log.read()
+        doh_log.close()
+        if b"ROUTEWEAVER_DOH_QUERY" not in doh_output:
             fail("Xray did not query the configured DNS-over-HTTPS upstream", process, all_logs)
         print("PASS: Xray queried the configured DNS-over-HTTPS upstream")
         doh_cert_dir.cleanup()
