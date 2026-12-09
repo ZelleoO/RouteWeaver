@@ -72,6 +72,20 @@ func NewClient(baseURL, token string, httpClient *http.Client) (*Client, error) 
 		httpClient = &http.Client{Timeout: 15 * time.Second}
 	} else {
 		clone := *httpClient
+		if clone.Timeout <= 0 {
+			clone.Timeout = 15 * time.Second
+		}
+		if clone.Transport != nil {
+			transport, ok := clone.Transport.(*http.Transport)
+			if !ok {
+				return nil, errors.New("custom 3x-ui HTTP transport must be a standard net/http Transport")
+			}
+			transport = transport.Clone()
+			if transport.TLSClientConfig != nil && transport.TLSClientConfig.InsecureSkipVerify {
+				return nil, errors.New("3x-ui TLS certificate verification cannot be disabled")
+			}
+			clone.Transport = transport
+		}
 		httpClient = &clone
 	}
 	httpClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
