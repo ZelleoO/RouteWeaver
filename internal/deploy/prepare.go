@@ -49,6 +49,11 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		if err := json.Unmarshal(raw, &routing); err != nil {
 			return fmt.Errorf("decode existing routing config: %w", err)
 		}
+		// JSON null is valid input to Unmarshal into a map and resets the
+		// destination to nil. Reinitialize it before adding generated fields.
+		if routing == nil {
+			routing = make(map[string]json.RawMessage)
+		}
 		if rules := routing["rules"]; len(rules) > 0 {
 			var existing []json.RawMessage
 			if err := json.Unmarshal(rules, &existing); err != nil {
