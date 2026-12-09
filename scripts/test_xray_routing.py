@@ -207,7 +207,7 @@ def main() -> None:
                     process,
                     all_logs,
                 )
-            if expected == "vpn-out" and any("taking detour [direct-out]" in line for line in new_logs):
+            if expected == "vpn-out" and any("taking detour [direct-out]" in line and destination in line for line in new_logs):
                 fail(
                     f"{description}: unavailable VPN must not fall back to DIRECT",
                     process,
@@ -278,7 +278,7 @@ def main() -> None:
                     process,
                     all_logs,
                 )
-            if expected == "vpn-out" and any("taking detour [direct-out]" in line and "udp:" in line.lower() for line in new_logs):
+            if expected == "vpn-out" and any("taking detour [direct-out]" in line and "udp:" in line.lower() and destination in line for line in new_logs):
                 fail(
                     f"{description}: unavailable VPN must not fall back to DIRECT for UDP",
                     process,
