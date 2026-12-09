@@ -61,7 +61,42 @@ func IngestSource(ctx context.Context, root string, source config.Source, settin
 	if err := validateParsedCategory(source.Category, parsed); err != nil {
 		return IngestResult{Snapshot: snapshot}, fmt.Errorf("validate source %q (raw snapshot saved at %s): %w", source.ID, snapshot.DataPath, err)
 	}
+	if err := validateSourceQuality(root, source, parsed); err != nil {
+		return IngestResult{Snapshot: snapshot}, fmt.Errorf("quality check failed for source %q (raw snapshot saved at %s): %w", source.ID, snapshot.DataPath, err)
+	}
 	return IngestResult{Snapshot: snapshot, Parsed: parsed, Stats: parsed.Stats}, nil
+}
+
+func validateSourceQuality(root string, source config.Source, current ParsedList) error {
+	minimum := source.MinEntries
+	if minimum == 0 {
+		minimum = 1
+	}
+	currentCount := current.Stats.UniqueEntries
+	if currentCount < minimum {
+		return fmt.Errorf("unique entry count %d is below min_entries %d", currentCount, minimum)
+	}
+	if source.MaxChangePercent <= 0 {
+		return nil
+	}
+	previous, err := LoadSourceState(root, source.ID)
+	if err != nil {
+		// First successful ingestion has no baseline to compare with.
+		return nil
+	}
+	previousCount := previous.Parsed.Stats.UniqueEntries
+	if previousCount <= 0 {
+		return nil
+	}
+	change := float64(currentCount-previousCount) / float64(previousCount) * 100
+	if change < 0 {
+		change = -change
+	}
+	if change > source.MaxChangePercent {
+		return fmt.Errorf("unique entry count changed by %.1f%% (previous %d, current %d), exceeding max_change_percent %.1f%%",
+			change, previousCount, currentCount, source.MaxChangePercent)
+	}
+	return nil
 }
 
 func validateParsedCategory(category string, parsed ParsedList) error {
