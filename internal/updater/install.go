@@ -30,7 +30,7 @@ func Install(ctx context.Context, repository, currentVersion, executablePath, go
 		return fmt.Errorf("self-update is supported only on Linux and macOS; current platform is %s", goos)
 	}
 	if client == nil {
-		return fmt.Errorf("HTTP client is required")
+		client = newHTTPClient()
 	}
 	release, err := check(ctx, repository, currentVersion, goos, goarch, client)
 	if err != nil {
@@ -42,6 +42,9 @@ func Install(ctx context.Context, repository, currentVersion, executablePath, go
 	archive, err := downloadReleaseAsset(ctx, client, release.AssetURL, release.AssetSize)
 	if err != nil {
 		return fmt.Errorf("download release archive: %w", err)
+	}
+	if int64(len(archive)) != release.AssetSize {
+		return fmt.Errorf("release archive size does not match GitHub release metadata")
 	}
 	checksums, err := downloadReleaseAsset(ctx, client, release.ChecksumsURL, 1<<20)
 	if err != nil {
