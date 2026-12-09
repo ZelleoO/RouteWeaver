@@ -91,8 +91,8 @@ jobs:
           unzip -q "$root/xray.zip" -d "$root/xray"
           install -m 0755 "$root/xray/xray" "$root/bin/xray-linux-amd64"
           latest="$(python3 -c 'import json; print(json.load(open("/tmp/routeweaver-e2e-data/build/latest.json"))["release_dir"])')"
-          cp "/tmp/routeweaver-e2e-data/build/$latest/geosite.dat" "$root/bin/geosite.dat"
-          cp "/tmp/routeweaver-e2e-data/build/$latest/geoip.dat" "$root/bin/geoip.dat"
+          cp "$root/xray/geosite.dat" "$root/bin/geosite.dat"
+          cp "$root/xray/geoip.dat" "$root/bin/geoip.dat"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
             -keyout "$root/panel.key" -out "$root/panel.crt" \
             -subj "/CN=127.0.0.1" \
@@ -104,6 +104,7 @@ jobs:
             echo "XUI_BIN_FOLDER=$root/bin"
             echo "XUI_DB_FOLDER=$root/db"
             echo "XUI_LOG_FOLDER=$root/log"
+            echo "XRAY_LOCATION_ASSET=$root/bin"
             echo "XUI_SOURCE_DIR=$GITHUB_WORKSPACE/panel"
             echo "XUI_BINARY=/tmp/x-ui-e2e"
             echo "ROUTEWEAVER_BIN=/tmp/routeweaver-e2e"
@@ -121,7 +122,6 @@ jobs:
           XUI_LOG_FOLDER: /tmp/3x-ui-e2e/log
         run: |
           set -euo pipefail
-          ./../tmp-placeholder 2>/dev/null || true
           /tmp/x-ui-e2e setting \
             -port 2053 -listenIP 127.0.0.1 \
             -username routeweaver-e2e -password routeweaver-e2e-temporary \
