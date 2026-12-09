@@ -133,7 +133,7 @@ routeweaver plan-3xui https://panel.example.com/<panel-path> /var/lib/routeweave
 
 **Внимание:** preview содержит полный Xray config и потенциально чувствительные данные клиентов. На Linux сохраняйте его в каталоге с ограниченным доступом. На Windows ACL файла наследуется от родительского каталога — используйте каталог с заранее ограниченными ACL. Не прикладывайте preview к issue, PR или публичным artifacts.
 
-Следующий этап — независимая проверка preview тем же Xray binary/версией панели, затем разработка backup/apply/health-check/rollback. До завершения этого этапа интеграция остаётся read-only.
+Следующий этап после read-only preview — offline-валидация тем же Xray binary; guarded apply описан в четвёртом этапе ниже.
 
 
 ## Третий этап: offline validation полного preview через Xray-core
@@ -162,7 +162,7 @@ routeweaver validate-3xui-preview /var/lib/routeweaver ./protected/routeweaver-p
 
 Используйте Xray binary той же версии, что и на целевой панели. Успешная проверка означает, что Xray принимает синтаксис и структуру конфига с доступными GeoData; она **не** доказывает runtime-доступность outbounds, DNS upstream, сетевых маршрутов или успешный запуск production Xray в конкретной панели.
 
-CI проверяет команду на закреплённом Xray-core v26.11.9 в full, IP-only и domain-only сценариях. Тесты также проверяют, что preview не изменяется и ошибки Xray не раскрывают содержимое stderr. Это всё ещё read-only этап: live apply/backup/health-check/rollback не реализованы.
+CI проверяет команду на закреплённом Xray-core v26.11.9 в full, IP-only и domain-only сценариях. Тесты также проверяют, что preview не изменяется и ошибки Xray не раскрывают содержимое stderr. Сама команда `validate-3xui-preview` остаётся read-only; отдельная команда `apply-3xui --confirm` описана в следующем разделе.
 
 
 ## Четвёртый этап: guarded apply с backup и проверяемым rollback
