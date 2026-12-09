@@ -123,7 +123,7 @@ func TestSourceStatePersistsRejectedEntryStats(t *testing.T) {
 		Stats: ParseStats{InputEntries: 3, UniqueEntries: 1, Duplicates: 1, RejectedEntries: 1},
 	}
 	snapshot := SavedSnapshot{Metadata: SnapshotMetadata{
-		Downloaded: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
+		Downloaded: time.Now(),
 		SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 	}}
 	if err := SaveSourceState(root, "feed-one", "blocked-domains", "domain-list", snapshot, parsed); err != nil {
