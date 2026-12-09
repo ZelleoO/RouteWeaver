@@ -16,6 +16,7 @@
 - [x] TLS SNI и HTTP Host sniffing: ClientHello/HTTP-запрос с Force VPN доменом при исходном IP-назначении выбирает VPN outbound.
 - [x] Сборка CLI для Windows amd64 в CI.
 - [x] Проверки качества источников: минимальный размер, резкое изменение, некорректные записи и last-known-good.
+- [x] Manifest сохраняет по каждому внешнему источнику доказательство прав, атрибуцию, право коммерческого повторного использования и ShareAlike-условия.
 - [x] Staging не изменяет live-конфигурацию Xray.
 - [x] Raw upstream snapshots не попадают в публичные workflow artifacts или Release; workflow сохраняет их только в локальном состоянии runner для обработки.
 - [x] Команда `update` соблюдает per-source `update_interval`; unit tests проверяют новый, просроченный, актуальный и повреждённый source state.
