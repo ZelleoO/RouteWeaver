@@ -110,6 +110,7 @@ go run ./cmd/routeweaver update config/sources.yaml . config/policy.yaml
 - [Генерация правил Xray-core](docs/xray-routing.md)
 - [Безопасное развёртывание Xray, резервное копирование и откат](docs/deployment-safety.md)
 - [Установка и обновление CLI](docs/release-install.md)
+- [Контрольный список первого стабильного релиза](docs/release-readiness.md)
 - [Формат GeoSite/GeoIP](docs/geodata.md)
 - [Автоматическое обновление и гибридная публикация](docs/update-process.md)
 - [Политика](config/policy.example.yaml)
