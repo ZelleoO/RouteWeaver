@@ -191,6 +191,8 @@ jobs:
           unzip -q source.zip -d source
           root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           cp -a "$root"/. .
+      - name: Install pinned audit dependency
+        run: python3 -m pip install --disable-pip-version-check -r scripts/requirements-audit.txt
       - name: Test audit parser without network access
         run: python3 -m unittest scripts.test_audit_antifilter -v
       - name: Fetch and inspect Antifilter domains feed (read-only)
