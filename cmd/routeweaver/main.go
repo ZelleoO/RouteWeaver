@@ -328,7 +328,7 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 }
 
 func printDownloadResult(w io.Writer, result releasefeed.Result) {
-	fmt.Fprintf(w, "OK: downloaded and verified %s routing data from %s. Files: %d; bytes: %d; bundle: %s\\n",
+	fmt.Fprintf(w, "OK: downloaded and verified %s routing data from %s. Files: %d; bytes: %d; bundle: %s\n",
 		result.Tag, result.Repository, result.Files, result.Bytes, result.BundleSHA256)
 }
 
