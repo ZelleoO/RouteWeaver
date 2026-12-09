@@ -245,7 +245,7 @@ func main() {
 		fmt.Printf("OK: read-only 3x-ui preview created: %s\nRules added: %d; outbounds: %s\nNo changes were sent to the panel. Protect this file: it contains the full Xray config.\n",
 			outputPath, preview.AddedRules, strings.Join(preview.OutboundTags, ", "))
 	case "apply-3xui":
-		if len(os.Args) != 8 || os.Args[2] != "--confirm" {
+		if (len(os.Args) != 8 && len(os.Args) != 9) || os.Args[2] != "--confirm" {
 			usage()
 			os.Exit(2)
 		}
@@ -272,10 +272,15 @@ func main() {
 		if err := validatePreviewBytes(os.Args[4], previewBytes, xrayBinary); err != nil {
 			fail(fmt.Errorf("offline Xray validation failed; panel was not changed: %w", err))
 		}
-		result, err := threexui.Apply(ctx, client, threexui.Template{RawConfig: previewBytes}, os.Args[7])
+		var routeAssertions []threexui.RouteAssertion
+		if len(os.Args) == 9 {
+			routeAssertions, err = loadRouteAssertions(os.Args[8])
+			if err != nil { fail(err) }
+		}
+		result, err := threexui.ApplyWithRouteAssertions(ctx, client, threexui.Template{RawConfig: previewBytes}, os.Args[7], routeAssertions)
 		if err != nil { fail(err) }
-		fmt.Printf("OK: 3x-ui template applied and verified. Xray state: %s. Backup: %s. Backup SHA-256: %s\n",
-			result.RuntimeState, result.BackupPath, result.BackupSHA256)
+		fmt.Printf("OK: 3x-ui template applied and verified. Xray state: %s. Route assertions: %d. Backup: %s. Backup SHA-256: %s\n",
+			result.RuntimeState, len(routeAssertions), result.BackupPath, result.BackupSHA256)
 	case "validate-3xui-preview":
 		if len(os.Args) != 5 { usage(); os.Exit(2) }
 		if err := deploy.ValidateConfig(os.Args[2], os.Args[3], os.Args[4]); err != nil { fail(err) }
@@ -567,6 +572,28 @@ func writePrivatePreview(path string, data []byte) (string, error) {
 	return absolute, nil
 }
 
+
+func loadRouteAssertions(path string) ([]threexui.RouteAssertion, error) {
+	info, err := os.Lstat(path)
+	if err != nil { return nil, fmt.Errorf("inspect route checks: %w", err) }
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 1<<20 {
+		return nil, errors.New("route checks must be a regular non-symlink file no larger than 1 MiB")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil { return nil, fmt.Errorf("read route checks: %w", err) }
+	var file struct {
+		Checks []threexui.RouteAssertion `json:"checks"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&file); err != nil { return nil, fmt.Errorf("decode route checks: %w", err) }
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF { return nil, errors.New("route checks contain trailing JSON data") }
+	if len(file.Checks) == 0 { return nil, errors.New("route checks file must contain at least one check") }
+	if len(file.Checks) > 128 { return nil, errors.New("route checks file exceeds 128 assertions") }
+	return file.Checks, nil
+}
+
 func printDownloadResult(w io.Writer, result releasefeed.Result) {
 	fmt.Fprintf(w, "OK: downloaded and verified %s routing data from %s. Files: %d; bytes: %d; bundle: %s\n",
 		result.Tag, result.Repository, result.Files, result.Bytes, result.BundleSHA256)
@@ -590,7 +617,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-3xui-preview <data-root> <preview.json> <xray-binary>")
-	fmt.Fprintln(os.Stderr, "  routeweaver apply-3xui --confirm <panel-url> <data-root> <preview.json> <xray-binary> <new-backup.json>")
+	fmt.Fprintln(os.Stderr, "  routeweaver apply-3xui --confirm <panel-url> <data-root> <preview.json> <xray-binary> <new-backup.json> [route-checks.json]")
 	fmt.Fprintln(os.Stderr, "  routeweaver diagnose-3xui <https-panel-base-url> (read-only; token: ROUTEWEAVER_3XUI_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  routeweaver route-test-3xui <https-panel-base-url> <domain|ip> <destination> <expected-outbound-tag> [tcp|udp] [port]")
 	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <https-panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
