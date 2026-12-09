@@ -95,13 +95,19 @@ func Start(helper, target, stage, backup string, parentPID int) error {
 	cmd := exec.Command(helper, strconv.Itoa(parentPID), target, stage, backup, ready)
 	cmd.Dir = dir
 	if err := cmd.Start(); err != nil { return fmt.Errorf("start update helper: %w", err) }
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- cmd.Wait() }()
 	deadline := time.Now().Add(10*time.Second)
 	for time.Now().Before(deadline) {
-		if data, err := os.ReadFile(ready); err == nil && string(data) == "ready\n" { return nil }
-		if cmd.ProcessState != nil { return errors.New("update helper exited before readiness") }
+		if data, err := os.ReadFile(ready); err == nil && string(data) == "ready\\n" { return nil }
+		select {
+		case waitErr := <-waitDone:
+			return fmt.Errorf("update helper exited before readiness: %w", waitErr)
+		default:
+		}
 		time.Sleep(50*time.Millisecond)
 	}
 	_ = cmd.Process.Kill()
-	_ = cmd.Wait()
+	<-waitDone
 	return errors.New("timed out waiting for update helper readiness")
 }
