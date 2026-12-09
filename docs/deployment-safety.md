@@ -79,6 +79,18 @@ XRAY_LOCATION_ASSET=/var/tmp/routeweaver-stage/assets \
   backup-2026-12-08/   # новый путь для предыдущего комплекта
 ```
 
+Пример ключевых строк systemd unit (адаптируйте существующий unit, не заменяйте его вслепую — сохраните нужные capabilities, sandboxing и ограничения):
+
+```ini
+[Service]
+User=root
+ExecStart=/usr/local/bin/xray run -config /var/lib/routeweaver-xray/current/config.json
+Environment=XRAY_LOCATION_ASSET=/var/lib/routeweaver-xray/current/assets
+Restart=on-failure
+```
+
+Если ваш unit использует отдельного пользователя, текущая версия RouteWeaver не сможет предоставить ему доступ к закрытому staging-каталогу автоматически. Не ослабляйте права до публичного чтения; дождитесь реализации управляемых owner/group permissions.
+
 Подготовьте staging, затем проверьте его Xray binary. Для активации используйте **новое, ещё не существующее имя backup-каталога**:
 
 ```bash
