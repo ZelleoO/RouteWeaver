@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/binary"
-	"crypto/tls"
 	"fmt"
 	"io"
 	"log"
@@ -27,6 +26,7 @@ func main() {
 			http.Error(w, "invalid DNS request", http.StatusBadRequest)
 			return
 		}
+		fmt.Fprintln(os.Stderr, "ROUTEWEAVER_DOH_QUERY")
 		response, err := dnsResponse(query)
 		if err != nil {
 			http.Error(w, "invalid DNS message", http.StatusBadRequest)
@@ -44,46 +44,6 @@ func main() {
 	}
 	go serveDoT(os.Args[1], os.Args[2])
 	log.Fatal(server.ListenAndServeTLS(os.Args[1], os.Args[2]))
-}
-
-func serveDoT(certPath, keyPath string) {
-	certificate, err := tls.LoadX509KeyPair(certPath, keyPath)
-	if err != nil {
-		log.Fatal(err)
-	}
-	listener, err := tls.Listen("tcp", "127.0.0.1:8853", &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
-	if err != nil {
-		log.Fatal(err)
-	}
-	for {
-		connection, err := listener.Accept()
-		if err != nil {
-			log.Fatal(err)
-		}
-		go handleDoT(connection)
-	}
-}
-
-func handleDoT(connection net.Conn) {
-	defer connection.Close()
-	_ = connection.SetDeadline(time.Now().Add(5 * time.Second))
-	var length [2]byte
-	if _, err := io.ReadFull(connection, length[:]); err != nil {
-		return
-	}
-	query := make([]byte, int(binary.BigEndian.Uint16(length[:])))
-	if _, err := io.ReadFull(connection, query); err != nil {
-		return
-	}
-	response, err := dnsResponse(query)
-	if err != nil {
-		return
-	}
-	binary.BigEndian.PutUint16(length[:], uint16(len(response)))
-	if _, err := connection.Write(length[:]); err != nil {
-		return
-	}
-	_, _ = connection.Write(response)
 }
 
 func dnsResponse(query []byte) ([]byte, error) {

@@ -40,5 +40,3 @@ private_networks:
 #   servers:
 #     - address: "https://1.1.1.1/dns-query"
 #       timeout_ms: 4000
-#     - address: "tls://1.1.1.1:853"
-#       timeout_ms: 4000

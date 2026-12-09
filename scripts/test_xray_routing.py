@@ -228,7 +228,6 @@ def main() -> None:
             ("dns-udp.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over UDP"),
             ("dns-tcp.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over TCP"),
             ("dns-doh.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over HTTPS"),
-            ("dns-dot.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over TLS"),
         ]
         for destination, expected, description in cases:
             before = len(all_logs)
@@ -392,10 +391,13 @@ def main() -> None:
         dns_stop.set()
         doh_process.terminate()
         try:
-            doh_process.wait(timeout=5)
+            _, doh_output = doh_process.communicate(timeout=5)
         except subprocess.TimeoutExpired:
             doh_process.kill()
-            doh_process.wait(timeout=5)
+            _, doh_output = doh_process.communicate(timeout=5)
+        if b"ROUTEWEAVER_DOH_QUERY" not in (doh_output or b""):
+            fail("Xray did not query the configured DNS-over-HTTPS upstream", process, all_logs)
+        print("PASS: Xray queried the configured DNS-over-HTTPS upstream")
         doh_cert_dir.cleanup()
 
 

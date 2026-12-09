@@ -12,7 +12,7 @@
 - [x] Проверка bundle с обоими GeoData-файлами, IP-only и domain-only; staging копирует только присутствующие assets.
 - [x] Live routing integration через SOCKS5 на Xray-core v26.11.9: BLOCK, PRIVATE, Force VPN, Force Direct, географические правила, домены, IPv4 и IPv6.
 - [x] TCP и UDP/443 routing assertions; недоступный VPN SOCKS endpoint не должен приводить к DIRECT fallback.
-- [x] DNS UDP/TCP/DoH/DoT через локальные контролируемые upstream и TLS SNI/HTTP Host sniffing.
+- [x] DNS UDP/TCP/DoH через локальные контролируемые upstream и TLS SNI/HTTP Host sniffing.
 - [x] Сборка CLI для Windows amd64/arm64 и macOS/Linux amd64/arm64 в CI.
 - [x] Проверки качества источников, rejected-entry limits и last-known-good.
 - [x] Manifest сохраняет provenance и evidence прав на feed data.
