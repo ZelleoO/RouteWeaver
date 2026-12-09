@@ -99,6 +99,34 @@ func TestWriteArtifactsWithXrayIncludesRoutingAndChecksum(t *testing.T) {
 
 }
 
+func TestWriteArtifactsManifestIncludesLicenseEvidence(t *testing.T) {
+	root := t.TempDir()
+	result := Result{
+		Sources: []SourceInfo{{
+			SourceID: "licensed-feed", Category: "blocked-domains",
+			LicenseName: "CC0-1.0", LicenseURL: "https://example.org/license",
+			LicenseEvidence: &LicenseEvidenceInfo{
+				Type: "explicit-data-license", URL: "https://example.org/data-license",
+				Scope: "feed-data", ReviewedAt: "2026-12-09",
+			},
+			RedistributionAllowed: true,
+		}},
+		Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true,
+	}
+	written, err := WriteArtifacts(root, result)
+	if err != nil { t.Fatal(err) }
+	data, err := os.ReadFile(written.ManifestPath)
+	if err != nil { t.Fatal(err) }
+	var manifest ArtifactManifest
+	if err := json.Unmarshal(data, &manifest); err != nil { t.Fatal(err) }
+	if len(manifest.Sources) != 1 || manifest.Sources[0].LicenseEvidence == nil {
+		t.Fatalf("license evidence missing from manifest: %+v", manifest.Sources)
+	}
+	if manifest.Sources[0].LicenseEvidence.Scope != "feed-data" || manifest.Sources[0].LicenseEvidence.ReviewedAt != "2026-12-09" {
+		t.Fatalf("license evidence changed in manifest: %+v", manifest.Sources[0].LicenseEvidence)
+	}
+}
+
 func TestWriteArtifactsReleaseIdentityIncludesXrayRouting(t *testing.T) {
 	root := t.TempDir()
 	result := Result{Domains: map[string][]string{"force-vpn": {"example.org"}}, Prefixes: map[string][]string{}, CanPublish: true}
