@@ -20,7 +20,7 @@ func TestBuildRoutingPreviewPreservesUnmanagedSettings(t *testing.T) {
 		"inbounds": []any{map[string]any{"tag": "in-vless", "port": 443}},
 		"outbounds": []any{map[string]any{"tag": "direct"}, map[string]any{"tag": "vpn"}, map[string]any{"tag": "block"}},
 		"dns": map[string]any{"servers": []string{"1.1.1.1"}},
-		"routing": map[string]any{"rules": []any{}, "balancers": []any{map[string]any{"tag": "existing-balancer"}}, "domainMatcher": "hybrid"},
+		"routing": map[string]any{"rules": []any{map[string]any{"type":"field","inboundTag":[]string{"api"},"outboundTag":"api"}}, "balancers": []any{map[string]any{"tag": "existing-balancer"}}, "domainMatcher": "hybrid"},
 	})}
 	generated := encodePreviewTestJSON(t, map[string]any{"routing": map[string]any{
 		"domainStrategy": "IPIfNonMatch",
@@ -103,7 +103,7 @@ func TestBuildRoutingPreviewRejectsInvalidGeneratedRouting(t *testing.T) {
 	}
 }
 
-func TestBuildRoutingPreviewAllowsMissingRoutingAndAddsIt(t *testing.T) {
+func TestBuildRoutingPreviewRejectsMissingInternalAPIRule(t *testing.T) {
 	template := Template{RawConfig: encodePreviewTestJSON(t, map[string]any{
 		"outbounds": []any{map[string]any{"tag": "direct"}},
 		"dns": map[string]any{"servers": []string{"1.1.1.1"}},
@@ -112,24 +112,20 @@ func TestBuildRoutingPreviewAllowsMissingRoutingAndAddsIt(t *testing.T) {
 		"domainStrategy": "IPIfNonMatch",
 		"rules": []any{map[string]any{"type": "field", "outboundTag": "direct"}},
 	}})
-	preview, err := BuildRoutingPreview(template, generated)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !json.Valid(preview.Config) || !strings.Contains(string(preview.Config), "routing") {
-		t.Fatalf("routing section was not added: %s", preview.Config)
+	_, err := BuildRoutingPreview(template, generated)
+	if err == nil || !strings.Contains(err.Error(), "internal API routing rule is missing") {
+		t.Fatalf("expected refusal without API rule, got %v", err)
 	}
 }
 
-
 func TestValidatePreviewForCurrentAcceptsOnlyRoutingChanges(t *testing.T) {
-	current := Template{RawConfig: []byte(`{"log":{"loglevel":"warning"},"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"domainStrategy":"AsIs","rules":[]},"dns":{"servers":["1.1.1.1"]}}`)}
+	current := Template{RawConfig: []byte(`{"log":{"loglevel":"warning"},"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"domainStrategy":"AsIs","rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]},"dns":{"servers":["1.1.1.1"]}}`)}
 	desired := []byte(`{"log":{"loglevel":"warning"},"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"domainStrategy":"IPIfNonMatch","rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"type":"field","outboundTag":"vpn","domain":["domain:example.com"]}]},"dns":{"servers":["1.1.1.1"]}}`)
 	if err := ValidatePreviewForCurrent(current, desired); err != nil { t.Fatalf("valid routing-only preview rejected: %v", err) }
 }
 
 func TestValidatePreviewForCurrentRejectsStaleOrUnsafePreview(t *testing.T) {
-	current := Template{RawConfig: []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[]}}`)}
+	current := Template{RawConfig: []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}}`)}
 	for _, test := range []struct{name, desired string}{
 		{"modified DNS", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"dns":{"servers":["8.8.8.8"]},"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"vpn"}]}}`},
 		{"missing outbound", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"missing"}]}}`},
