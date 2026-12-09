@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -152,6 +153,9 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	for _, name := range []string{"geosite.dat", "geoip.dat"} {
 		source := filepath.Join(releaseDir, name)
 		data, err := os.ReadFile(source)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
 		}
