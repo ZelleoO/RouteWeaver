@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 const activationJournalName = ".routeweaver-activation.json"
@@ -86,11 +87,17 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary st
 	if err := os.Rename(journal.ActiveDir, journal.BackupDir); err != nil {
 		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("move active Xray directory to backup: %w", err))
 	}
+	if err := syncDirectory(parent); err != nil {
+		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("sync activation directory after backup rename: %w", err))
+	}
 	if err := setPhase("old_moved"); err != nil {
 		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("record backup state: %w", err))
 	}
 	if err := os.Rename(journal.StageDir, journal.ActiveDir); err != nil {
 		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("activate staged Xray directory: %w", err))
+	}
+	if err := syncDirectory(parent); err != nil {
+		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("sync activation directory after staging rename: %w", err))
 	}
 	if err := setPhase("new_active"); err != nil {
 		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("record new active state: %w", err))
@@ -106,6 +113,9 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary st
 	}
 	if err := os.Remove(journalPath); err != nil {
 		return fmt.Errorf("activation succeeded but its journal could not be removed; keep backup %s and run recovery: %w", journal.BackupDir, err)
+	}
+	if err := syncDirectory(parent); err != nil {
+		return fmt.Errorf("activation succeeded but transaction journal removal was not synced; keep backup %s: %w", journal.BackupDir, err)
 	}
 	return nil
 }
@@ -227,6 +237,11 @@ func rollbackActivation(ctx context.Context, journalPath string, journal activat
 		}
 	}
 	if len(failures) == 0 {
+		if err := syncDirectory(filepath.Dir(journal.ActiveDir)); err != nil {
+			failures = append(failures, fmt.Errorf("sync restored Xray directory: %w", err))
+		}
+	}
+	if len(failures) == 0 {
 		if err := service.Start(ctx); err != nil {
 			failures = append(failures, fmt.Errorf("start restored Xray service: %w", err))
 		} else if err := service.Health(ctx); err != nil {
@@ -240,6 +255,9 @@ func rollbackActivation(ctx context.Context, journalPath string, journal activat
 	}
 	if err := os.Remove(journalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove recovered activation journal: %w", err)
+	}
+	if err := syncDirectory(filepath.Dir(journal.ActiveDir)); err != nil {
+		return fmt.Errorf("sync recovered activation journal removal: %w", err)
 	}
 	return nil
 }
@@ -416,6 +434,25 @@ func writeActivationJournal(path string, journal activationJournal) error {
 	}
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("close activation journal: %w", err)
+	}
+	if err := syncDirectory(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("sync activation journal directory: %w", err)
+	}
+	return nil
+}
+
+
+func syncDirectory(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open directory for sync: %w", err)
+	}
+	defer dir.Close()
+	if err := dir.Sync(); err != nil {
+		return fmt.Errorf("sync directory metadata: %w", err)
 	}
 	return nil
 }
