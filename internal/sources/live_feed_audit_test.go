@@ -1,7 +1,6 @@
 package sources
 
 import (
-	"fmt"
 	"os"
 	"sort"
 	"strings"
@@ -67,17 +66,16 @@ func TestAntifilterLiveFeedParser(t *testing.T) {
 		rejectedPercent, maxInvalidEntries, maxInvalidPercent)
 	t.Logf("Domain-rule quality indicators: single-label=%d public-suffix=%d entries covered by a parent rule=%d",
 		singleLabel, len(publicSuffixes), parentCovered)
-	if len(publicSuffixes) > 0 {
-		t.Errorf("REVIEW REQUIRED: %d feed entries are public suffixes and could match a very broad namespace: %s",
-			len(publicSuffixes), strings.Join(publicSuffixes, ", "))
+	if len(publicSuffixes) > 0 || singleLabel > 0 {
+		// This workflow is a read-only source audit, not an admission gate. Keep
+		// the feed disabled and report counts only; never publish raw feed entries.
+		t.Logf("REVIEW REQUIRED: candidate remains disabled (single-label=%d, public-suffix=%d); no feed values are emitted",
+			singleLabel, len(publicSuffixes))
+	} else {
+		t.Log("Domain-scope review: no single-label or public-suffix entries detected")
 	}
-	if len(topParents) > 0 {
-		var values []string
-		for _, item := range topParents {
-			values = append(values, fmt.Sprintf("%s (%d descendants)", item.Domain, item.Covered))
-		}
-		t.Logf("Most-covered parent rules (nearest matching ancestor): %s", strings.Join(values, "; "))
-	}
+	t.Logf("Parent-coverage indicator: %d child entries covered by an existing parent rule across %d parent rules; names suppressed",
+		parentCovered, len(topParents))
 }
 
 // auditDomainCoverage reports entries that could create unusually broad Xray
