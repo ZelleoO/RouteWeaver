@@ -248,6 +248,22 @@ def fetch() -> tuple[bytes, str]:
     raise RuntimeError(f"unable to fetch {FEED_URL} after {RETRIES + 1} attempts: {last_error}")
 
 
+
+def threshold_failures(unique_domains: int, invalid: int, data_lines: int) -> list[str]:
+    if data_lines <= 0:
+        return ["feed contains no data records"]
+    failures = []
+    invalid_percent = invalid / data_lines * 100
+    if invalid > MAX_INVALID_ENTRIES:
+        failures.append(f"invalid record count {invalid} exceeds max_invalid_entries {MAX_INVALID_ENTRIES}")
+    if invalid_percent > MAX_INVALID_PERCENT:
+        failures.append(f"invalid record rate {invalid_percent:.4f}% exceeds max_invalid_percent {MAX_INVALID_PERCENT:.4f}%")
+    if unique_domains < MIN_UNIQUE:
+        failures.append(f"unique domain count {unique_domains} is below safeguard {MIN_UNIQUE}")
+    return failures
+
+
+
 def main() -> int:
     try:
         body, content_type = fetch()
@@ -283,14 +299,8 @@ def main() -> int:
         for sample in result.invalid_samples:
             print(f"  - {sample}")
 
-    failures = []
+    failures = threshold_failures(result.unique_domains, result.invalid, result.data_lines)
     invalid_percent = result.invalid / result.data_lines * 100
-    if result.invalid > MAX_INVALID_ENTRIES:
-        failures.append(f"invalid record count {result.invalid} exceeds max_invalid_entries {MAX_INVALID_ENTRIES}")
-    if invalid_percent > MAX_INVALID_PERCENT:
-        failures.append(f"invalid record rate {invalid_percent:.4f}% exceeds max_invalid_percent {MAX_INVALID_PERCENT:.4f}%")
-    if result.unique_domains < MIN_UNIQUE:
-        failures.append(f"unique domain count {result.unique_domains} is below safeguard {MIN_UNIQUE}")
     if result.duplicates:
         print("NOTE: duplicates are counted and deduplicated for statistics.")
     print(f"Bounded-skip policy: rejected {result.invalid}/{result.data_lines} records ({invalid_percent:.4f}%), limits {MAX_INVALID_ENTRIES} and {MAX_INVALID_PERCENT:.4f}%.")
