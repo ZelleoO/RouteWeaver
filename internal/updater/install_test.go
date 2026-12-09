@@ -188,6 +188,7 @@ func makeWindowsCLIArchive(t *testing.T, tag, goarch, binaryName string, binary 
 	return compressed.Bytes()
 }
 
+// Windows ZIP extraction regression tests.
 func TestExtractWindowsBinaryAcceptsExpectedExecutableOnly(t *testing.T) {
 	archive := makeWindowsCLIArchive(t, "v1.2.0", "amd64", "routeweaver.exe", []byte("windows-binary"))
 	got, err := extractWindowsBinary(archive, "v1.2.0", "amd64")
