@@ -170,6 +170,24 @@ func parseBuildArgs(args []string) (sourcesPath, root, policyPath string, err er
 	return sourcesPath, root, policyPath, nil
 }
 
+func sourceNeedsUpdate(root string, source config.Source, now time.Time) (bool, error) {
+	interval, err := time.ParseDuration(source.UpdateInterval)
+	if err != nil || interval < time.Hour {
+		return false, fmt.Errorf("update_interval must be at least 1h")
+	}
+	state, err := sources.LoadSourceState(root, source.ID)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return true, nil
+		}
+		return false, fmt.Errorf("load previous source state: %w", err)
+	}
+	if state.Category != source.Category || state.Format != source.Format {
+		return true, nil
+	}
+	return now.Sub(state.UpdatedAt) >= interval, nil
+}
+
 func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 	policyConfig, err := config.LoadPolicyFile(policyPath)
 	if err != nil {
@@ -186,14 +204,22 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 			continue
 		}
 		if updateSources {
-			result, err := sources.IngestWithFallback(context.Background(), root, source, registry.Settings)
+			due, err := sourceNeedsUpdate(root, source, time.Now())
 			if err != nil {
-				return fmt.Errorf("update source %q: %w", source.ID, err)
+				return fmt.Errorf("check update interval for source %q: %w", source.ID, err)
 			}
-			if result.UsedPrevious {
-				fmt.Fprintf(os.Stderr, "WARNING: source %s failed; reusing previous successful data: %s\n", source.ID, result.LastError)
+			if !due {
+				fmt.Printf("Skipped source %s: update interval has not elapsed\n", source.ID)
 			} else {
-				fmt.Printf("Updated source %s: %d unique entries\n", source.ID, result.Stats.UniqueEntries)
+				result, err := sources.IngestWithFallback(context.Background(), root, source, registry.Settings)
+				if err != nil {
+					return fmt.Errorf("update source %q: %w", source.ID, err)
+				}
+				if result.UsedPrevious {
+					fmt.Fprintf(os.Stderr, "WARNING: source %s failed; reusing previous successful data: %s\n", source.ID, result.LastError)
+				} else {
+					fmt.Printf("Updated source %s: %d unique entries\n", source.ID, result.Stats.UniqueEntries)
+				}
 			}
 		}
 		state, err := sources.LoadSourceState(root, source.ID)
