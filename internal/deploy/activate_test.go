@@ -90,7 +90,7 @@ func TestRecoverActivationRejectsJournalPathEscape(t *testing.T) {
 	outside := t.TempDir()
 	journal := activationJournal{SchemaVersion:"1.0",Phase:"new_active",ActiveDir:filepath.Join(outside,"current"),StageDir:filepath.Join(outside,"stage"),BackupDir:filepath.Join(outside,"backup")}
 	if err := writeActivationJournal(filepath.Join(parent, activationJournalName), journal); err != nil { t.Fatal(err) }
-	if err := RecoverActivation(context.Background(), parent, &fakeService{}); err == nil { t.Fatal("journal path escape was accepted") }
+	if err := RecoverActivation(context.Background(), parent, fakeXrayWithAssets(t), &fakeService{}); err == nil { t.Fatal("journal path escape was accepted") }
 }
 
 
