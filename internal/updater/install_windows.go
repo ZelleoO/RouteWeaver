@@ -76,7 +76,8 @@ func scheduleWindowsReplacement(action, executablePath string, replacement []byt
 	stage, err := os.CreateTemp(parent, ".routeweaver-update-*.exe")
 	if err != nil { return fmt.Errorf("create staged executable: %w", err) }
 	stagePath := stage.Name()
-	defer os.Remove(stagePath)
+	handedOff := false
+	defer func() { if !handedOff { _ = os.Remove(stagePath) } }()
 	if _, err := stage.Write(replacement); err != nil { _ = stage.Close(); return fmt.Errorf("write staged executable: %w", err) }
 	if err := stage.Sync(); err != nil { _ = stage.Close(); return fmt.Errorf("sync staged executable: %w", err) }
 	if err := stage.Close(); err != nil { return fmt.Errorf("close staged executable: %w", err) }
@@ -90,7 +91,8 @@ func scheduleWindowsReplacement(action, executablePath string, replacement []byt
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := os.Lstat(readyPath); err == nil {
-			if err := command.Process.Release(); err != nil { return fmt.Errorf("release Windows update helper process: %w", err) }
+			if err := command.Process.Release(); err != nil { _ = command.Process.Kill(); return fmt.Errorf("release Windows update helper process: %w", err) }
+			handedOff = true
 			return ErrUpdateScheduled
 		} else if !os.IsNotExist(err) { _ = command.Process.Kill(); _ = command.Process.Release(); return fmt.Errorf("inspect update-ready marker: %w", err) }
 		if _, err := os.Lstat(resultPath); err == nil { _ = command.Process.Release(); return fmt.Errorf("Windows update helper failed before readiness; inspect %s", resultPath) }
