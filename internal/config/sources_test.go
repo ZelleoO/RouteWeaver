@@ -24,6 +24,11 @@ sources:
       name: "CC0-1.0"
       url: "https://example.org/license"
       redistribution_allowed: true
+      evidence:
+        type: "explicit-data-license"
+        url: "https://example.org/data-license"
+        scope: "feed-data"
+        reviewed_at: "2026-12-09"
       attribution_required: false
 `
 
@@ -92,5 +97,54 @@ func TestDecodeSourceFileRejectsInvalidQualityThresholds(t *testing.T) {
 	input = strings.Replace(validSources, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    max_change_percent: 1001", 1)
 	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
 		t.Fatal("expected excessive max_change_percent to be rejected")
+	}
+}
+
+
+func TestDecodeSourceFileRejectsRedistributionWithoutFeedEvidence(t *testing.T) {
+	input := strings.Replace(validSources, `      evidence:
+        type: "explicit-data-license"
+        url: "https://example.org/data-license"
+        scope: "feed-data"
+        reviewed_at: "2026-12-09"
+`, "", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected redistribution evidence requirement")
+	}
+}
+
+func TestDecodeSourceFileRejectsRepositoryCodeOnlyEvidence(t *testing.T) {
+	input := strings.Replace(validSources, `scope: "feed-data"`, `scope: "repository-code"`, 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("repository code license must not authorize feed data redistribution")
+	}
+}
+
+func TestDecodeSourceFileRejectsInvalidEvidenceType(t *testing.T) {
+	input := strings.Replace(validSources, `type: "explicit-data-license"`, `type: "repository-license"`, 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected invalid evidence type rejection")
+	}
+}
+
+func TestDecodeSourceFileRejectsInsecureEvidenceURL(t *testing.T) {
+	input := strings.Replace(validSources, "https://example.org/data-license", "http://example.org/data-license", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected insecure evidence URL rejection")
+	}
+}
+
+func TestDecodeSourceFileRejectsMissingEvidenceReviewDate(t *testing.T) {
+	input := strings.Replace(validSources, `        reviewed_at: "2026-12-09"
+`, "", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected evidence review date requirement")
+	}
+}
+
+func TestDecodeSourceFileAcceptsWrittenPermissionEvidence(t *testing.T) {
+	input := strings.Replace(validSources, `type: "explicit-data-license"`, `type: "written-permission"`, 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err != nil {
+		t.Fatalf("expected written permission evidence to be accepted: %v", err)
 	}
 }
