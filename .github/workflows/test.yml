@@ -35,7 +35,7 @@ jobs:
           cache: true
       - name: Lint GitHub Actions workflows
         run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           "$(go env GOPATH)/bin/actionlint" .github/workflows/*.yml
       - name: Resolve and verify Go dependencies
         run: go mod tidy
