@@ -1,6 +1,7 @@
 package threexui
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -147,13 +148,12 @@ func configHash(raw []byte) (string, error) {
 
 func canonicalJSON(raw []byte) ([]byte, error) {
 	var value any
-	decoder := json.NewDecoder(bytesReader(raw))
+	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	if err := decoder.Decode(&value); err != nil { return nil, err }
 	return json.Marshal(value)
 }
 
-func bytesReader(raw []byte) *bytes.Reader { return bytes.NewReader(raw) }
 
 func waitForTemplate(ctx context.Context, client *Client, desired, original Template) (string, error) {
 	deadline, cancel := context.WithTimeout(ctx, applyTimeout)
