@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -177,7 +178,7 @@ func sourceNeedsUpdate(root string, source config.Source, now time.Time) (bool, 
 	}
 	state, err := sources.LoadSourceState(root, source.ID)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return true, nil
 		}
 		return false, fmt.Errorf("load previous source state: %w", err)
