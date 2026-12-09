@@ -79,8 +79,7 @@ func install(replacementPath string) error {
 	archiveURL := "https://github.com/acme/RouteWeaver/releases/download/v1.2.0/" + archiveFile
 	checksumURL := "https://github.com/acme/RouteWeaver/releases/download/v1.2.0/SHA256SUMS"
 	digest := sha256.Sum256(archiveBytes)
-	checksumBytes := []byte(fmt.Sprintf("%s  %s
-", hex.EncodeToString(digest[:]), archiveFile))
+	checksumBytes := []byte(fmt.Sprintf("%s  %s\n", hex.EncodeToString(digest[:]), archiveFile))
 	releaseBytes, err := json.Marshal(release{TagName:"v1.2.0", Assets:[]asset{
 		{Name:archiveFile, Size:int64(len(archiveBytes)), BrowserDownloadURL:archiveURL},
 		{Name:"SHA256SUMS", Size:int64(len(checksumBytes)), BrowserDownloadURL:checksumURL},
