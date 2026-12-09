@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"time"
 )
 
 func main() {
@@ -38,7 +39,7 @@ func main() {
 	server := &http.Server{
 		Addr:              "127.0.0.1:8443",
 		Handler:           mux,
-		ReadHeaderTimeout: 3_000_000_000,
+		ReadHeaderTimeout: 3 * time.Second,
 	}
 	log.Fatal(server.ListenAndServeTLS(os.Args[1], os.Args[2]))
 }
