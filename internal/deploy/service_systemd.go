@@ -10,19 +10,7 @@ import (
 	"regexp"
 )
 
-var systemdUnitPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:-]*//go:build linux
-
-package deploy
-
-import (
-	"context"
-	"errors"
-	"fmt"
-	"os/exec"
-	"regexp"
-)
-
-var systemdUnitPattern = regexp.MustCompile()
+var systemdUnitPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:-]*$`)
 
 type systemdServiceController struct {
 	unit string
