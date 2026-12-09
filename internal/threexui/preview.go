@@ -142,13 +142,16 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 		if key == "rules" || key == "domainStrategy" { continue }
 		if _, ok := beforeRouting[key]; !ok { return fmt.Errorf("preview adds unmanaged routing setting %q", key) }
 	}
-	var outbounds []struct { Tag string `json:"tag"`; Settings json.RawMessage `json:"settings"` }
+	var outbounds []struct { Tag string `json:"tag"`; Protocol string `json:"protocol"`; Settings json.RawMessage `json:"settings"` }
 	if err := json.Unmarshal(before["outbounds"], &outbounds); err != nil || outbounds == nil { return errors.New("current panel outbounds are invalid") }
 	available := make(map[string]bool, len(outbounds))
 	for _, outbound := range outbounds {
 		if outbound.Tag == "" || available[outbound.Tag] { return errors.New("current panel contains invalid or duplicate outbound tags") }
 		available[outbound.Tag] = true
 		if hasPrivateFinalBlock(outbound.Settings) { return fmt.Errorf("outbound %q blocks geoip:private in its finalRules; refusing to apply", outbound.Tag) }
+		if strings.EqualFold(outbound.Protocol, "dns") && hasNumericZeroDNSQType(outbound.Settings) {
+			return fmt.Errorf("DNS outbound %q contains numeric qType 0, which 3x-ui rewrites on save; refusing apply", outbound.Tag)
+		}
 	}
 	for i, raw := range newRules[1:] {
 		var rule struct { OutboundTag string `json:"outboundTag"` }
@@ -205,4 +208,16 @@ func sameJSON(a, b json.RawMessage) bool {
 	lb, le := json.Marshal(left)
 	rb, re := json.Marshal(right)
 	return le == nil && re == nil && bytes.Equal(lb, rb)
+}
+
+
+func hasNumericZeroDNSQType(settingsRaw json.RawMessage) bool {
+	var settings struct {
+		Rules []struct { QType json.RawMessage `json:"qType"` } `json:"rules"`
+	}
+	if len(settingsRaw) == 0 || json.Unmarshal(settingsRaw, &settings) != nil { return false }
+	for _, rule := range settings.Rules {
+		if bytes.Equal(bytes.TrimSpace(rule.QType), []byte("0")) { return true }
+	}
+	return false
 }
