@@ -31,6 +31,7 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 
 	var currentOutbounds []struct {
 		Tag string `json:"tag"`
+		Protocol string `json:"protocol"`
 		Settings json.RawMessage `json:"settings"`
 	}
 	if raw, ok := current["outbounds"]; !ok || json.Unmarshal(raw, &currentOutbounds) != nil || currentOutbounds == nil {
@@ -45,6 +46,9 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 		tags = append(tags, outbound.Tag)
 		if hasPrivateFinalBlock(outbound.Settings) {
 			return Preview{}, fmt.Errorf("outbound %q blocks geoip:private in its finalRules; this conflicts with RouteWeaver private DIRECT policy", outbound.Tag)
+		}
+		if strings.EqualFold(outbound.Protocol, "dns") && hasNumericZeroDNSQType(outbound.Settings) {
+			return Preview{}, fmt.Errorf("DNS outbound %q contains numeric qType 0, which 3x-ui rewrites on save; refusing preview", outbound.Tag)
 		}
 	}
 
