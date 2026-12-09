@@ -2,8 +2,7 @@ package trafficprobe
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
+		"crypto/x509"
 	"encoding/binary"
 	"io"
 	"net"
@@ -147,6 +146,9 @@ func TestValidateProbeAndSOCKSAddress(t *testing.T) {
 	for _,address:=range []string{"127.0.0.1:1080","[::1]:1080","localhost:1080"} {
 		if err:=validateSOCKSAddress(address);err!=nil { t.Errorf("loopback SOCKS address %q rejected: %v",address,err) }
 	}
+	if got,err:=normalizeSOCKSAddress("localhost:1080");err!=nil||got!="127.0.0.1:1080" {
+		t.Fatalf("localhost proxy was not pinned to loopback IPv4: %q, %v",got,err)
+	}
 }
 
 func TestHTTPSViaSOCKSRejectsUntrustedTLS(t *testing.T) {
@@ -164,6 +166,3 @@ func x509CertPoolEmpty() *x509.CertPool {
 	return x509.NewCertPool()
 }
 
-// Keep a compile-time check that TLS remains configured with certificate
-// verification enabled (InsecureSkipVerify is never set by the probe).
-var _ = tls.VersionTLS13
