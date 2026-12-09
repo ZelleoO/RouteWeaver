@@ -12,7 +12,6 @@ import (
 	"io"
 	"errors"
 	"net/http"
-	"path"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -220,10 +219,9 @@ func extractWindowsBinary(archive []byte, version, goarch string) ([]byte, error
 	var total uint64
 	for _, file := range reader.File {
 		name := file.Name
-		trimmed := strings.TrimSuffix(name, "/")
-		clean := path.Clean(trimmed)
-		if name == "" || strings.HasPrefix(name, "/") || strings.ContainsAny(name, "\\\\:") ||
-			clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || clean != trimmed || (strings.HasSuffix(name, "/") && !file.FileInfo().IsDir()) {
+		clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(name)))
+		if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\\\\") ||
+			clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || clean != strings.TrimSuffix(name, "/") && !strings.HasSuffix(name, "/") {
 			return nil, fmt.Errorf("archive contains an unsafe path %q", name)
 		}
 		if file.UncompressedSize64 > maxExtractedBinarySize { return nil, fmt.Errorf("archive entry %q exceeds size limit", name) }

@@ -173,3 +173,44 @@ func TestInstallRejectsArchivePathTraversal(t *testing.T) {
 	if err==nil { t.Fatal("expected archive traversal rejection") }
 	if _,err:=os.Lstat(filepath.Join(filepath.Dir(executable),"routeweaver")); err!=nil { t.Fatalf("current executable disappeared: %v",err) }
 }
+
+
+func makeWindowsCLIArchive(t *testing.T, tag, goarch, binaryName string, binary []byte) []byte {
+	t.Helper()
+	var compressed bytes.Buffer
+	zw := zip.NewWriter(&compressed)
+	root := fmt.Sprintf("routeweaver-%s-windows-%s/", tag, goarch)
+	if _, err := zw.Create(root); err != nil { t.Fatal(err) }
+	file, err := zw.Create(root + binaryName)
+	if err != nil { t.Fatal(err) }
+	if _, err := file.Write(binary); err != nil { t.Fatal(err) }
+	if err := zw.Close(); err != nil { t.Fatal(err) }
+	return compressed.Bytes()
+}
+
+func TestExtractWindowsBinaryAcceptsExpectedExecutableOnly(t *testing.T) {
+	archive := makeWindowsCLIArchive(t, "v1.2.0", "amd64", "routeweaver.exe", []byte("windows-binary"))
+	got, err := extractWindowsBinary(archive, "v1.2.0", "amd64")
+	if err != nil { t.Fatalf("extractWindowsBinary failed: %v", err) }
+	if string(got) != "windows-binary" { t.Fatalf("binary = %q", got) }
+}
+
+func TestExtractWindowsBinaryRejectsTraversalAndDuplicateExecutable(t *testing.T) {
+	for name, entries := range map[string][]struct{name string; data []byte}{
+		"traversal": {{name:"../routeweaver.exe",data:[]byte("bad")}},
+		"duplicate": {{name:"routeweaver-v1.2.0-windows-amd64/routeweaver.exe",data:[]byte("one")},{name:"routeweaver-v1.2.0-windows-amd64/routeweaver.exe",data:[]byte("two")}},
+	} {
+		t.Run(name,func(t *testing.T){
+			var compressed bytes.Buffer
+			zw:=zip.NewWriter(&compressed)
+			for _,entry:=range entries {
+				f,err:=zw.Create(entry.name); if err!=nil { t.Fatal(err) }
+				if _,err:=f.Write(entry.data); err!=nil { t.Fatal(err) }
+			}
+			if err:=zw.Close(); err!=nil { t.Fatal(err) }
+			if _,err:=extractWindowsBinary(compressed.Bytes(),"v1.2.0","amd64"); err==nil {
+				t.Fatal("expected unsafe archive to be rejected")
+			}
+		})
+	}
+}
