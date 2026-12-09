@@ -302,9 +302,8 @@ Workflow [3x-ui isolated E2E](https://github.com/ZelleoO/RouteWeaver/actions/run
 Первый запуск E2E выявил ошибку фикстур: домены в зоне .example правильно попадали под системное private → DIRECT. Тестовые домены заменены на .example.net; сама routing policy не менялась. Run #19 после расширения fixtures с перекрывающимися категориями и IPv6 завершился success. Затем Run #51 (https://github.com/ZelleoO/RouteWeaver/actions/runs/48318163394) прошёл с передачей route-checks файла непосредственно в apply-3xui: все 13 assertions были выполнены внутри guarded transaction до возврата успеха; отдельная CLI-проверка повторила все 13 маршрутов. Run #52 (https://github.com/ZelleoO/RouteWeaver/actions/runs/48319553213) проверил негативный путь: намеренно неверный outbound вызвал отказ Apply и rollback; после него template, состояние running и routeTest baseline совпали с состоянием до применения. После negative test тот же E2E успешно выполнил обычный apply и все 13 route assertions. Run #54 (https://github.com/ZelleoO/RouteWeaver/actions/runs/48321154506) дополнительно подтвердил, что сам Apply снимает route baseline до backup/write и проверяет его внутри rollback: все исходные решения активного Xray совпали после восстановления.
 
 Что ещё не подтверждено:
-- matrix нескольких версий 3x-ui/Xray и целевых ОС;
+- матрица нескольких версий 3x-ui/Xray и целевых ОС;
 - реальный DIRECT/VPN traffic, внешние IP и DNS/DoQ/QUIC;
-
 - compare-and-swap против конкурентного изменения панели.
 
 E2E подтверждает успешный и rollback-пути, включая внутреннюю проверку route baseline, на одной закреплённой версии API/Xray, но не делает адаптер production-ready.
