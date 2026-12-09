@@ -15,8 +15,8 @@ build/
       aggregation.json
       manifest.json
       xray-routing.json
-      geosite.dat
-      geoip.dat
+      geosite.dat   # optional
+      geoip.dat     # optional
       SHA256SUMS
 ```
 
@@ -39,7 +39,7 @@ CLI-команда `download-data` получает последний routing-d
 
 ## Получение опубликованного bundle
 
-Команда `download-data [owner/repo] [data-root]` выбирает самый новый опубликованный тег `routing-data-N`, скачивает фиксированный набор артефактов, проверяет URL, размер, SHA256SUMS, manifest и content-addressed hash, затем атомарно публикует локальный `build/latest.json`. CLI Releases с тегами `vX.Y.Z` игнорируются. При любой ошибке предыдущий локальный latest pointer остаётся без изменений. Эта команда только получает данные; применение к live Xray остаётся отдельной административной операцией.
+Команда `download-data [owner/repo] [data-root]` выбирает самый новый опубликованный тег `routing-data-N`, скачивает обязательные артефакты и только те optional GeoData-файлы, которые объявлены в manifest, проверяет URL, размер, SHA256SUMS, manifest и content-addressed hash, затем атомарно публикует локальный `build/latest.json`. CLI Releases с тегами `vX.Y.Z` игнорируются. При любой ошибке предыдущий локальный latest pointer остаётся без изменений. Эта команда только получает данные; применение к live Xray остаётся отдельной административной операцией.
 
 ## Ограничения текущего этапа
 
