@@ -14,9 +14,9 @@ class AntifilterAuditTests(unittest.TestCase):
     def test_rejects_urls_ips_wildcards_and_unicode(self):
         payload = (
             b"https://example.org/path\n"
-            b"192.0.2.1\n"
-            b"*.example.org\n"
-            "пример.рф\n".encode("utf-8")
+            + b"192.0.2.1\n"
+            + b"*.example.org\n"
+            + "пример.рф\n".encode("utf-8")
         )
         result = analyze(payload)
         self.assertEqual(result.invalid, 4)
