@@ -76,17 +76,11 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	if err := json.Unmarshal(latestBytes, &latest); err != nil {
 		return fmt.Errorf("decode latest release pointer: %w", err)
 	}
-	if latest.SchemaVersion != "1.0" || len(latest.SHA256) != 64 {
-		return fmt.Errorf("invalid latest release metadata")
+	releaseDirName, err := latestReleaseDirectory(latest)
+	if err != nil {
+		return err
 	}
-	if _, err := hex.DecodeString(latest.SHA256); err != nil {
-		return fmt.Errorf("invalid latest bundle SHA-256: %w", err)
-	}
-	expectedReleaseDir := filepath.ToSlash(filepath.Join("releases", latest.SHA256))
-	if latest.ReleaseDir != expectedReleaseDir {
-		return fmt.Errorf("latest routing-data pointer contains an unsafe release directory")
-	}
-	releaseDir := filepath.Join(dataRoot, "build", filepath.FromSlash(expectedReleaseDir))
+	releaseDir := filepath.Join(dataRoot, "build", filepath.FromSlash(releaseDirName))
 	routingPath := filepath.Join(releaseDir, "xray-routing.json")
 	routingInfo, err := os.Lstat(routingPath)
 	if err != nil {
@@ -248,4 +242,18 @@ func writeNew(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	return f.Close()
+}
+
+func latestReleaseDirectory(latest aggregate.LatestArtifact) (string, error) {
+	if latest.SchemaVersion != "1.0" || len(latest.SHA256) != 64 {
+		return "", fmt.Errorf("invalid latest release metadata")
+	}
+	if _, err := hex.DecodeString(latest.SHA256); err != nil {
+		return "", fmt.Errorf("invalid latest bundle SHA-256: %w", err)
+	}
+	expected := filepath.ToSlash(filepath.Join("releases", latest.SHA256))
+	if latest.ReleaseDir != expected {
+		return "", fmt.Errorf("latest routing-data pointer contains an unsafe release directory")
+	}
+	return expected, nil
 }
