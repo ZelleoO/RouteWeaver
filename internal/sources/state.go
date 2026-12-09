@@ -73,8 +73,8 @@ func LoadSourceState(root, sourceID string) (SourceState, error) {
 func validateParsedStats(parsed ParsedList) error {
 	unique := len(parsed.Domains) + len(parsed.Prefixes)
 	if parsed.Stats.InputEntries <= 0 || parsed.Stats.UniqueEntries <= 0 ||
-		parsed.Stats.Duplicates < 0 || parsed.Stats.UniqueEntries != unique ||
-		parsed.Stats.InputEntries != parsed.Stats.UniqueEntries+parsed.Stats.Duplicates {
+		parsed.Stats.Duplicates < 0 || parsed.Stats.RejectedEntries < 0 || parsed.Stats.UniqueEntries != unique ||
+		parsed.Stats.InputEntries != parsed.Stats.UniqueEntries+parsed.Stats.Duplicates+parsed.Stats.RejectedEntries {
 		return fmt.Errorf("parsed source statistics do not match stored entries")
 	}
 	return nil
