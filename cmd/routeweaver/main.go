@@ -262,11 +262,17 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 		if state.Category != source.Category || state.Format != source.Format {
 			return fmt.Errorf("source %q cached state does not match configured category/format; fetch it again", source.ID)
 		}
+		var licenseEvidence *aggregate.LicenseEvidenceInfo
+		if evidence := source.License.Evidence; evidence != nil {
+			licenseEvidence = &aggregate.LicenseEvidenceInfo{
+				Type: evidence.Type, URL: evidence.URL, Scope: evidence.Scope, ReviewedAt: evidence.ReviewedAt,
+			}
+		}
 		inputs = append(inputs, aggregate.SourceData{
 			SourceID: source.ID, Category: source.Category, Format: state.Format,
 			URL: source.URL, UpdatedAt: state.UpdatedAt.UTC().Format(time.RFC3339),
 			RawSHA256: state.RawSHA256, LicenseName: source.License.Name,
-			LicenseURL: source.License.URL, Attribution: source.License.Attribution,
+			LicenseURL: source.License.URL, LicenseEvidence: licenseEvidence, Attribution: source.License.Attribution,
 			AttributionRequired: source.License.AttributionRequired,
 			RedistributionAllowed: source.License.RedistributionAllowed, Parsed: state.Parsed,
 		})
