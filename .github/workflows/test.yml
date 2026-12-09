@@ -97,6 +97,7 @@ jobs:
                 ;;
             esac
             XRAY_LOCATION_ASSET="$case_root/stage/assets" /tmp/routeweaver-xray/xray run -test -config "$case_root/stage/config.json"
+            "$root/routeweaver" validate-3xui-preview "$case_root/data" "$case_root/stage/config.json" /tmp/routeweaver-xray/xray
           done
       - name: Cross-platform release build and packaging smoke tests
         run: |
