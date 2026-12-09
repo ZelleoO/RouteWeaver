@@ -6,6 +6,7 @@ blocked-ipv4. It verifies the actual selected outbound, not just JSON validity.
 """
 from __future__ import annotations
 
+import base64
 import os
 import queue
 import tempfile
@@ -16,6 +17,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 
 def fail(message: str, process: subprocess.Popen[str] | None = None, logs: list[str] | None = None) -> None:
@@ -109,6 +111,21 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
                 return
             length = int(self.headers.get("Content-Length", "0"))
             query = self.rfile.read(length)
+            with lock:
+                counts["doh"] += 1
+            response = make_response(query)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/dns-message")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+
+        def do_GET(self) -> None:
+            encoded = parse_qs(urlsplit(self.path).query).get("dns", [""])[0]
+            if not encoded:
+                self.send_error(400)
+                return
+            query = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
             with lock:
                 counts["doh"] += 1
             response = make_response(query)
