@@ -69,6 +69,9 @@ sources:
     on_error: "keep_previous"
     min_entries: 1000000
     max_change_percent: 50
+    invalid_entries: "skip"
+    max_invalid_entries: 2500
+    max_invalid_percent: 0.2
     license:
       name: "Public reuse statement on antifilter.download; public redistribution scope unconfirmed"
       url: "https://antifilter.download/"
