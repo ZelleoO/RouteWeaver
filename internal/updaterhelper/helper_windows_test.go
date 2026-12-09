@@ -41,12 +41,16 @@ func startHelperProcess(t *testing.T, parentPID int, target, stage, backup, read
 	args := []string{strconv.Itoa(parentPID), target, stage, backup, ready}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestRunHelperSubprocess$")
 	cmd.Env = append(os.Environ(), "ROUTEWEAVER_TEST_HELPER_ARGS="+strings.Join(args, "\n"))
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil { t.Fatalf("start helper subprocess: %v", err) }
 	return cmd
 }
 
-func waitForReady(t *testing.T, ready string) {
+func waitForReady(t *testing.T, helper *exec.Cmd, ready string) {
 	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- helper.Wait() }()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if data, err := os.ReadFile(ready); err == nil && string(data) == "ready\n" { return }
@@ -66,7 +70,7 @@ func TestHelperWaitsForParentThenPromotesAndKeepsBackup(t *testing.T) {
 
 	parent := startHeldParent(t)
 	helper := startHelperProcess(t, parent.Process.Pid, target, stage, backup, ready)
-	waitForReady(t, ready)
+	waitForReady(t, helper, ready)
 	if got, _ := os.ReadFile(target); string(got) != "old-binary" { t.Fatalf("target changed before parent exit: %q", got) }
 	if err := parent.Process.Kill(); err != nil { t.Fatalf("stop parent: %v", err) }
 	_ = parent.Wait()
