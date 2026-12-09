@@ -17,6 +17,7 @@
 - [x] Сборка CLI для Windows amd64 в CI.
 - [x] Проверки качества источников: минимальный размер, резкое изменение, некорректные записи и last-known-good.
 - [x] Staging не изменяет live-конфигурацию Xray.
+- [x] Raw upstream snapshots не попадают в публичные workflow artifacts или Release; workflow сохраняет их только в локальном состоянии runner для обработки.
 - [x] Команда `update` соблюдает per-source `update_interval`; unit tests проверяют новый, просроченный, актуальный и повреждённый source state.
 - [x] CI cross-build для шести целей и smoke-проверка структуры архивов/NOTICE.
 - [x] Windows CI запускает собранный CLI-бинарный файл и проверяет его версию и основные команды.
