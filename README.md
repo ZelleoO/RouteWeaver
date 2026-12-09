@@ -100,6 +100,12 @@ go run ./cmd/routeweaver download-data ZelleoO/RouteWeaver .
 # Проверить наличие новой стабильной версии RouteWeaver
 go run ./cmd/routeweaver update-check
 
+# Обновить установленную release-сборку (Linux/macOS; не через go run)
+routeweaver self-update
+
+# Откатить последнюю замену бинарного файла
+routeweaver rollback-self-update
+
 # Проверка локальной сборки
 go run ./cmd/routeweaver verify .
 
