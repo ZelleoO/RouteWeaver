@@ -43,7 +43,7 @@ routeweaver version
 2. Скачайте `SHA256SUMS` и проверьте хеш архива средствами PowerShell:
 
 ```powershell
-Get-FileHash .\\routeweaver-v1.0.0-windows-amd64.zip -Algorithm SHA256
+Get-FileHash .\routeweaver-v1.0.0-windows-amd64.zip -Algorithm SHA256
 ```
 
 3. Сравните значение SHA256 с соответствующей строкой в `SHA256SUMS`.
