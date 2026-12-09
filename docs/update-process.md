@@ -27,7 +27,7 @@ Workflow `.github/workflows/update-sources.yml` запускается:
 8. Выполнить Go tests, vet и build.
 9. Опубликовать GitHub Release с aggregation, Xray routing JSON, GeoSite/GeoIP, manifest, SHA256SUMS и отчётом конфликтов.
 
-Последний успешный Release не заменяется, пока новый цикл не завершился успешно.
+Последний успешный routing-data Release не заменяется, пока новый цикл не завершился успешно. Data Releases создаются с `make_latest=false`, чтобы ежедневные обновления данных не перехватывали GitHub latest release, предназначенный для CLI `vX.Y.Z`.
 
 ## Получение данных конечным пользователем
 
