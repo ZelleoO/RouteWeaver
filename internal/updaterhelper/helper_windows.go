@@ -62,6 +62,7 @@ func Run(args []string) error {
 	defer closeHandle.Call(handle)
 	readyFile, err := os.OpenFile(ready, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil { return fmt.Errorf("create readiness signal: %w", err) }
+	defer os.Remove(ready)
 	if _, err := readyFile.WriteString("ready\n"); err != nil { readyFile.Close(); return err }
 	if err := readyFile.Sync(); err != nil { readyFile.Close(); return err }
 	if err := readyFile.Close(); err != nil { return err }
