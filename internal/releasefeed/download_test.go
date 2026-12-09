@@ -322,11 +322,48 @@ func TestDownloadLatestPreservesExistingLastKnownGood(t *testing.T) {
 	}
 }
 
+func TestDownloadLatestInstallsSuccessiveReleasesAndKeepsLKGOnFailure(t *testing.T) {
+	root := t.TempDir()
+	firstAssets := makeTestAssetsWithDomain(t, "first.example")
+	firstAPI := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17-1", firstAssets)
+	first, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(firstAPI, firstAssets))
+	if err != nil { t.Fatalf("install first release: %v", err) }
+	if err := aggregate.VerifyLatest(root); err != nil { t.Fatalf("verify first release: %v", err) }
+
+	secondAssets := makeTestAssetsWithDomain(t, "second.example")
+	secondAPI := makeReleaseList(t, "acme/RouteWeaver", "routing-data-18-1", secondAssets)
+	second, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(secondAPI, secondAssets))
+	if err != nil { t.Fatalf("install second release: %v", err) }
+	if second.BundleSHA256 == first.BundleSHA256 { t.Fatal("distinct source data unexpectedly produced the same bundle hash") }
+	if err := aggregate.VerifyLatest(root); err != nil { t.Fatalf("verify second release: %v", err) }
+	latestPath := filepath.Join(root, "build", "latest.json")
+	before, err := os.ReadFile(latestPath)
+	if err != nil { t.Fatal(err) }
+
+	badAssets := makeTestAssetsWithDomain(t, "third.example")
+	badAssets["manifest.json"] = []byte("{broken")
+	badAPI := makeReleaseList(t, "acme/RouteWeaver", "routing-data-19-1", badAssets)
+	if _, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(badAPI, badAssets)); err == nil {
+		t.Fatal("invalid third release unexpectedly replaced the current bundle")
+	}
+	after, err := os.ReadFile(latestPath)
+	if err != nil { t.Fatal(err) }
+	if !bytes.Equal(before, after) { t.Fatal("failed third update changed the last-known-good pointer") }
+	if err := aggregate.VerifyLatest(root); err != nil { t.Fatalf("last-known-good bundle failed verification after rejected update: %v", err) }
+	if _, err := os.Stat(filepath.Join(root, "build", "releases", first.BundleSHA256)); err != nil {
+		t.Fatalf("previous successful release directory was not retained: %v", err)
+	}
+}
+
 func makeTestAssets(t *testing.T) map[string][]byte {
+	return makeTestAssetsWithDomain(t, "blocked.example")
+}
+
+func makeTestAssetsWithDomain(t *testing.T, domain string) map[string][]byte {
 	t.Helper()
 	root := t.TempDir()
 	result := aggregate.Result{
-		Domains: map[string][]string{"blocked-domains": {"blocked.example"}},
+		Domains: map[string][]string{"blocked-domains": {domain}},
 		Prefixes: map[string][]string{"blocked-ipv4": {"203.0.113.0/24"}},
 		CanPublish: true,
 	}
