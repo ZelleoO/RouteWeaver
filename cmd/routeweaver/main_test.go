@@ -52,9 +52,40 @@ settings:
   max_download_size_mb: 10
   verify_tls: true
   retain_raw_snapshots: true
-sources: []
+sources:
+  - id: "feed"
+    name: "Licensed test feed"
+    enabled: true
+    url: "https://example.org/domains.txt"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "24h"
+    on_error: "keep_previous"
+    license:
+      name: "CC0-1.0"
+      url: "https://example.org/license"
+      redistribution_allowed: true
+      evidence:
+        type: "explicit-data-license"
+        url: "https://example.org/data-license"
+        scope: "feed-data"
+        reviewed_at: "2026-12-09"
+      attribution_required: false
 `
 	if err := os.WriteFile(sourcesPath, []byte(sourcesYAML), 0o640); err != nil { t.Fatal(err) }
+	state := sources.SourceState{
+		SchemaVersion: "1.0", SourceID: "feed", Category: "blocked-domains", Format: "domain-list",
+		UpdatedAt: time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC), RawSHA256: strings.Repeat("a", 64),
+		Parsed: sources.ParsedList{
+			Domains: []string{"feed-only.example.net"},
+			Stats: sources.ParseStats{InputEntries: 1, UniqueEntries: 1},
+		},
+	}
+	stateBytes, err := json.Marshal(state)
+	if err != nil { t.Fatal(err) }
+	statePath := filepath.Join(dataRoot, "state", "sources", "feed.json")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o750); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(statePath, stateBytes, 0o640); err != nil { t.Fatal(err) }
 	policyPath := filepath.Join(project, "policy.yaml")
 	policyYAML := `schema_version: "1.0"
 policy:
@@ -111,6 +142,27 @@ private_networks:
 	if err != nil { t.Fatalf("GeoIP asset missing: %v", err) }
 	if !bytes.Contains(geoIP, []byte("ROUTEWEAVER_PRIVATE")) { t.Fatal("GeoIP asset is missing ROUTEWEAVER_PRIVATE") }
 	if !bytes.Contains(geoIP, []byte{10, 0, 0, 0}) { t.Fatal("GeoIP asset is missing configured 10.0.0.0/8 network") }
+	manifestPath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "manifest.json")
+	manifestBytes, err := os.ReadFile(manifestPath)
+	if err != nil { t.Fatal(err) }
+	var manifest struct {
+		Sources []struct {
+			SourceID string `json:"source_id"`
+			LicenseEvidence *struct {
+				Type string `json:"type"`
+				URL string `json:"url"`
+				Scope string `json:"scope"`
+				ReviewedAt string `json:"reviewed_at"`
+			} `json:"license_evidence"`
+		} `json:"sources"`
+	}
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil { t.Fatal(err) }
+	if len(manifest.Sources) == 0 || manifest.Sources[0].SourceID != "feed" || manifest.Sources[0].LicenseEvidence == nil {
+		t.Fatalf("source license evidence missing from generated manifest: %+v", manifest.Sources)
+	}
+	if manifest.Sources[0].LicenseEvidence.Scope != "feed-data" || manifest.Sources[0].LicenseEvidence.ReviewedAt != "2026-12-09" {
+		t.Fatalf("source license evidence was not preserved: %+v", manifest.Sources[0].LicenseEvidence)
+	}
 	geoSitePath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "geosite.dat")
 	if info, err := os.Stat(geoSitePath); err != nil || info.Size() == 0 { t.Fatalf("GeoSite asset missing or empty: %v", err) }
 
