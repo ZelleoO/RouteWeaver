@@ -68,6 +68,19 @@ func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, 
 			return WrittenArtifacts{}, fmt.Errorf("Xray routing references GeoIP selectors but geoip.dat is missing")
 		}
 	}
+	if err := os.MkdirAll(root, 0o750); err != nil {
+		return WrittenArtifacts{}, fmt.Errorf("create artifact root: %w", err)
+	}
+	if err := requireDirectory(root); err != nil {
+		return WrittenArtifacts{}, fmt.Errorf("artifact root: %w", err)
+	}
+	buildDir := filepath.Join(root, "build")
+	releasesDir := filepath.Join(buildDir, "releases")
+	for _, directory := range []string{buildDir, releasesDir} {
+		if err := ensureRealDirectory(directory); err != nil {
+			return WrittenArtifacts{}, fmt.Errorf("prepare artifact directory: %w", err)
+		}
+	}
 	reportPath, err := WriteConflictReport(root, result)
 	if err != nil {
 		return WrittenArtifacts{}, err
@@ -107,19 +120,6 @@ func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, 
 	_, _ = bundleHasher.Write([]byte{0})
 	_, _ = bundleHasher.Write(geoIP)
 	bundleHash := hex.EncodeToString(bundleHasher.Sum(nil))
-	if err := os.MkdirAll(root, 0o750); err != nil {
-		return written, fmt.Errorf("create artifact root: %w", err)
-	}
-	if err := requireDirectory(root); err != nil {
-		return written, fmt.Errorf("artifact root: %w", err)
-	}
-	buildDir := filepath.Join(root, "build")
-	releasesDir := filepath.Join(buildDir, "releases")
-	for _, directory := range []string{buildDir, releasesDir} {
-		if err := ensureRealDirectory(directory); err != nil {
-			return written, fmt.Errorf("prepare artifact directory: %w", err)
-		}
-	}
 	releaseDir := filepath.Join(releasesDir, bundleHash)
 	if err := ensureRealDirectory(releaseDir); err != nil {
 		return written, fmt.Errorf("prepare versioned release directory: %w", err)
