@@ -156,16 +156,10 @@ func (c *Client) GetXrayTemplate(ctx context.Context) (Template, error) {
 	if _, exists := topLevel["outbounds"]; !exists || shape.Outbounds == nil {
 		return Template{}, errors.New("3x-ui Xray template has no valid outbounds array")
 	}
-	seen := make(map[string]struct{}, len(shape.Outbounds))
 	tags := make([]string, 0, len(shape.Outbounds))
 	for _, outbound := range shape.Outbounds {
-		if strings.TrimSpace(outbound.Tag) == "" {
-			return Template{}, errors.New("3x-ui Xray template contains an outbound without a tag")
-		}
-		if _, exists := seen[outbound.Tag]; exists {
-			return Template{}, fmt.Errorf("3x-ui Xray template contains duplicate outbound tag %q", outbound.Tag)
-		}
-		seen[outbound.Tag] = struct{}{}
+		// Preserve malformed/duplicate tags for read-only diagnostics. The
+		// preview builder independently rejects them before any write.
 		tags = append(tags, outbound.Tag)
 	}
 	if rawInbounds, exists := topLevel["inbounds"]; exists && string(rawInbounds) != "null" && shape.Inbounds == nil {
