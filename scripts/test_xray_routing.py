@@ -87,16 +87,16 @@ def main() -> None:
             try:
                 with socket.create_connection(("127.0.0.1", 10808), timeout=2) as client:
                     client.settimeout(1.0)
-                    client.sendall(b"\\x05\\x01\\x00")
+                    client.sendall(b"\x05\x01\x00")
                     greeting = client.recv(2)
-                    if greeting != b"\\x05\\x00":
+                    if greeting != b"\x05\x00":
                         fail(f"SOCKS greeting failed for {destination}: {greeting!r}", process, all_logs)
                     if destination.count(".") == 3 and all(part.isdigit() for part in destination.split(".")):
-                        address = b"\\x01" + socket.inet_aton(destination)
+                        address = b"\x01" + socket.inet_aton(destination)
                     else:
                         encoded = destination.encode("ascii")
-                        address = b"\\x03" + bytes([len(encoded)]) + encoded
-                    client.sendall(b"\\x05\\x01\\x00" + address + b"\\x00\\x01")
+                        address = b"\x03" + bytes([len(encoded)]) + encoded
+                    client.sendall(b"\x05\x01\x00" + address + b"\x00\x01")
                     try:
                         client.recv(10)
                     except (TimeoutError, OSError):
