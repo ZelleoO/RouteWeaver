@@ -46,7 +46,11 @@ func IngestSource(ctx context.Context, root string, source config.Source, settin
 	var parsed ParsedList
 	switch source.Format {
 	case "domain-list":
-		parsed, err = ParseDomainList(bytes.NewReader(fetched.Body))
+		parsed, err = ParseDomainListWithOptions(bytes.NewReader(fetched.Body), ParseOptions{
+			InvalidEntries: source.InvalidEntriesPolicy,
+			MaxInvalidEntries: source.MaxInvalidEntries,
+			MaxInvalidPercent: source.MaxInvalidPercent,
+		})
 	case "ip-list":
 		parsed, err = ParseIPList(bytes.NewReader(fetched.Body))
 	case "mixed-list":
