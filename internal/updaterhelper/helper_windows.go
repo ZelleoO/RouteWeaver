@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 )
 
 const (
@@ -24,6 +25,7 @@ var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	openProcess = kernel32.NewProc("OpenProcess")
 	waitForSingleObject = kernel32.NewProc("WaitForSingleObject")
+	getFileAttributes = kernel32.NewProc("GetFileAttributesW")
 	closeHandle = kernel32.NewProc("CloseHandle")
 )
 
@@ -40,6 +42,7 @@ func Run(args []string) error {
 	dir := filepath.Dir(target)
 	dirInfo, err := os.Lstat(dir)
 	if err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 { return errors.New("update directory must be a real directory") }
+	if err := rejectReparsePoint(dir); err != nil { return fmt.Errorf("update directory: %w", err) }
 	if filepath.Dir(stage) != dir || filepath.Dir(backup) != dir || filepath.Dir(ready) != dir {
 		return errors.New("target, staged binary, backup and readiness file must share one directory")
 	}
@@ -50,7 +53,10 @@ func Run(args []string) error {
 	}
 	if err := requireRegular(target); err != nil { return fmt.Errorf("target: %w", err) }
 	if err := requireRegular(stage); err != nil { return fmt.Errorf("staged binary: %w", err) }
+	if err := rejectReparsePoint(target); err != nil { return fmt.Errorf("target: %w", err) }
+	if err := rejectReparsePoint(stage); err != nil { return fmt.Errorf("staged binary: %w", err) }
 	if _, err := os.Lstat(backup); err == nil { return errors.New("previous-version backup already exists") } else if !os.IsNotExist(err) { return err }
+	if err := rejectReparsePointIfExists(backup); err != nil { return fmt.Errorf("backup: %w", err) }
 	handle, _, callErr := openProcess.Call(0x00100000, 0, uintptr(pid)) // SYNCHRONIZE
 	if handle == 0 { return fmt.Errorf("open parent process: %w", callErr) }
 	defer closeHandle.Call(handle)
@@ -64,6 +70,8 @@ func Run(args []string) error {
 	if result != waitObject0 { return fmt.Errorf("wait for parent process: %w", waitErr) }
 	if err := requireRegular(target); err != nil { return fmt.Errorf("target changed while waiting: %w", err) }
 	if err := requireRegular(stage); err != nil { return fmt.Errorf("staged binary changed while waiting: %w", err) }
+	if err := rejectReparsePoint(target); err != nil { return fmt.Errorf("target changed while waiting: %w", err) }
+	if err := rejectReparsePoint(stage); err != nil { return fmt.Errorf("staged binary changed while waiting: %w", err) }
 	if _, err := os.Lstat(backup); err == nil { return errors.New("backup appeared while waiting") } else if !os.IsNotExist(err) { return err }
 	if err := os.Rename(target, backup); err != nil { return fmt.Errorf("move current executable to backup: %w", err) }
 	if err := os.Rename(stage, target); err != nil {
@@ -77,6 +85,20 @@ func Run(args []string) error {
 	}
 	_ = os.Remove(ready)
 	return nil
+}
+
+func rejectReparsePoint(path string) error {
+	ptr, err := syscall.UTF16PtrFromString(path)
+	if err != nil { return err }
+	attrs, _, callErr := getFileAttributes.Call(uintptr(unsafe.Pointer(ptr)))
+	if uint32(attrs) == 0xffffffff { return fmt.Errorf("get file attributes: %w", callErr) }
+	if uint32(attrs)&0x400 != 0 { return errors.New("reparse points are not allowed") }
+	return nil
+}
+
+func rejectReparsePointIfExists(path string) error {
+	if _, err := os.Lstat(path); os.IsNotExist(err) { return nil } else if err != nil { return err }
+	return rejectReparsePoint(path)
 }
 
 func requireRegular(path string) error {
