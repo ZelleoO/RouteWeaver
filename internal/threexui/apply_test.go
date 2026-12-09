@@ -129,7 +129,7 @@ func TestApplyRollsBackWhenUpdateResponseIsUncertain(t *testing.T) {
 	})
 	backupPath := filepath.Join(t.TempDir(), "backup.json")
 	_, err := Apply(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath)
-	if err == nil || !strings.Contains(err.Error(), "restored and runtime state verified") {
+	if err == nil || !strings.Contains(err.Error(), "original template, runtime state and route baseline verified") {
 		t.Fatalf("expected rollback after uncertain API response, got %v", err)
 	}
 	if *current != original { t.Fatal("uncertain update was not rolled back") }
