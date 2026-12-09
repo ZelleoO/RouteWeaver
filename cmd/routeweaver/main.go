@@ -195,6 +195,31 @@ func main() {
 		}
 		fmt.Printf("OK: read-only 3x-ui preview created: %s\nRules added: %d; outbounds: %s\nNo changes were sent to the panel. Protect this file: it contains the full Xray config.\n",
 			outputPath, preview.AddedRules, strings.Join(preview.OutboundTags, ", "))
+	case "apply-3xui":
+		if len(os.Args) != 8 || os.Args[2] != "--confirm" {
+			usage()
+			os.Exit(2)
+		}
+		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
+		client, err := threexui.NewClient(os.Args[3], token, nil)
+		if err != nil { fail(err) }
+		previewPath, xrayBinary := os.Args[5], os.Args[6]
+		info, err := os.Lstat(previewPath)
+		if err != nil { fail(fmt.Errorf("inspect preview: %w", err)) }
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 32<<20 {
+			fail(errors.New("preview must be a regular non-symlink file no larger than 32 MiB"))
+		}
+		if err := deploy.ValidateConfig(os.Args[4], previewPath, xrayBinary); err != nil {
+			fail(fmt.Errorf("offline Xray validation failed; panel was not changed: %w", err))
+		}
+		previewBytes, err := os.ReadFile(previewPath)
+		if err != nil { fail(fmt.Errorf("read validated preview: %w", err)) }
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		result, err := threexui.Apply(ctx, client, threexui.Template{RawConfig: previewBytes}, os.Args[7])
+		if err != nil { fail(err) }
+		fmt.Printf("OK: 3x-ui template applied and verified. Xray state: %s. Backup: %s. Backup SHA-256: %s\n",
+			result.RuntimeState, result.BackupPath, result.BackupSHA256)
 	case "validate-3xui-preview":
 		if len(os.Args) != 5 { usage(); os.Exit(2) }
 		if err := deploy.ValidateConfig(os.Args[2], os.Args[3], os.Args[4]); err != nil { fail(err) }
@@ -472,6 +497,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-3xui-preview <data-root> <preview.json> <xray-binary>")
+	fmt.Fprintln(os.Stderr, "  routeweaver apply-3xui --confirm <panel-url> <data-root> <preview.json> <xray-binary> <new-backup.json>")
 	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <https-panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <https-panel-base-url> <data-root> <new-preview.json> (read-only)")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
