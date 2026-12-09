@@ -123,6 +123,37 @@ func main() {
 			fail(err)
 		}
 		printUpdateCheck(os.Stdout, result)
+	case "self-update":
+		repository := "ZelleoO/RouteWeaver"
+		if len(os.Args) == 3 {
+			repository = os.Args[2]
+		} else if len(os.Args) > 3 {
+			usage()
+			os.Exit(2)
+		}
+		executable, err := os.Executable()
+		if err != nil {
+			fail(fmt.Errorf("locate current RouteWeaver executable: %w", err))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		if err := updater.Install(ctx, repository, version, executable, runtime.GOOS, runtime.GOARCH, nil); err != nil {
+			fail(err)
+		}
+		fmt.Printf("RouteWeaver updated to the latest stable release. Previous binary retained at %s.previous\\n", executable)
+	case "rollback-self-update":
+		if len(os.Args) != 2 {
+			usage()
+			os.Exit(2)
+		}
+		executable, err := os.Executable()
+		if err != nil {
+			fail(fmt.Errorf("locate current RouteWeaver executable: %w", err))
+		}
+		if err := updater.Rollback(executable); err != nil {
+			fail(err)
+		}
+		fmt.Println("Previous RouteWeaver binary restored.")
 	case "download-data":
 		repository, root, err := parseDownloadArgs(os.Args[2:])
 		if err != nil {
@@ -794,6 +825,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver verify [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver update-check [owner/repo]")
+	fmt.Fprintln(os.Stderr, "  routeweaver self-update [owner/repo] (Linux/macOS; keeps .previous backup)")
+	fmt.Fprintln(os.Stderr, "  routeweaver rollback-self-update (restores .previous backup)")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
 	fmt.Fprintln(os.Stderr, "  routeweaver activate-xray --confirm <active-dir> <stage-dir> <new-backup-dir> <xray-binary> <systemd-unit> [traffic-checks.json]")
 	fmt.Fprintln(os.Stderr, "  routeweaver recover-xray --confirm <activation-parent-dir> <xray-binary> <systemd-unit> (rolls back interrupted activation unless completed version is healthy)")
