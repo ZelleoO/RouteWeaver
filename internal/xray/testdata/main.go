@@ -28,10 +28,10 @@ func main() {
 	}
 	data := aggregate.Result{
 		Domains: map[string][]string{
-			"blocked": {"deny.example"},
-			"force-vpn": {"vpn.example"},
-			"force-direct": {"direct.example"},
-			"blocked-domains": {"geo.example"},
+			"blocked": {"deny.routeweaver.net"},
+			"force-vpn": {"vpn.routeweaver.net"},
+			"force-direct": {"direct.routeweaver.net"},
+			"blocked-domains": {"geo.routeweaver.net"},
 		},
 		Prefixes: map[string][]string{
 			"blocked": {"198.51.100.0/24"},
@@ -69,12 +69,14 @@ func main() {
 			LogLevel string `json:"loglevel"`
 		} `json:"log"`
 		Inbounds []map[string]any `json:"inbounds"`
+		DNS map[string]any `json:"dns"`
 		Outbounds []map[string]any `json:"outbounds"`
 		Routing json.RawMessage `json:"routing"`
 	}{
 		Inbounds: []map[string]any{
 			{"tag": "smoke-in", "listen": "127.0.0.1", "port": 10808, "protocol": "socks", "settings": map[string]any{"auth": "noauth", "udp": true}},
 		},
+		DNS: map[string]any{"hosts": map[string]string{"direct.routeweaver.net": "100.64.1.1", "geo.routeweaver.net": "100.64.1.1"}},
 		Outbounds: []map[string]any{
 			{"tag": "direct-out", "protocol": "freedom", "settings": map[string]any{}},
 			{"tag": "vpn-out", "protocol": "blackhole", "settings": map[string]any{}},
@@ -82,7 +84,7 @@ func main() {
 		},
 		Routing: routingJSON,
 	}
-	config.Log.LogLevel = "warning"
+	config.Log.LogLevel = "debug"
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(config); err != nil {
