@@ -120,3 +120,28 @@ func TestBuildRoutingPreviewAllowsMissingRoutingAndAddsIt(t *testing.T) {
 		t.Fatalf("routing section was not added: %s", preview.Config)
 	}
 }
+
+
+func TestValidatePreviewForCurrentAcceptsOnlyRoutingChanges(t *testing.T) {
+	current := Template{RawConfig: []byte(`{"log":{"loglevel":"warning"},"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"domainStrategy":"AsIs","rules":[]},"dns":{"servers":["1.1.1.1"]}}`)}
+	desired := []byte(`{"log":{"loglevel":"warning"},"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"domainStrategy":"IPIfNonMatch","rules":[{"type":"field","outboundTag":"vpn","domain":["domain:example.com"]}]},"dns":{"servers":["1.1.1.1"]}}`)
+	if err := ValidatePreviewForCurrent(current, desired); err != nil { t.Fatalf("valid routing-only preview rejected: %v", err) }
+}
+
+func TestValidatePreviewForCurrentRejectsStaleOrUnsafePreview(t *testing.T) {
+	current := Template{RawConfig: []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[]}}`)}
+	for _, test := range []struct{name, desired string}{
+		{"modified DNS", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"dns":{"servers":["8.8.8.8"]},"routing":{"rules":[{"outboundTag":"vpn"}]}}`},
+		{"missing outbound", `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"outboundTag":"vpn"}]}}`},
+		{"empty rules", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[]}}`},
+		{"existing user rules", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"outboundTag":"direct"}]}}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			base := current
+			if test.name == "existing user rules" {
+				base.RawConfig = []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"outboundTag":"direct"}]}}`)
+			}
+			if err := ValidatePreviewForCurrent(base, []byte(test.desired)); err == nil { t.Fatal("unsafe preview was accepted") }
+		})
+	}
+}
