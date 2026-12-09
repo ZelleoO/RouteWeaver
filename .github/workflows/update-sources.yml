@@ -59,8 +59,8 @@ jobs:
             policy="config/policy.yaml"
           fi
           set +e
-          go run ./cmd/routeweaver update config/sources.yaml . "$policy"
-          status=$?
+          go run ./cmd/routeweaver update config/sources.yaml . "$policy" 2>&1 | tee /tmp/routeweaver-update.log
+          status=${PIPESTATUS[0]}
           set -e
           if [ -f build/conflicts.json ]; then
             unresolved="$(jq '[.[] | select(.resolved != true)] | length' build/conflicts.json)"
@@ -77,14 +77,20 @@ jobs:
           if [ "$status" -ne 0 ]; then
             exit "$status"
           fi
+          if grep -q '^WARNING: source .*reusing previous successful data:' /tmp/routeweaver-update.log; then
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "At least one source reused Last Known Good data; no new routing-data release will be published."
+            exit 0
+          fi
+          echo "stale=false" >> "$GITHUB_OUTPUT"
       - name: Validate code before publication
-        if: steps.update.outputs.skipped != 'true' && steps.update.outputs.conflicts != 'true'
+        if: steps.update.outputs.skipped != 'true' && steps.update.outputs.conflicts != 'true' && steps.update.outputs.stale != 'true'
         run: |
           go test ./...
           go vet ./...
           go build ./...
       - name: Publish successful routing data release
-        if: steps.update.outputs.skipped != 'true' && steps.update.outputs.conflicts != 'true' && success()
+        if: steps.update.outputs.skipped != 'true' && steps.update.outputs.conflicts != 'true' && steps.update.outputs.stale != 'true' && success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
