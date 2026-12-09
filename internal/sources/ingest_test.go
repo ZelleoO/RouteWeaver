@@ -100,3 +100,16 @@ func TestValidateSourceQualityRejectsCorruptBaseline(t *testing.T) {
 		t.Fatalf("expected corrupt baseline to fail closed, got %v", err)
 	}
 }
+
+
+func TestValidateSourceQualityAllowsFirstIngestionWithoutBaseline(t *testing.T) {
+	root := t.TempDir()
+	source := config.Source{ID: "feed-first-run", MaxChangePercent: 50, MinEntries: 1}
+	current := ParsedList{
+		Domains: []string{"first.example", "second.example"},
+		Stats: ParseStats{InputEntries: 2, UniqueEntries: 2},
+	}
+	if err := validateSourceQuality(root, source, current); err != nil {
+		t.Fatalf("first ingestion should not require a previous baseline: %v", err)
+	}
+}
