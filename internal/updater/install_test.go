@@ -68,6 +68,42 @@ func installTestClient(t *testing.T, tag string, archive, checksums []byte, chec
 	})}
 }
 
+func TestChecksumForAssetRejectsMissingAndDuplicateEntries(t *testing.T) {
+	valid := strings.Repeat("a", 64)
+	if _, err := checksumForAsset([]byte(valid+"  other.tar.gz\\n"), "routeweaver.tar.gz"); err == nil {
+		t.Fatal("expected missing asset checksum to be rejected")
+	}
+	duplicate := []byte(valid+"  routeweaver.tar.gz\\n"+valid+"  routeweaver.tar.gz\\n")
+	if _, err := checksumForAsset(duplicate, "routeweaver.tar.gz"); err == nil {
+		t.Fatal("expected duplicate asset checksums to be rejected")
+	}
+}
+
+func TestExtractUnixBinaryRejectsSymlinkEntries(t *testing.T) {
+	var compressed bytes.Buffer
+	gz := gzip.NewWriter(&compressed)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{Name:"routeweaver-v1.2.0-linux-amd64/routeweaver", Typeflag:tar.TypeSymlink, Linkname:"../../outside"}); err != nil { t.Fatal(err) }
+	if err := tw.Close(); err != nil { t.Fatal(err) }
+	if err := gz.Close(); err != nil { t.Fatal(err) }
+	if _, err := extractUnixBinary(compressed.Bytes(),"v1.2.0","linux","amd64"); err == nil || !strings.Contains(err.Error(),"unsupported link") {
+		t.Fatalf("expected symlink rejection, got %v",err)
+	}
+}
+
+func TestReplaceExecutableRejectsSymlinkTarget(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir,"real-binary")
+	if err := os.WriteFile(target,[]byte("trusted"),0o755); err != nil { t.Fatal(err) }
+	link := filepath.Join(dir,"routeweaver")
+	if err := os.Symlink(target,link); err != nil { t.Skipf("symlink unavailable: %v",err) }
+	if err := replaceExecutable(link,[]byte("replacement")); err == nil {
+		t.Fatal("expected symlink executable path to be rejected")
+	}
+	got,err := os.ReadFile(target); if err != nil { t.Fatal(err) }
+	if string(got)!="trusted" { t.Fatalf("symlink target was modified: %q",got) }
+}
+
 func TestInstallVerifiesArchiveAndKeepsPreviousBinaryForRollback(t *testing.T) {
 	const tag = "v1.2.0"
 	oldBinary := []byte("old-routeweaver-binary")
