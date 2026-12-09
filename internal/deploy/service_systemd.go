@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 var systemdUnitPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:-]*$`)
@@ -21,6 +23,40 @@ func NewSystemdServiceController(unit string) (ServiceController, error) {
 		return nil, errors.New("invalid systemd unit name")
 	}
 	return &systemdServiceController{unit: unit}, nil
+}
+
+func (s *systemdServiceController) VerifyPaths(ctx context.Context, activeDir string) error {
+	activeDir, err := filepath.Abs(activeDir)
+	if err != nil {
+		return fmt.Errorf("resolve managed Xray directory: %w", err)
+	}
+	configPath := filepath.Join(filepath.Clean(activeDir), "config.json")
+	assetsPath := filepath.Join(filepath.Clean(activeDir), "assets")
+
+	execStart, err := s.showProperty(ctx, "ExecStart")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(execStart, configPath) {
+		return errors.New("systemd ExecStart does not reference the managed config.json path")
+	}
+	environment, err := s.showProperty(ctx, "Environment")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(environment, "XRAY_LOCATION_ASSET="+assetsPath) {
+		return errors.New("systemd Environment does not set XRAY_LOCATION_ASSET to the managed assets path")
+	}
+	return nil
+}
+
+func (s *systemdServiceController) showProperty(ctx context.Context, property string) (string, error) {
+	cmd := exec.CommandContext(ctx, "systemctl", "show", "--property="+property, "--value", s.unit)
+	output, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("read systemd %s property for %s", property, s.unit)
+	}
+	return string(output), nil
 }
 
 func (s *systemdServiceController) Stop(ctx context.Context) error {
