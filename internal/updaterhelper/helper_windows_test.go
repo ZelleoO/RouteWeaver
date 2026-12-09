@@ -45,7 +45,7 @@ func startHelperProcess(t *testing.T, parentPID int, target, stage, backup, read
 	return cmd
 }
 
-func waitForReady(t *testing.T, helper *exec.Cmd, ready string) {
+func waitForReady(t *testing.T, ready string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
@@ -66,7 +66,7 @@ func TestHelperWaitsForParentThenPromotesAndKeepsBackup(t *testing.T) {
 
 	parent := startHeldParent(t)
 	helper := startHelperProcess(t, parent.Process.Pid, target, stage, backup, ready)
-	waitForReady(t, helper, ready)
+	waitForReady(t, ready)
 	if got, _ := os.ReadFile(target); string(got) != "old-binary" { t.Fatalf("target changed before parent exit: %q", got) }
 	if err := parent.Process.Kill(); err != nil { t.Fatalf("stop parent: %v", err) }
 	_ = parent.Wait()
@@ -115,4 +115,15 @@ func TestHelperRefusesExistingBackup(t *testing.T) {
 	_ = parent.Wait()
 	if got, _ := os.ReadFile(backup); string(got) != "preserve" { t.Fatalf("existing backup was changed: %q", got) }
 	if _, err := os.Lstat(ready); !os.IsNotExist(err) { t.Fatalf("helper must not signal readiness after refusal: %v", err) }
+}
+
+func TestRejectReparsePointRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	link := filepath.Join(dir, "link")
+	if err := os.WriteFile(target, []byte("target"), 0600); err != nil { t.Fatal(err) }
+	if err := os.Symlink(target, link); err != nil { t.Skipf("symlink creation unavailable: %v", err) }
+	if err := rejectReparsePoint(link); err == nil || !strings.Contains(err.Error(), "reparse") {
+		t.Fatalf("expected reparse-point rejection, got %v", err)
+	}
 }
