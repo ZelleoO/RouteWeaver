@@ -29,7 +29,7 @@ func TestSystemdServiceVerifyPathsRequiresManagedConfigAssetsAndBinary(t *testin
 	xrayBinary := filepath.Join(binDir, "xray")
 	systemctl := filepath.Join(binDir, "systemctl")
 	script := "#!/bin/sh\n" +
-		"if [ \"$2\" = \"--property=ExecStart\" ]; then echo \"path=" + xrayBinary + " argv[]=" + xrayBinary + " run -config " + filepath.Join(active, "config.json") + "\"; exit 0; fi\n" +
+		"if [ \"$2\" = \"--property=ExecStart\" ]; then echo \"{ path=" + xrayBinary + " ; argv[0]=" + xrayBinary + " ; argv[1]=run ; argv[2]=-config ; argv[3]=" + filepath.Join(active, "config.json") + " ; }\"; exit 0; fi\n" +
 		"if [ \"$2\" = \"--property=Environment\" ]; then echo \"XRAY_LOCATION_ASSET=" + filepath.Join(active, "assets") + "\"; exit 0; fi\n" +
 		"exit 2\n"
 	if err := os.WriteFile(systemctl, []byte(script), 0o750); err != nil {
