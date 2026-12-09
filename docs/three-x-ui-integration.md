@@ -1,6 +1,6 @@
 # Интеграция RouteWeaver с 3x-ui
 
-Статус: проектирование адаптера; live-изменения панели не реализованы.
+Статус: экспериментальный guarded apply реализован; production-ready интеграция и real-panel E2E ещё не подтверждены.
 
 ## Цель
 
@@ -16,7 +16,7 @@
 
 - programmatic authentication через Bearer token, создаваемый в Settings → Security → API Token;
 - получение текущего Xray config template: `POST /panel/api/xray/`;
-- ответ содержит envelope `success` и `obj.xraySetting`, где `xraySetting` — JSON-конфигурация в виде строки;
+- документация описывает `obj.xraySetting` как JSON-строку, однако контроллер на проверенном commit фактически вставляет его как `json.RawMessage` (JSON object). Клиент RouteWeaver принимает обе формы и нормализует их в raw JSON;
 - сохранение полного Xray JSON template: `POST /panel/api/xray/update`;
 - `update` принимает form fields `xraySetting` и необязательный `outboundTestUrl`.
 
