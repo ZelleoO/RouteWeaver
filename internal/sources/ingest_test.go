@@ -1,8 +1,12 @@
 package sources
 
 import (
+	"strings"
 	"net/netip"
 	"testing"
+	"time"
+
+	"github.com/ZelleoO/RouteWeaver/internal/config"
 )
 
 func TestValidateParsedCategory(t *testing.T) {
@@ -28,5 +32,53 @@ func TestValidateParsedCategory(t *testing.T) {
 				t.Fatalf("validateParsedCategory() error = %v, wantErr %t", err, test.wantErr)
 			}
 		})
+	}
+}
+
+func TestValidateSourceQualityMinimumEntries(t *testing.T) {
+	source := config.Source{ID: "feed-one", MinEntries: 3}
+	parsed := ParsedList{Domains: []string{"a.example", "b.example"}, Stats: ParseStats{InputEntries: 2, UniqueEntries: 2}}
+	if err := validateSourceQuality(t.TempDir(), source, parsed); err == nil || !strings.Contains(err.Error(), "below min_entries") {
+		t.Fatalf("expected minimum-entry quality failure, got %v", err)
+	}
+}
+
+func TestValidateSourceQualityRejectsSuddenChange(t *testing.T) {
+	root := t.TempDir()
+	parsed := ParsedList{
+		Domains: []string{"a.example", "b.example", "c.example", "d.example"},
+		Stats: ParseStats{InputEntries: 4, UniqueEntries: 4},
+	}
+	snapshot := SavedSnapshot{Metadata: SnapshotMetadata{
+		Downloaded: time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC),
+		SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	}}
+	if err := SaveSourceState(root, "feed-one", "blocked-domains", "domain-list", snapshot, parsed); err != nil {
+		t.Fatal(err)
+	}
+	source := config.Source{ID: "feed-one", MaxChangePercent: 25}
+	current := ParsedList{Domains: []string{"a.example"}, Stats: ParseStats{InputEntries: 1, UniqueEntries: 1}}
+	if err := validateSourceQuality(root, source, current); err == nil || !strings.Contains(err.Error(), "exceeding max_change_percent") {
+		t.Fatalf("expected sudden-change rejection, got %v", err)
+	}
+}
+
+func TestValidateSourceQualityAcceptsChangeWithinThreshold(t *testing.T) {
+	root := t.TempDir()
+	parsed := ParsedList{
+		Domains: []string{"a.example", "b.example", "c.example", "d.example"},
+		Stats: ParseStats{InputEntries: 4, UniqueEntries: 4},
+	}
+	snapshot := SavedSnapshot{Metadata: SnapshotMetadata{
+		Downloaded: time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC),
+		SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	}}
+	if err := SaveSourceState(root, "feed-one", "blocked-domains", "domain-list", snapshot, parsed); err != nil {
+		t.Fatal(err)
+	}
+	source := config.Source{ID: "feed-one", MaxChangePercent: 75}
+	current := ParsedList{Domains: []string{"a.example", "b.example", "c.example"}, Stats: ParseStats{InputEntries: 3, UniqueEntries: 3}}
+	if err := validateSourceQuality(root, source, current); err != nil {
+		t.Fatalf("change within threshold should pass: %v", err)
 	}
 }
