@@ -3,6 +3,8 @@ package sources
 import (
 	"strings"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -80,5 +82,21 @@ func TestValidateSourceQualityAcceptsChangeWithinThreshold(t *testing.T) {
 	current := ParsedList{Domains: []string{"a.example", "b.example", "c.example"}, Stats: ParseStats{InputEntries: 3, UniqueEntries: 3}}
 	if err := validateSourceQuality(root, source, current); err != nil {
 		t.Fatalf("change within threshold should pass: %v", err)
+	}
+}
+
+func TestValidateSourceQualityRejectsCorruptBaseline(t *testing.T) {
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "state", "sources")
+	if err := os.MkdirAll(stateDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, "feed-one.json"), []byte("{broken"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	source := config.Source{ID: "feed-one", MaxChangePercent: 50}
+	current := ParsedList{Domains: []string{"a.example"}, Stats: ParseStats{InputEntries: 1, UniqueEntries: 1}}
+	if err := validateSourceQuality(root, source, current); err == nil || !strings.Contains(err.Error(), "previous quality baseline") {
+		t.Fatalf("expected corrupt baseline to fail closed, got %v", err)
 	}
 }
