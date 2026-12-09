@@ -84,25 +84,25 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary st
 		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("record stopped state: %w", err))
 	}
 	if err := os.Rename(journal.ActiveDir, journal.BackupDir); err != nil {
-		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("move active Xray directory to backup: %w", err))
+		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("move active Xray directory to backup: %w", err))
 	}
 	if err := setPhase("old_moved"); err != nil {
-		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("record backup state: %w", err))
+		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("record backup state: %w", err))
 	}
 	if err := os.Rename(journal.StageDir, journal.ActiveDir); err != nil {
-		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("activate staged Xray directory: %w", err))
+		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("activate staged Xray directory: %w", err))
 	}
 	if err := setPhase("new_active"); err != nil {
-		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("record new active state: %w", err))
+		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("record new active state: %w", err))
 	}
 	if err := service.Start(ctx); err != nil {
-		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("start updated Xray service: %w", err))
+		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("start updated Xray service: %w", err))
 	}
 	if err := service.Health(ctx); err != nil {
-		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("updated Xray health check failed: %w", err))
+		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("updated Xray health check failed: %w", err))
 	}
 	if err := setPhase("complete"); err != nil {
-		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("record completed activation: %w", err))
+		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("record completed activation: %w", err))
 	}
 	if err := os.Remove(journalPath); err != nil {
 		return fmt.Errorf("activation succeeded but its journal could not be removed; keep backup %s and run recovery: %w", journal.BackupDir, err)
