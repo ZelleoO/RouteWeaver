@@ -254,3 +254,22 @@ func TestGetXrayTemplateAcceptsControllerRawObjectResponse(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if !sameJSON(template.RawConfig, []byte(config)) { t.Fatal("raw object template was not preserved") }
 }
+func TestGetXrayTemplateAcceptsActualControllerStringWrappedObject(t *testing.T) {
+	config := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[]}}`
+	inner, err := json.Marshal(map[string]any{
+		"xraySetting": json.RawMessage(config),
+		"outboundTestUrl": "https://probe.example/",
+	})
+	if err != nil { t.Fatal(err) }
+	server, httpClient := newPanelServer(t, http.StatusOK, map[string]any{
+		"success": true,
+		"obj": string(inner),
+	}, nil)
+	panel, err := NewClient(server.URL, "test-token", httpClient)
+	if err != nil { t.Fatal(err) }
+	template, err := panel.GetXrayTemplate(context.Background())
+	if err != nil { t.Fatal(err) }
+	if !sameJSON(template.RawConfig, []byte(config)) { t.Fatal("string-wrapped controller template was not decoded") }
+	if template.OutboundTestURL != "https://probe.example/" { t.Fatalf("unexpected outbound test URL: %q", template.OutboundTestURL) }
+}
+
