@@ -280,7 +280,7 @@ routeweaver route-test-3xui https://panel.example.com/<panel-path> ip 203.0.113.
 
 Контроллер `updateSetting` вызывает `RestartXray(false)`, но это не означает обязательный перезапуск процесса. В закреплённой реализации `XrayService.RestartXray` сначала пытается применить поддерживаемые изменения через Xray gRPC API (hot-apply); полный restart используется, если hot-apply невозможен или запрошен принудительно. Поэтому одного HTTP success, неизменного PID или статуса `running` недостаточно для проверки новых routing rules.
 
-Проверка активного решения через `routeTest` является более сильным критерием: после применения и после rollback нужно повторно запросить несколько контрольных доменов/IP, соответствующих правилам тестового bundle, и сравнить ожидаемые outbounds. В текущем `Apply` это ещё не автоматизировано: команда `route-test-3xui` предоставляет оператору отдельную read-only проверку. Автоматический набор route assertions внутри самой транзакции Apply и rollback при несовпадении маршрута остаются следующей задачей. Отдельный E2E harness уже выполняет route assertions после Apply.
+Проверка активного решения через `routeTest` является более сильным критерием: после применения и после rollback нужно повторно запросить несколько контрольных доменов/IP, соответствующих правилам тестового bundle, и сравнить ожидаемые outbounds. В текущем `Apply` это ещё не автоматизировано: команда `route-test-3xui` предоставляет оператору отдельную read-only проверку. Опциональный route-checks файл теперь проверяется внутри транзакции Apply через активный Xray RoutingService. Любая ошибка или несовпадение вызывает rollback. Отдельная CLI-команда route-test-3xui остаётся доступной для диагностики.
 
 
 ## Результат изолированного real-panel E2E
@@ -308,3 +308,20 @@ Workflow [3x-ui isolated E2E](https://github.com/ZelleoO/RouteWeaver/actions/run
 - compare-and-swap против конкурентного изменения панели.
 
 E2E success подтверждает совместимость успешного пути с одной закреплённой версией API и Xray, но не делает адаптер production-ready.
+
+
+## Route assertions внутри guarded apply
+
+Для проверки активной маршрутизации непосредственно в транзакции можно передать файл проверок последним аргументом:
+
+```bash
+routeweaver apply-3xui --confirm https://panel.example.com/<panel-path> ./data ./preview.json ./xray ./backup.json ./config/route-checks.example.json
+```
+
+Формат файла показан в config/route-checks.example.json. Корневое поле checks содержит до 128 проверок. Каждая проверка задаёт ровно одно поле domain или ip, ожидаемый expectedOutboundTag, а также необязательные inboundTag/protocol и network/port (по умолчанию tcp/443).
+
+До backup и API write RouteWeaver проверяет структуру файла, отсутствие неизвестных JSON-полей, размер не более 1 MiB, корректность destination и наличие каждого ожидаемого outbound tag в preview. Route assertions требуют, чтобы Xray уже был running: если процесс остановлен, операция отклоняется до backup/write.
+
+После API write, read-after-write и runtime state check RouteWeaver вызывает реальный 3x-ui routeTest для каждого destination. Успех требует explicit rule match и точного совпадения outbound tag. API error, отсутствие совпавшего правила или другой outbound запускают тот же rollback, что и ошибка read-after-write/runtime health. Без route-checks файла сохраняется прежнее поведение — template/readback/runtime проверки без активных route assertions.
+
+Rollback проверяет восстановление исходного template и исходного runtime state. Он пока не сравнивает активные route decisions после восстановления с заранее снятым baseline; это остаётся дополнительным усилением. RouteTest не устанавливает соединение с destination и не подтверждает внешний IP/DNS/QUIC.
