@@ -208,3 +208,31 @@ func testClient(apiBody []byte, assets map[string][]byte) *http.Client {
 		}, nil
 	})}
 }
+
+
+func TestDownloadLatestVerifiesRepeatedBundleBeforeReuse(t *testing.T) {
+	goodAssets := makeTestAssets(t)
+	root := t.TempDir()
+	goodAPI := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", goodAssets)
+	if _, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(goodAPI, goodAssets)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(filepath.Join(root, "build", "latest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tampered := makeTestAssets(t)
+	tampered["geoip.dat"][len(tampered["geoip.dat"])-1] ^= 0xff
+	tamperedAPI := makeReleaseList(t, "acme/RouteWeaver", "routing-data-18", tampered)
+	if _, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(tamperedAPI, tampered)); err == nil {
+		t.Fatal("corrupted repeated bundle unexpectedly passed verification")
+	}
+	after, err := os.ReadFile(filepath.Join(root, "build", "latest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("invalid repeated bundle changed the last-known-good pointer")
+	}
+}
