@@ -148,3 +148,10 @@ func TestDecodeSourceFileAcceptsWrittenPermissionEvidence(t *testing.T) {
 		t.Fatalf("expected written permission evidence to be accepted: %v", err)
 	}
 }
+
+func TestDecodeSourceFileAcceptsEnabledSourceWithFeedEvidence(t *testing.T) {
+	input := strings.Replace(validSources, "enabled: false", "enabled: true", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err != nil {
+		t.Fatalf("enabled source with feed-specific evidence should be accepted: %v", err)
+	}
+}
