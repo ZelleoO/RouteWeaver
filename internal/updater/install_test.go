@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os/exec"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,38 +39,39 @@ func makeCLIArchive(t *testing.T, tag, goos, goarch, binaryName string, binary [
 }
 
 func installTestClient(t *testing.T, tag string, archive, checksums []byte, checksumOverride string) *http.Client {
+	return installTestClientForPlatform(t, tag, "linux", "amd64", archive, checksums, checksumOverride)
+}
+
+func installTestClientForPlatform(t *testing.T, tag, goos, goarch string, archive, checksums []byte, checksumOverride string) *http.Client {
 	t.Helper()
 	repo := "acme/RouteWeaver"
-	archiveName := fmt.Sprintf("routeweaver-%s-linux-amd64.tar.gz", tag)
+	ext := "tar.gz"
+	if goos == "windows" { ext = "zip" }
+	archiveName := fmt.Sprintf("routeweaver-%s-%s-%s.%s", tag, goos, goarch, ext)
 	archiveURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", repo, tag, archiveName)
 	checksumURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/SHA256SUMS", repo, tag)
 	sum := sha256.Sum256(archive)
 	digest := hex.EncodeToString(sum[:])
 	if checksumOverride != "" { digest = checksumOverride }
-	checksumData := []byte(fmt.Sprintf("%s  %s\n", digest, archiveName))
+	checksumData := []byte(fmt.Sprintf("%s  %s\\n", digest, archiveName))
 	if checksums != nil { checksumData = checksums }
 	assets := []Asset{
 		{Name: archiveName, Size: int64(len(archive)), BrowserDownloadURL: archiveURL},
 		{Name: "SHA256SUMS", Size: int64(len(checksumData)), BrowserDownloadURL: checksumURL},
 	}
-	release, err := json.Marshal(Release{TagName:tag,Assets:assets})
+	release, err := json.Marshal(Release{TagName: tag, Assets: assets})
 	if err != nil { t.Fatal(err) }
-	return &http.Client{Transport:roundTripFunc(func(r *http.Request)(*http.Response,error){
+	return &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		var body []byte
 		switch r.URL.String() {
-		case "https://api.github.com/repos/acme/RouteWeaver/releases/latest":
-			body = release
-		case archiveURL:
-			body = archive
-		case checksumURL:
-			body = checksumData
-		default:
-			return nil, fmt.Errorf("unexpected request URL %s",r.URL)
+		case "https://api.github.com/repos/acme/RouteWeaver/releases/latest": body = release
+		case archiveURL: body = archive
+		case checksumURL: body = checksumData
+		default: return nil, fmt.Errorf("unexpected request URL %s", r.URL)
 		}
-		return &http.Response{StatusCode:200,Status:"200 OK",Header:make(http.Header),Body:io.NopCloser(bytes.NewReader(body)),ContentLength:int64(len(body)),Request:r},nil
+		return &http.Response{StatusCode: 200, Status: "200 OK", Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body)), Request: r}, nil
 	})}
 }
-
 func installWindowsTestClient(t *testing.T, tag string, archive []byte) *http.Client {
 	t.Helper()
 	repo := "acme/RouteWeaver"
@@ -158,6 +160,37 @@ func TestReplaceExecutableRejectsSymlinkTarget(t *testing.T) {
 	if string(got)!="trusted" { t.Fatalf("symlink target was modified: %q",got) }
 }
 
+func TestBuiltCLIBinaryCanBeUpdatedAndRolledBackByCLI(t *testing.T) {
+	if runtime.GOOS == "windows" { t.Skip("Windows executable replacement is covered by helper-process E2E") }
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil { t.Fatal(err) }
+	dir := t.TempDir()
+	executable := filepath.Join(dir, "routeweaver")
+	build := func(version string, output string) {
+		t.Helper()
+		cmd := exec.Command("go", "build", "-trimpath", "-ldflags", "-X main.version="+version, "-o", output, "./cmd/routeweaver")
+		cmd.Dir = repoRoot
+		if data, err := cmd.CombinedOutput(); err != nil { t.Fatalf("build CLI %s: %v\\n%s", version, err, data) }
+	}
+	build("v1.1.0", executable)
+	newBinaryPath := filepath.Join(dir, "routeweaver-new")
+	build("v1.2.0", newBinaryPath)
+	newBinary, err := os.ReadFile(newBinaryPath)
+	if err != nil { t.Fatal(err) }
+	archive := makeCLIArchive(t, "v1.2.0", runtime.GOOS, runtime.GOARCH, "routeweaver", newBinary)
+	client := installTestClientForPlatform(t, "v1.2.0", runtime.GOOS, runtime.GOARCH, archive, nil, "")
+	if err := Install(context.Background(), "acme/RouteWeaver", "v1.1.0", executable, runtime.GOOS, runtime.GOARCH, client); err != nil { t.Fatalf("install new CLI binary: %v", err) }
+	versionOutput, err := exec.Command(executable, "version").CombinedOutput()
+	if err != nil { t.Fatalf("run updated CLI: %v\\n%s", err, versionOutput) }
+	if strings.TrimSpace(string(versionOutput)) != "RouteWeaver v1.2.0" { t.Fatalf("updated CLI reported %q", versionOutput) }
+	rollbackOutput, err := exec.Command(executable, "rollback-self-update").CombinedOutput()
+	if err != nil { t.Fatalf("run CLI rollback command: %v\\n%s", err, rollbackOutput) }
+	if !strings.Contains(string(rollbackOutput), "Previous RouteWeaver binary restored") { t.Fatalf("unexpected rollback output: %s", rollbackOutput) }
+	versionOutput, err = exec.Command(executable, "version").CombinedOutput()
+	if err != nil { t.Fatalf("run rolled-back CLI: %v\\n%s", err, versionOutput) }
+	if strings.TrimSpace(string(versionOutput)) != "RouteWeaver v1.1.0" { t.Fatalf("rolled-back CLI reported %q", versionOutput) }
+	if _, err := os.Lstat(executable+".previous"); !os.IsNotExist(err) { t.Fatalf("CLI rollback did not consume backup: %v", err) }
+}
 func TestInstallVerifiesArchiveAndKeepsPreviousBinaryForRollback(t *testing.T) {
 	if runtime.GOOS == "windows" { t.Skip("atomic executable replacement is tested on Unix") }
 	const tag = "v1.2.0"
