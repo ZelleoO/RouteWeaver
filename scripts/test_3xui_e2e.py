@@ -163,14 +163,18 @@ def run_cli(*args: str):
 
 def verify_live_routes():
     checks = [
+        # Overlaps deliberately verify precedence, not just category presence.
         ("domain", "deny.example.net", "block-out", "tcp", "443"),
         ("domain", "vpn.example.net", "vpn-out", "tcp", "443"),
         ("domain", "direct.example.net", "direct-out", "tcp", "443"),
         ("domain", "geo.example.net", "vpn-out", "tcp", "443"),
         ("ip", "198.51.100.1", "block-out", "tcp", "443"),
+        ("ip", "10.42.1.1", "block-out", "tcp", "443"),
         ("ip", "203.0.113.1", "vpn-out", "tcp", "443"),
         ("ip", "192.0.2.1", "direct-out", "tcp", "443"),
         ("ip", "100.64.0.1", "vpn-out", "udp", "443"),
+        ("ip", "2001:db8::1", "vpn-out", "tcp", "443"),
+        ("ip", "fc00::1", "direct-out", "tcp", "443"),
         ("ip", "10.1.2.3", "direct-out", "tcp", "443"),
         ("domain", "example.org", "direct-out", "tcp", "443"),
     ]
