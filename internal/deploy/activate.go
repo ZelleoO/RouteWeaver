@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"os/exec"
+	"strings"
+	"time"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,7 +33,7 @@ type activationJournal struct {
 // Activate replaces one complete Xray directory with a previously validated
 // staging directory. The old directory is retained at backupDir until the
 // operator removes it. All directories must be siblings on one filesystem.
-func Activate(ctx context.Context, activeDir, stageDir, backupDir string, service ServiceController) error {
+func Activate(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary string, service ServiceController) error {
 	if service == nil {
 		return errors.New("service controller is required")
 	}
@@ -45,6 +49,9 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir string, servic
 
 	if err := validateActivationInputs(journal); err != nil {
 		return err
+	}
+	if err := validateBundleWithXray(ctx, journal.StageDir, xrayBinary); err != nil {
+		return fmt.Errorf("staged Xray bundle failed final validation: %w", err)
 	}
 	journalPath := filepath.Join(parent, activationJournalName)
 	if _, err := os.Lstat(journalPath); err == nil {
@@ -107,7 +114,7 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir string, servic
 // the new version was fully activated, it first rechecks health and keeps it
 // only when the service is healthy. A stale lock left by a process crash must
 // be removed manually after confirming that no RouteWeaver process is active.
-func RecoverActivation(ctx context.Context, parent string, service ServiceController) error {
+func RecoverActivation(ctx context.Context, parent, xrayBinary string, service ServiceController) error {
 	if service == nil {
 		return errors.New("service controller is required")
 	}
@@ -154,31 +161,47 @@ func RecoverActivation(ctx context.Context, parent string, service ServiceContro
 		return errors.New("activation journal contains paths outside its parent directory")
 	}
 	if journal.Phase == "complete" {
-		if err := service.Start(ctx); err == nil {
-			if healthErr := service.Health(ctx); healthErr == nil {
-				return os.Remove(journalPath)
+		if err := validateBundleWithXray(ctx, journal.ActiveDir, xrayBinary); err == nil {
+			if err := service.Start(ctx); err == nil {
+				if healthErr := service.Health(ctx); healthErr == nil {
+					return os.Remove(journalPath)
+				}
 			}
 		}
 	}
-	return rollbackActivation(ctx, journalPath, journal, service)
+	return rollbackActivation(ctx, journalPath, journal, xrayBinary, service)
 }
 
 func restoreActivation(ctx context.Context, journalPath string, journal activationJournal, service ServiceController, cause error) error {
-	if rollbackErr := rollbackActivation(ctx, journalPath, journal, service); rollbackErr != nil {
+	if rollbackErr := rollbackActivation(ctx, journalPath, journal, xrayBinary, service); rollbackErr != nil {
 		return errors.Join(cause, fmt.Errorf("automatic rollback failed: %w", rollbackErr))
 	}
 	return cause
 }
 
-func rollbackActivation(ctx context.Context, journalPath string, journal activationJournal, service ServiceController) error {
+func rollbackActivation(ctx context.Context, journalPath string, journal activationJournal, xrayBinary string, service ServiceController) error {
 	var failures []error
+	backupExists := pathExists(journal.BackupDir)
+	if backupExists {
+		if err := validateBundleWithXray(ctx, journal.BackupDir, xrayBinary); err != nil {
+			journal.Phase = "rollback_failed"
+			_ = writeActivationJournal(journalPath, journal)
+			return fmt.Errorf("previous Xray backup failed validation; filesystem was left unchanged: %w", err)
+		}
+	} else if pathExists(journal.ActiveDir) {
+		if err := validateBundleWithXray(ctx, journal.ActiveDir, xrayBinary); err != nil {
+			journal.Phase = "rollback_failed"
+			_ = writeActivationJournal(journalPath, journal)
+			return fmt.Errorf("current Xray bundle failed validation and no backup exists: %w", err)
+		}
+	}
 	if err := service.Stop(ctx); err != nil {
 		journal.Phase = "rollback_failed"
 		_ = writeActivationJournal(journalPath, journal)
 		return fmt.Errorf("stop Xray before rollback; filesystem was left unchanged: %w", err)
 	}
 	activeExists := pathExists(journal.ActiveDir)
-	backupExists := pathExists(journal.BackupDir)
+	backupExists = pathExists(journal.BackupDir)
 	stageExists := pathExists(journal.StageDir)
 
 	if backupExists {
@@ -209,6 +232,39 @@ func rollbackActivation(ctx context.Context, journalPath string, journal activat
 	}
 	if err := os.Remove(journalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove recovered activation journal: %w", err)
+	}
+	return nil
+}
+
+// validateBundleWithXray re-runs the pinned Xray validator immediately before
+// activation or rollback. Validator output is discarded because configs may
+// contain credentials and private keys.
+func validateBundleWithXray(parent context.Context, bundleDir, xrayBinary string) error {
+	binaryInfo, err := os.Lstat(xrayBinary)
+	if err != nil {
+		return fmt.Errorf("inspect Xray binary: %w", err)
+	}
+	if !binaryInfo.Mode().IsRegular() || binaryInfo.Mode()&os.ModeSymlink != 0 {
+		return errors.New("Xray binary must be a regular non-symlink file")
+	}
+	configPath := filepath.Join(bundleDir, "config.json")
+	assetsPath := filepath.Join(bundleDir, "assets")
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, xrayBinary, "run", "-test", "-config", configPath)
+	cmd.Env = make([]string, 0, len(os.Environ())+1)
+	for _, entry := range os.Environ() {
+		if !strings.HasPrefix(entry, "XRAY_LOCATION_ASSET=") {
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	cmd.Env = append(cmd.Env, "XRAY_LOCATION_ASSET="+assetsPath)
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("Xray validation timed out: %w", ctx.Err())
+		}
+		return errors.New("Xray rejected the bundle; validator output was suppressed to protect configuration secrets")
 	}
 	return nil
 }
