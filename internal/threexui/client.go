@@ -34,7 +34,6 @@ type Template struct {
 
 type apiEnvelope struct {
 	Success bool            `json:"success"`
-	Message string          `json:"msg"`
 	Object  json.RawMessage `json:"obj"`
 }
 
@@ -112,10 +111,7 @@ func (c *Client) GetXrayTemplate(ctx context.Context) (Template, error) {
 		return Template{}, errors.New("3x-ui returned an invalid API response")
 	}
 	if !envelope.Success {
-		if envelope.Message == "" {
-			return Template{}, errors.New("3x-ui rejected the Xray template request")
-		}
-		return Template{}, fmt.Errorf("3x-ui rejected the Xray template request: %s", safeMessage(envelope.Message))
+		return Template{}, errors.New("3x-ui rejected the Xray template request")
 	}
 	var object xraySettingsObject
 	if len(envelope.Object) == 0 || string(envelope.Object) == "null" ||
@@ -167,19 +163,5 @@ func (c *Client) GetXrayTemplate(ctx context.Context) (Template, error) {
 		RoutingRuleCount: len(shape.Routing.Rules),
 		OutboundTestURL: object.OutboundTestURL,
 	}, nil
-}
-
-func safeMessage(value string) string {
-	value = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return ' '
-		}
-		return r
-	}, value)
-	value = strings.TrimSpace(value)
-	if len(value) > 240 {
-		value = value[:240]
-	}
-	return value
 }
 
