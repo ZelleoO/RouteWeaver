@@ -1,0 +1,105 @@
+//go:build windows
+
+package updaterhelper
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const (
+	waitObject0 = 0
+	waitTimeout = 258
+	infinite = 0xffffffff
+)
+
+var (
+	kernel32 = syscall.NewLazyDLL("kernel32.dll")
+	openProcess = kernel32.NewProc("OpenProcess")
+	waitForSingleObject = kernel32.NewProc("WaitForSingleObject")
+	closeHandle = kernel32.NewProc("CloseHandle")
+)
+
+func Run(args []string) error {
+	if len(args) != 5 {
+		return errors.New("usage: routeweaver-update-helper <parent-pid> <target.exe> <staged.exe> <target.exe.previous> <ready-file>")
+	}
+	pid, err := strconv.ParseUint(args[0], 10, 32)
+	if err != nil || pid == 0 { return errors.New("invalid parent process ID") }
+	target, err := filepath.Abs(args[1]); if err != nil { return err }
+	stage, err := filepath.Abs(args[2]); if err != nil { return err }
+	backup, err := filepath.Abs(args[3]); if err != nil { return err }
+	ready, err := filepath.Abs(args[4]); if err != nil { return err }
+	dir := filepath.Dir(target)
+	if filepath.Dir(stage) != dir || filepath.Dir(backup) != dir || filepath.Dir(ready) != dir {
+		return errors.New("target, staged binary, backup and readiness file must share one directory")
+	}
+	if filepath.Base(target) != "routeweaver.exe" || filepath.Base(backup) != "routeweaver.exe.previous" ||
+		!strings.HasPrefix(filepath.Base(stage), ".routeweaver-update-") || !strings.HasSuffix(filepath.Base(stage), ".exe") ||
+		!strings.HasPrefix(filepath.Base(ready), ".routeweaver-update-ready-") {
+		return errors.New("unexpected update file names")
+	}
+	if err := requireRegular(target); err != nil { return fmt.Errorf("target: %w", err) }
+	if err := requireRegular(stage); err != nil { return fmt.Errorf("staged binary: %w", err) }
+	if _, err := os.Lstat(backup); err == nil { return errors.New("previous-version backup already exists") } else if !os.IsNotExist(err) { return err }
+	handle, _, callErr := openProcess.Call(0x00100000, 0, uintptr(pid)) // SYNCHRONIZE
+	if handle == 0 { return fmt.Errorf("open parent process: %w", callErr) }
+	defer closeHandle.Call(handle)
+	readyFile, err := os.OpenFile(ready, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil { return fmt.Errorf("create readiness signal: %w", err) }
+	if _, err := readyFile.WriteString("ready\n"); err != nil { readyFile.Close(); return err }
+	if err := readyFile.Sync(); err != nil { readyFile.Close(); return err }
+	if err := readyFile.Close(); err != nil { return err }
+
+	result, _, waitErr := waitForSingleObject.Call(handle, infinite)
+	if result != waitObject0 { return fmt.Errorf("wait for parent process: %w", waitErr) }
+	if err := requireRegular(target); err != nil { return fmt.Errorf("target changed while waiting: %w", err) }
+	if err := requireRegular(stage); err != nil { return fmt.Errorf("staged binary changed while waiting: %w", err) }
+	if _, err := os.Lstat(backup); err == nil { return errors.New("backup appeared while waiting") } else if !os.IsNotExist(err) { return err }
+	if err := os.Rename(target, backup); err != nil { return fmt.Errorf("move current executable to backup: %w", err) }
+	if err := os.Rename(stage, target); err != nil {
+		restoreErr := os.Rename(backup, target)
+		return fmt.Errorf("install staged executable: %w (restore error: %v)", err, restoreErr)
+	}
+	if err := requireRegular(target); err != nil {
+		_ = os.Remove(target)
+		restoreErr := os.Rename(backup, target)
+		return fmt.Errorf("installed executable failed post-check: %w (restore error: %v)", err, restoreErr)
+	}
+	_ = os.Remove(ready)
+	return nil
+}
+
+func requireRegular(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil { return err }
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 1 || info.Size() > 128<<20 {
+		return fmt.Errorf("%s must be a regular non-reparse file with a valid size", filepath.Base(path))
+	}
+	return nil
+}
+
+// Start launches the sidecar helper and waits until it has acquired a process handle.
+func Start(helper, target, stage, backup string, parentPID int) error {
+	dir := filepath.Dir(target)
+	ready := filepath.Join(dir, fmt.Sprintf(".routeweaver-update-ready-%d", time.Now().UnixNano()))
+	cmd := exec.Command(helper, strconv.Itoa(parentPID), target, stage, backup, ready)
+	cmd.Dir = dir
+	if err := cmd.Start(); err != nil { return fmt.Errorf("start update helper: %w", err) }
+	deadline := time.Now().Add(10*time.Second)
+	for time.Now().Before(deadline) {
+		if data, err := os.ReadFile(ready); err == nil && string(data) == "ready\n" { return nil }
+		if cmd.ProcessState != nil { return errors.New("update helper exited before readiness") }
+		time.Sleep(50*time.Millisecond)
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	return errors.New("timed out waiting for update helper readiness")
+}
