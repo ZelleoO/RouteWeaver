@@ -94,9 +94,11 @@ func auditDomainCoverage(domains []string) (singleLabel int, publicSuffixes []st
 		if !strings.Contains(domain, ".") {
 			singleLabel++
 		}
-		suffix, _ := publicsuffix.PublicSuffix(domain)
-		if domain == suffix {
-			publicSuffixes = append(publicSuffixes, domain)
+		if strings.Contains(domain, ".") {
+			suffix, _ := publicsuffix.PublicSuffix(domain)
+			if domain == suffix {
+				publicSuffixes = append(publicSuffixes, domain)
+			}
 		}
 		for i := strings.IndexByte(domain, '.'); i >= 0; {
 			ancestor := domain[i+1:]
