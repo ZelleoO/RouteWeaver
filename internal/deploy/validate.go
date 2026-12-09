@@ -70,18 +70,8 @@ func ValidateConfig(dataRoot, configPath, xrayBinary string) error {
 		if err != nil {
 			return fmt.Errorf("inspect %s: %w", name, err)
 		}
-		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%s must be a regular non-symlink file", name)
-		}
-		if info.Size() > 512<<20 {
-			return fmt.Errorf("%s exceeds 512 MiB", name)
-		}
-		data, err := os.ReadFile(source)
-		if err != nil {
-			return fmt.Errorf("read %s: %w", name, err)
-		}
-		if err := writeNew(filepath.Join(assetDir, name), data, 0o600); err != nil {
-			return err
+		if err := copyBoundedFile(source, filepath.Join(assetDir, name), 512<<20, 0o600); err != nil {
+			return fmt.Errorf("prepare %s for Xray validation: %w", name, err)
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
