@@ -119,7 +119,7 @@ func copyExclusive(source, destination string) error {
 func writeResult(path string, value result) error {
 	valueBytes, err := json.Marshal(value); if err != nil { return err }
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); if err != nil { return err }
-	if _, err := file.Write(append(valueBytes, '\\n')); err != nil { _ = file.Close(); _ = os.Remove(path); return err }
+	if _, err := file.Write(append(valueBytes, '\n')); err != nil { _ = file.Close(); _ = os.Remove(path); return err }
 	if err := file.Sync(); err != nil { _ = file.Close(); _ = os.Remove(path); return err }
 	return file.Close()
 }
