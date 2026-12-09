@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/releasefeed"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
 	"github.com/ZelleoO/RouteWeaver/internal/trafficprobe"
+	"github.com/ZelleoO/RouteWeaver/internal/updater"
 	"github.com/ZelleoO/RouteWeaver/internal/threexui"
 	"github.com/ZelleoO/RouteWeaver/internal/xray"
 )
@@ -106,6 +108,21 @@ func main() {
 		if err := runBuild(sourcesPath, root, policyPath, updateSources); err != nil {
 			fail(err)
 		}
+	case "update-check":
+		repository := "ZelleoO/RouteWeaver"
+		if len(os.Args) == 3 {
+			repository = os.Args[2]
+		} else if len(os.Args) > 3 {
+			usage()
+			os.Exit(2)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		result, err := updater.Check(ctx, repository, version, runtime.GOOS, runtime.GOARCH)
+		if err != nil {
+			fail(err)
+		}
+		printUpdateCheck(os.Stdout, result)
 	case "download-data":
 		repository, root, err := parseDownloadArgs(os.Args[2:])
 		if err != nil {
@@ -744,6 +761,17 @@ func loadRouteAssertions(path string) ([]threexui.RouteAssertion, error) {
 	return file.Checks, nil
 }
 
+func printUpdateCheck(w io.Writer, result updater.Result) {
+	if !result.UpdateAvailable {
+		fmt.Fprintf(w, "RouteWeaver %s is up to date (latest stable: %s).\\n", result.CurrentVersion, result.LatestVersion)
+		return
+	}
+	fmt.Fprintf(w, "RouteWeaver update available: %s -> %s\\n", result.CurrentVersion, result.LatestVersion)
+	fmt.Fprintf(w, "Platform archive: %s (%d bytes)\\n", result.AssetName, result.AssetSize)
+	fmt.Fprintf(w, "Archive URL: %s\\nChecksums: %s\\n", result.AssetURL, result.ChecksumsURL)
+	fmt.Fprintln(w, "Note: SHA256SUMS detects accidental corruption but does not authenticate the publisher.")
+}
+
 func printDownloadResult(w io.Writer, result releasefeed.Result) {
 	fmt.Fprintf(w, "OK: downloaded and verified %s routing data from %s. Files: %d; bytes: %d; bundle: %s\n",
 		result.Tag, result.Repository, result.Files, result.Bytes, result.BundleSHA256)
@@ -765,6 +793,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver verify [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
+	fmt.Fprintln(os.Stderr, "  routeweaver update-check [owner/repo]")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
 	fmt.Fprintln(os.Stderr, "  routeweaver activate-xray --confirm <active-dir> <stage-dir> <new-backup-dir> <xray-binary> <systemd-unit> [traffic-checks.json]")
 	fmt.Fprintln(os.Stderr, "  routeweaver recover-xray --confirm <activation-parent-dir> <xray-binary> <systemd-unit> (rolls back interrupted activation unless completed version is healthy)")
