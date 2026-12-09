@@ -67,7 +67,7 @@ func TestManualOverrideResolvesExternalSourceConflictByPolicyPriority(t *testing
 	}
 }
 
-func TestManualForceVPNDoesNotOverrideHigherPriorityForceDirect(t *testing.T) {
+func TestManualForceVPNHasPriorityOverForceDirect(t *testing.T) {
 	result, err := Build([]SourceData{
 		{SourceID: "manual-force-vpn", Category: "force-vpn", Manual: true, Parsed: sources.ParsedList{Domains: []string{"example.org"}}},
 		{SourceID: "feed-force-direct", Category: "force-direct", Parsed: sources.ParsedList{Domains: []string{"example.org"}}},
