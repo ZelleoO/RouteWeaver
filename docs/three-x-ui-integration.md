@@ -109,3 +109,28 @@ Outbound tags: direct, blocked, proxy
 ```
 
 Это read-only reconnaissance, а не применение политики. Следующий этап — построение diff с явным отказом при конфликтующих пользовательских rules, затем backup/apply/health-check/rollback. До реализации и тестирования rollback никакие write endpoint не вызываются RouteWeaver.
+
+
+## Второй этап: локальный routing preview
+
+Добавлена функция `BuildRoutingPreview` и команда:
+
+```bash
+export ROUTEWEAVER_3XUI_TOKEN='...'
+routeweaver plan-3xui https://panel.example.com/<panel-path> ./build/latest/xray-routing.json ./protected/routeweaver-preview.json
+```
+
+Команда повторно читает текущий template панели, загружает сгенерированный RouteWeaver routing fragment и формирует полный локальный Xray config для предварительной проверки.
+
+Защитные условия:
+
+- существующие пользовательские routing rules приводят к отказу; автоматического merge/reorder пока нет;
+- все outboundTag в новых правилах проверяются по фактическим outbounds панели;
+- остальные поля верхнего уровня и неизвестные поля внутри routing сохраняются;
+- preview создаётся только новым файлом, существующий файл не перезаписывается;
+- файл создаётся с правами 0600 там, где ОС поддерживает POSIX permissions;
+- команда не вызывает API update endpoint и не перезапускает Xray.
+
+**Внимание:** preview содержит полный Xray config и потенциально чувствительные данные клиентов. На Linux сохраняйте его в каталоге с ограниченным доступом. На Windows ACL файла наследуется от родительского каталога — используйте каталог с заранее ограниченными ACL. Не прикладывайте preview к issue, PR или публичным artifacts.
+
+Следующий этап — независимая проверка preview тем же Xray binary/версией панели, затем разработка backup/apply/health-check/rollback. До завершения этого этапа интеграция остаётся read-only.
