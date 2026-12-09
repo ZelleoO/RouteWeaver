@@ -56,4 +56,8 @@ func TestNormalizeDomain(t *testing.T) {
 	if got != "www.example.com" { t.Fatalf("got %q", got) }
 	if _, err := NormalizeDomain("https://example.com/path"); err == nil { t.Fatal("expected URL rejection") }
 	if _, err := NormalizeDomain("192.0.2.1"); err == nil { t.Fatal("expected IP literal rejection") }
+	idn, err := NormalizeDomain("пример.рф")
+	if err != nil { t.Fatal(err) }
+	if idn != "xn--e1afmkfd.xn--p1ai" { t.Fatalf("IDN normalized to %q", idn) }
+	if _, err := NormalizeDomain("service_name.example"); err == nil { t.Fatal("expected underscore rejection") }
 }
