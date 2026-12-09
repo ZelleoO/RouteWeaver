@@ -66,7 +66,7 @@ jobs:
       - name: End-to-end prepare-xray integration with pinned Xray
         run: |
           root="$(mktemp -d)"
-          mkdir -p "$root/data" "$root/stage"
+          mkdir -p "$root/data"
           go run ./internal/deploy/testdata "$root/data" "$root/xray-config.json"
           go build -o "$root/routeweaver" ./cmd/routeweaver
           "$root/routeweaver" prepare-xray "$root/data" "$root/xray-config.json" /tmp/routeweaver-xray/xray "$root/stage"
