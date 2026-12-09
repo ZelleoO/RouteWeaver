@@ -142,8 +142,11 @@ func VerifyLatest(root string) error {
 	if (len(geoSite) > 0) != (manifest.GeoSiteSHA256 != "") || (len(geoIP) > 0) != (manifest.GeoIPSHA256 != "") {
 		return fmt.Errorf("GeoData presence does not match manifest")
 	}
-	if len(geoSite) > 0 && (digestHex(geoSite) != manifest.GeoSiteSHA256 || digestHex(geoIP) != manifest.GeoIPSHA256) {
-		return fmt.Errorf("GeoData digest does not match manifest")
+	if len(geoSite) > 0 && digestHex(geoSite) != manifest.GeoSiteSHA256 {
+		return fmt.Errorf("GeoSite digest does not match manifest")
+	}
+	if len(geoIP) > 0 && digestHex(geoIP) != manifest.GeoIPSHA256 {
+		return fmt.Errorf("GeoIP digest does not match manifest")
 	}
 	return nil
 }
