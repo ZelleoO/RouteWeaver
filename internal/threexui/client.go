@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"net/url"
 	"path"
 	"strings"
 	"time"
@@ -180,3 +181,64 @@ func (c *Client) GetXrayTemplate(ctx context.Context) (Template, error) {
 	}, nil
 }
 
+
+
+// UpdateXrayTemplate writes the complete template using the documented 3x-ui
+// form endpoint. Callers must implement backup, read-after-write verification,
+// runtime checks, and rollback around this low-level operation.
+func (c *Client) UpdateXrayTemplate(ctx context.Context, config []byte, outboundTestURL string) error {
+	if len(config) == 0 || len(config) > 4<<20 || !json.Valid(config) {
+		return errors.New("Xray template must be valid JSON and no larger than 4 MiB")
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(config, &object); err != nil || object == nil {
+		return errors.New("Xray template must be a JSON object")
+	}
+	form := url.Values{}
+	form.Set("xraySetting", string(config))
+	if strings.TrimSpace(outboundTestURL) != "" { form.Set("outboundTestUrl", outboundTestURL) }
+	endpoint := *c.baseURL
+	endpoint.Path = path.Join(endpoint.Path, "panel", "api", "xray", "update")
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), strings.NewReader(form.Encode()))
+	if err != nil { return errors.New("create 3x-ui update request failed") }
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Authorization", "Bearer "+c.token)
+	response, err := c.http.Do(request)
+	if err != nil { return fmt.Errorf("3x-ui update request outcome is uncertain: %w", err) }
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK { return fmt.Errorf("3x-ui update returned HTTP status %d; outcome may be uncertain", response.StatusCode) }
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	if err != nil || len(body) > maxResponseBytes { return errors.New("3x-ui update returned an unreadable or oversized response; outcome is uncertain") }
+	var envelope apiEnvelope
+	if err := json.Unmarshal(body, &envelope); err != nil { return errors.New("3x-ui update returned an invalid response; outcome is uncertain") }
+	if !envelope.Success { return errors.New("3x-ui rejected the Xray update; stored state must be checked") }
+	return nil
+}
+
+// RuntimeStatus returns only the Xray process state from the panel status API.
+// It deliberately discards all other status fields and diagnostic text.
+func (c *Client) RuntimeStatus(ctx context.Context) (string, error) {
+	endpoint := *c.baseURL
+	endpoint.Path = path.Join(endpoint.Path, "panel", "api", "server", "status")
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	if err != nil { return "", errors.New("create 3x-ui status request failed") }
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Authorization", "Bearer "+c.token)
+	response, err := c.http.Do(request)
+	if err != nil { return "", errors.New("request 3x-ui runtime status failed") }
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK { return "", fmt.Errorf("3x-ui status returned HTTP status %d", response.StatusCode) }
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	if err != nil || len(body) > maxResponseBytes { return "", errors.New("3x-ui status response is unreadable or oversized") }
+	var envelope struct {
+		Success bool `json:"success"`
+		Object struct {
+			Xray struct { State string `json:"state"` } `json:"xray"`
+		} `json:"obj"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil || !envelope.Success { return "", errors.New("3x-ui returned an invalid runtime status") }
+	state := strings.ToLower(strings.TrimSpace(envelope.Object.Xray.State))
+	if state != "running" && state != "stop" && state != "error" { return "", errors.New("3x-ui runtime status contains an unknown Xray state") }
+	return state, nil
+}
