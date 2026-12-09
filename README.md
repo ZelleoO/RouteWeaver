@@ -74,6 +74,10 @@ go run ./cmd/routeweaver version
 go run ./cmd/routeweaver validate-config
 go run ./cmd/routeweaver validate-sources
 go run ./cmd/routeweaver validate-lists
+# Проверка и объяснение маршрута по собственной policy.yaml
+go run ./cmd/routeweaver validate-lists config/policy.yaml
+go run ./cmd/routeweaver explain domain example.com config/policy.yaml
+go run ./cmd/routeweaver explain ip 1.1.1.1 config/policy.yaml
 
 # Read-only inspection of an existing 3x-ui Xray template (HTTPS + Bearer token)
 # ROUTEWEAVER_3XUI_TOKEN must be set in the environment
