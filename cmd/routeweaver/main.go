@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -138,6 +139,44 @@ func main() {
 		fmt.Printf("OK: connected to 3x-ui. Inbounds: %d; outbounds: %d; existing routing rules: %d\\n",
 			template.InboundCount, len(template.OutboundTags), template.RoutingRuleCount)
 		fmt.Printf("Outbound tags: %s\\n", strings.Join(template.OutboundTags, ", "))
+	case "plan-3xui":
+		if len(os.Args) != 5 {
+			usage()
+			os.Exit(2)
+		}
+		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
+		client, err := threexui.NewClient(os.Args[2], token, nil)
+		if err != nil {
+			fail(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		template, err := client.GetXrayTemplate(ctx)
+		if err != nil {
+			fail(err)
+		}
+		routingPath := os.Args[3]
+		routingInfo, err := os.Lstat(routingPath)
+		if err != nil {
+			fail(fmt.Errorf("inspect generated routing file: %w", err))
+		}
+		if !routingInfo.Mode().IsRegular() || routingInfo.Mode()&os.ModeSymlink != 0 || routingInfo.Size() > 32<<20 {
+			fail(errors.New("generated routing file must be a regular non-symlink file no larger than 32 MiB"))
+		}
+		generated, err := os.ReadFile(routingPath)
+		if err != nil {
+			fail(fmt.Errorf("read generated routing file: %w", err))
+		}
+		preview, err := threexui.BuildRoutingPreview(template, generated)
+		if err != nil {
+			fail(err)
+		}
+		outputPath, err := writePrivatePreview(os.Args[4], preview.Config)
+		if err != nil {
+			fail(err)
+		}
+		fmt.Printf("OK: read-only 3x-ui preview created: %s\\nRules added: %d; outbounds: %s\\nNo changes were sent to the panel. Protect this file: it contains the full Xray config.\\n",
+			outputPath, preview.AddedRules, strings.Join(preview.OutboundTags, ", "))
 	case "prepare-xray":
 		if len(os.Args) != 6 { usage(); os.Exit(2) }
 		if err := deploy.Prepare(os.Args[2], os.Args[3], os.Args[4], os.Args[5]); err != nil { fail(err) }
@@ -348,6 +387,46 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 	return nil
 }
 
+func writePrivatePreview(path string, data []byte) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve preview output path: %w", err)
+	}
+	parent := filepath.Dir(absolute)
+	parentInfo, err := os.Lstat(parent)
+	if err != nil {
+		return "", fmt.Errorf("preview output directory: %w", err)
+	}
+	if !parentInfo.IsDir() || parentInfo.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New("preview output parent must be a real directory")
+	}
+	file, err := os.OpenFile(absolute, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", fmt.Errorf("create preview file without overwriting existing files: %w", err)
+	}
+	complete := false
+	defer func() {
+		_ = file.Close()
+		if !complete {
+			_ = os.Remove(absolute)
+		}
+	}()
+	if err := file.Chmod(0o600); err != nil {
+		return "", fmt.Errorf("restrict preview file permissions: %w", err)
+	}
+	if _, err := file.Write(data); err != nil {
+		return "", fmt.Errorf("write preview file: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		return "", fmt.Errorf("sync preview file: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return "", fmt.Errorf("close preview file: %w", err)
+	}
+	complete = true
+	return absolute, nil
+}
+
 func printDownloadResult(w io.Writer, result releasefeed.Result) {
 	fmt.Fprintf(w, "OK: downloaded and verified %s routing data from %s. Files: %d; bytes: %d; bundle: %s\n",
 		result.Tag, result.Repository, result.Files, result.Bytes, result.BundleSHA256)
@@ -371,6 +450,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
 	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <https-panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
+	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <https-panel-base-url> <xray-routing.json> <new-preview.json> (read-only)")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
 }
