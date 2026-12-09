@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -228,7 +229,7 @@ func replaceExecutable(executablePath string, replacement []byte) error {
 	if currentInfo.Size() < 1 || currentInfo.Size() > maxExtractedBinarySize {
 		return fmt.Errorf("current executable has an invalid or excessive size")
 	}
-	if currentInfo.Mode().Perm()&0o111 == 0 {
+	if runtime.GOOS != "windows" && currentInfo.Mode().Perm()&0o111 == 0 {
 		return fmt.Errorf("current executable has no execute permission")
 	}
 	backupPath := absolute + ".previous"
