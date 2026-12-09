@@ -122,12 +122,16 @@ jobs:
               -trimpath \
               -ldflags="-s -w -X main.version=$version" \
               -o "$output" ./cmd/routeweaver
+            if [ "$goos" = "windows" ]; then
+              CGO_ENABLED=0 GOOS=windows GOARCH="$goarch" go build -trimpath -ldflags="-s -w" -o "/tmp/routeweaver-release/$name/routeweaver-update-helper.exe" ./cmd/routeweaver-update-helper
+            fi
             cp README.md LICENSE NOTICE "/tmp/routeweaver-release/$name/"
             cp -R docs config "/tmp/routeweaver-release/$name/"
             if [ "$goos" = "windows" ]; then
               (cd /tmp/routeweaver-release && zip -qr "$name.zip" "$name")
               unzip -Z1 "/tmp/routeweaver-release/$name.zip" > "/tmp/routeweaver-release/$name.entries"
               grep -F -x "$name/routeweaver.exe" "/tmp/routeweaver-release/$name.entries" > /dev/null
+              grep -F -x "$name/routeweaver-update-helper.exe" "/tmp/routeweaver-release/$name.entries" > /dev/null
               grep -F -x "$name/NOTICE" "/tmp/routeweaver-release/$name.entries" > /dev/null
             else
               tar -C /tmp/routeweaver-release -czf "/tmp/routeweaver-release/$name.tar.gz" "$name"
