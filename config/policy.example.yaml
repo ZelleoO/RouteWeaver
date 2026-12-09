@@ -26,3 +26,19 @@ policy:
 private_networks:
   ipv4: ["0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4"]
   ipv6: ["::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8"]
+
+# Optional Xray DNS policy. Uncomment only after reviewing your existing DNS block.
+# Xray internal DNS upstream traffic is routed through the selected outbound.
+# DNS fallback to the system resolver is disabled automatically (fail-closed).
+# Use IP-literal upstream addresses to avoid bootstrap DNS recursion.
+# Xray quic+local mode bypasses routing; routed DoQ is intentionally unsupported.
+# dns:
+#   route: "vpn"
+#   tag: "routeweaver-dns"
+#   query_strategy: "UseIP"
+#   replace_existing: false
+#   servers:
+#     - address: "https://1.1.1.1/dns-query"
+#       timeout_ms: 4000
+#     - address: "tls://1.1.1.1:853"
+#       timeout_ms: 4000

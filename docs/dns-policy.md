@@ -1,52 +1,54 @@
 # DNS-политика и проверки утечек
 
-RouteWeaver не является DNS-сервером и не заменяет AdGuard Home. Он генерирует согласованный с Xray DNS-блок и явное правило маршрутизации DNS-upstream через выбранный outbound.
+RouteWeaver не является DNS-сервером и не заменяет AdGuard Home. При наличии секции `dns` в policy Builder генерирует Xray `dns` object и отдельное routing rule для внутренних DNS-запросов Xray.
 
-## Поддерживаемые routed upstream
-
-В необязательном разделе `dns` файла policy можно задать:
+## Пример
 
 ```yaml
 dns:
-  route: vpn
-  tag: routeweaver-dns
+  route: vpn                 # vpn или direct
+  tag: routeweaver-dns        # уникальный tag для inboundTag
   query_strategy: UseIP
+  replace_existing: false
   servers:
     - address: "https://1.1.1.1/dns-query"
       timeout_ms: 4000
+    - address: "tls://1.1.1.1:853"
 ```
 
-Поддерживаются режимы встроенного DNS Xray, которые проходят через routing:
-- UDP: IP literal, например `1.1.1.1` (порт по умолчанию 53; можно задать `port`).
-- TCP: `tcp://1.1.1.1:53`.
-- DoH: `https://1.1.1.1/dns-query`.
+- Xray получает `dns.tag`; RouteWeaver создаёт первое routing rule с `inboundTag` этого значения.
+- `route: vpn` направляет upstream DNS через VPN outbound. `route: direct` явно направляет его через DIRECT.
+- `disableFallback` автоматически включён: при отказе настроенных upstream Xray не должен незаметно переходить на системный DNS resolver.
+- Если исходный Xray config уже содержит `dns` block, Prepare откажется его перезаписывать, пока `replace_existing: true` явно не задано.
+- DNS policy отсутствует по умолчанию: существующий DNS config сохраняется без изменений.
 
-IP literal для upstream обязателен, чтобы bootstrap не зависел от DNS, который настраивается этой же политикой. Для DoH требуется IP endpoint с действительным TLS-сертификатом/SAN.
+## Поддерживаемые upstream
 
-Xray использует `dns.tag` как внутренний inbound tag; RouteWeaver добавляет первое routing rule с `inboundTag`, направляющее эти запросы через явно выбранный DIRECT или VPN outbound. VPN-направленный DNS не должен иметь альтернативный DIRECT fallback.
+- UDP: IP literal, стандартный порт 53 или `port` в policy.
+- TCP: `tcp://IP:port`.
+- DNS over TLS: `tls://IP:port`.
+- DNS over HTTPS: `https://IP/path`.
 
-## Не поддерживаемые режимы
+Для upstream используйте IP-literal addresses, чтобы не создавать bootstrap DNS recursion. DNS server hostnames намеренно не принимаются без отдельного bootstrap design.
 
-- DoT (`tls://`) не поддерживается встроенным DNS upstream parser Xray; RouteWeaver отклоняет этот scheme вместо генерации заведомо невалидного конфига.
-- DoQ (`quic+local://`) в Xray является local mode и обходит routing component. Поэтому он несовместим с требованием явно направлять DNS через выбранный outbound и отклоняется.
-- `https+local://` и `tcp+local://` также обходят routing и не принимаются в routed policy.
+**DoQ не включён в routed DNS policy.** Документация Xray описывает `quic+local://` как local mode, который обходит обычную routing system. RouteWeaver не будет выдавать такой режим за DNS-over-QUIC через VPN. QUIC как транспорт пользовательского трафика проверяется отдельно.
 
-См. [официальную документацию Xray DNS](https://xtls.github.io/en/config/dns.html).
+## Что именно покрывает policy
 
-## Безопасность merge
+Эта секция управляет upstream для встроенного DNS resolver Xray. Она сама по себе не перехватывает все DNS-запросы приложений, которые используют собственный resolver, DoH или прямые IP-адреса. Для полной защиты нужно направить клиентские DNS-запросы в Xray DNS и проверить поведение конкретных приложений.
 
-Для обычного Xray `prepare-xray` не перезаписывает существующий DNS-блок без явного `dns.replace_existing: true`. При подтверждённой замене заменяется весь DNS object, поэтому до включения параметра нужно вручную перенести нужные hosts, servers и прочие параметры. DNS tag не может совпадать с существующим inbound tag или зарезервированным tag `api`.
+## Матрица тестирования
 
-3x-ui guarded preview/apply пока не поддерживает generated DNS object. Если policy включает `dns`, preview завершится явной ошибкой вместо того, чтобы молча отбросить DNS-блок. Используй обычный Xray `prepare-xray` или настрой DNS вручную в 3x-ui. Существующий DNS object панели не перезаписывается.
-
-## Матрица проверок
-
-| Сценарий | Что подтверждать |
+| Сценарий | Что проверяем |
 |---|---|
-| DNS UDP/TCP/DoH | Запросы проходят через выбранный outbound, без неожиданного fallback |
-| Прямой IPv4/IPv6 | Проверка IP-маршрута без DNS |
-| Domain + resolved IP | Соответствие доменного правила и фактического соединения |
-| VPN unavailable | DNS-upstream, настроенный через VPN, не должен уходить в DIRECT |
-| QUIC приложения | Реальный QUIC handshake проверяется отдельно от DNS-over-QUIC |
+| DNS UDP/TCP | Резолвинг и выбранный outbound для DNS upstream |
+| DoH | HTTPS DNS upstream и выбранный outbound |
+| DoT | TLS DNS upstream и выбранный outbound |
+| DNS tag | Внутренние DNS-запросы совпадают с первым inboundTag rule |
+| Existing DNS block | Prepare сохраняет исходный блок или требует явный replace_existing |
+| VPN unavailable | Нет fallback на системный resolver или DIRECT |
+| QUIC | Отдельный UDP/QUIC handshake test; не подменять его DNS DoQ |
 
-DoH, DoT и DoQ нельзя считать взаимозаменяемыми. DNS policy не доказывает, что доменное имя будет известно Xray для каждого соединения: нужны отдельные проверки sniffing, DNS mapping, кеширования, приложений с собственным DNS и соединений по IP. Настоящие внешние egress и DNS leak проверки не заменяются `xray -test`.
+## Ограничения
+
+Локальный Xray `-test` проверяет синтаксис и совместимость конфигурации, но не подтверждает доступность публичного upstream, отсутствие DNS leaks, внешний IP, QUIC handshake или поведение приложений. Эти проверки требуют контролируемых внешних endpoint-ов и реального тестового Xray окружения.

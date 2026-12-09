@@ -28,7 +28,7 @@ type DNSConfigServer struct {
 func GenerateDNS(policy config.DNSPolicy) DNSConfig {
 	result:=DNSConfig{
 		Tag:policy.Tag, QueryStrategy:policy.QueryStrategy,
-		DisableCache:policy.DisableCache, DisableFallback:policy.DisableFallback,
+		DisableCache:policy.DisableCache, DisableFallback:true,
 		DisableFallbackIfMatch:policy.DisableFallbackIfMatch,
 		EnableParallelQuery:policy.EnableParallelQuery,
 		Servers:make([]DNSConfigServer,0,len(policy.Servers)),

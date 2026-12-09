@@ -43,8 +43,8 @@
 - [x] Реализовать отдельный Windows self-update helper и проверить production updater.Install/updater.Rollback lifecycle на реально запущенном executable.
 - [ ] Усилить provenance CLI releases: подпись/attestation и проверяемый источник доверия. SHA256SUMS из того же Release обнаруживает повреждение, но не аутентифицирует издателя.
 - [ ] Закрыть production-интеграцию Xray/3x-ui: расширить deployment matrix, проверить реальные DIRECT/VPN egress, DNS, DNS leaks и QUIC; сохранить безопасный отказ при несовместимых unmanaged rules.
-- [ ] Реализовать полный DNS policy/config generation либо явно ограничить v1 обещание текущими DNS routing capabilities.
-- [ ] Проверить публичные DNS upstream, DoQ, реальный QUIC handshake и внешнее поведение IPOnDemand.
+- [x] Реализовать ограниченный Xray DNS policy/config generation: UDP/TCP/DoT/DoH upstream, inboundTag routing через DIRECT/VPN, явный guard существующего DNS block и fail-closed system-DNS fallback. DoQ и app-wide DNS interception остаются вне обещаний v1.
+- [ ] Проверить доступность публичных DNS upstream, DNS leaks, реальный QUIC handshake и внешнее поведение IPOnDemand. DoQ intentionally unsupported in routed DNS policy.
 - [ ] Проверить отсутствие секретов, непроверенных сторонних данных и файлов рабочего состояния в Release.
 - [ ] Только после прохождения обязательных критериев создать стабильный тег v1.0.0.
 
@@ -55,47 +55,25 @@
 - Windows self-update поддерживается через helper; helper должен находиться рядом с CLI. Старые установки без helper требуют однократного ручного обновления полным каталогом. Linux и Windows updater lifecycle E2E прошли; macOS lifecycle CI пока queued.
 - Реальные опубликованные prerelease CLI archives и clean-machine install/update/rollback ещё не проверены.
 - SHA256SUMS загружается с того же GitHub Release, что и архив; это не подпись издателя и не независимая attestation.
-- RouteWeaver не генерирует полный DNS-блок Xray и не заменяет DNS-сервер.
+- RouteWeaver генерирует optional Xray DNS block и маршрутизирует встроенный Xray DNS resolver через выбранный outbound. Это не перехватывает автоматически все DNS-запросы приложений. DoQ не поддерживается в routed DNS policy: Xray quic+local mode обходит routing system.
 - Обычный Xray guarded activation ограничен Linux/systemd. Не закрыты другие init systems/OS, отдельные service user/group сценарии, backup systemd unit и Xray binary, а также полные DNS/QUIC/egress проверки.
 - 3x-ui apply остаётся экспериментальным: E2E подтверждён только на 3x-ui 3.12.0 + Xray-core 26.11.9. API не предоставляет compare-and-swap; неизвестные/unmanaged rules нельзя автоматически удалять или переписывать.
 - routeTest и локальный traffic harness подтверждают выбор outbound в проверенных сценариях, но не заменяют внешнюю доставку трафика, проверку публичного IP, DNS leaks, QUIC handshake или throughput.
 
 ## Последняя проверка GitHub
 
-Проверенный HEAD ветки `release/v1.0.0-prep`: `9f3a51127b679caaf24e046adfe0bbf5947d802d300c3ddfceadea3c74d079d5`.
+Проверенный HEAD ветки `release/v1.0.0-prep`: `b582d509e5145d7465b31f53708ef19866a6ffb3abece784446d8fb7a5a085e9`.
 
-Для этого HEAD GitHub Actions:
-- Go Test push run #1317: Linux Test job SUCCESS, включая actionlint, publisher behavior tests, Go tests/vet/build, CLI smoke, Xray-core routing validation, prepare-xray integration и cross-platform release packaging.
-- Windows tests в Go Test push run #1317: SUCCESS, включая Go tests/vet/build, CLI smoke и `scripts/test_windows_updater.ps1`. Скрипт вызывает production `updater.Install`/`updater.Rollback`, заменяет реально запущенный executable и проверяет восстановление предыдущей версии.
-- Antifilter read-only audit в Go Test push run #1317: SUCCESS; это технический аудит, не разрешение на распространение данных.
-- macOS updater lifecycle job в Go Test push run #1317: QUEUED на момент проверки; не считать успешным до завершения.
-- PR Go Test run #1318: QUEUED на момент проверки.
-- PR 3x-ui isolated E2E run #421: SUCCESS, pinned 3x-ui 3.12.0 + Xray-core 26.11.9, включая live panel API, guarded apply и active routing assertions.
-- PR Antifilter parser audit run #535: SUCCESS.
+Для этого HEAD:
+- Go Test push run #48415042164: Go tests, vet, build, CLI smoke, actionlint, Xray-core routing validation, prepare-xray integration с сгенерированным DNS block и cross-platform release packaging — SUCCESS.
+- Windows tests в Go Test run #48415042164: SUCCESS, включая production updater.Install/updater.Rollback E2E на реально запущенном/заблокированном executable.
+- macOS updater lifecycle job: QUEUED на момент записи; не считать успешным до завершения.
+- Antifilter read-only audit PR run #48415056630: SUCCESS; это не является разрешением на распространение данных.
+- isolated 3x-ui E2E: для предыдущего checkpoint 3.12.0 + Xray-core 26.11.9 SUCCESS; повторная проверка текущего HEAD выполняется.
 
-### Реализованные lifecycle-проверки
+Эти результаты подтверждают synthetic updater/release fixtures и конкретные CI-сценарии. Они не подтверждают реальные опубликованные prerelease CLI archives, production routing-data Release, права на распространение feeds, внешние DIRECT/VPN egress, DNS leak или QUIC handshake.
 
-- Windows helper использует отдельный процесс, readiness handshake, ожидание завершения родительского процесса, проверку SHA-256 staged binary, backup `.previous`, сохранение заменённой версии в `.failed` при rollback и result JSON.
-- Windows E2E проверяет замену реально запущенного/заблокированного executable через production updater API.
-- Linux integration test собирает две реальные версии CLI, обновляет бинарник через synthetic Release fixture, запускает новую версию, вызывает CLI rollback и проверяет восстановление старой версии.
-- Synthetic routing-data Release lifecycle проходит через production publisher script (fake `gh`), production downloader, повторное обновление и отказ от повреждённого нового Release с сохранением LKG.
-
-Эти тесты не равны проверке реальных опубликованных prerelease archives или production routing-data Release.
-
-## Открытые release gates
-
-- Подтвердить права на публичное распространение и коммерческое использование каждого production feed; неподтверждённые источники не включать.
-- Подготовить рабочий production `config/sources.yaml` только из допущенных источников.
-- Провести routing-data Release lifecycle на реальных разрешённых данных, включая повторное обновление и LKG recovery.
-- Проверить clean install/update/rollback на реальных prerelease archives для Linux, macOS и Windows.
-- Дождаться успешного macOS updater lifecycle CI.
-- Усилить provenance CLI releases независимой подписью/attestation; SHA256SUMS из того же Release не аутентифицирует издателя.
-- Закрыть реальные DIRECT/VPN egress, внешний IP, DNS leak, публичные DNS upstream, DoQ и QUIC handshake.
-- Реализовать DNS policy/config generation либо явно ограничить v1 обещания.
-- Расширить Xray deployment matrix и 3x-ui/Xray compatibility; сохранить экспериментальный статус 3x-ui apply вне подтверждённой версии.
-- Проверить отсутствие секретов, непроверенных сторонних данных и файлов рабочего состояния в Release.
-
-Production feeds остаются выключенными; реальный routing-data Release не опубликован. RouteWeaver не генерирует полный DNS-блок Xray и не заменяет DNS-сервер. Обычный Xray guarded activation подтверждён только для Linux/systemd. 3x-ui apply подтверждён E2E только на 3x-ui 3.12.0 + Xray-core 26.11.9; API не предоставляет compare-and-swap и неизвестные unmanaged rules нельзя автоматически переписывать.
+Production feeds остаются выключенными до подтверждения прав на распространение. Реальный routing-data Release не опубликован. Внешние DNS/egress/QUIC проверки остаются открытыми. 3x-ui apply остаётся экспериментальным и подтверждён только на одной закреплённой версии панели и Xray-core.
 
 PR #1 остаётся открытым и не слитым; `main` не изменялась. Stable Release и production deployment не выполнялись.
 

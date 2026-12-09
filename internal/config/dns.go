@@ -14,7 +14,6 @@ type DNSPolicy struct {
 	Tag string `yaml:"tag"`
 	QueryStrategy string `yaml:"query_strategy,omitempty"`
 	DisableCache bool `yaml:"disable_cache,omitempty"`
-	DisableFallback bool `yaml:"disable_fallback,omitempty"`
 	DisableFallbackIfMatch bool `yaml:"disable_fallback_if_match,omitempty"`
 	EnableParallelQuery bool `yaml:"enable_parallel_query,omitempty"`
 	ReplaceExisting bool `yaml:"replace_existing,omitempty"`

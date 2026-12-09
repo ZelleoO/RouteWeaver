@@ -125,6 +125,7 @@ func TestGenerateRoutingAddsDNSConfigAndHighestPriorityRoute(t *testing.T) {
 	var fragment RoutingFragment
 	if err := json.Unmarshal(encoded, &fragment); err != nil { t.Fatal(err) }
 	if fragment.DNS == nil || fragment.DNS.Tag != "routeweaver-dns" || len(fragment.DNS.Servers) != 1 { t.Fatalf("unexpected DNS config: %+v", fragment.DNS) }
+	if !fragment.DNS.DisableFallback { t.Fatal("generated DNS policy must fail closed instead of falling back to system DNS") }
 	if len(fragment.Routing.Rules) == 0 { t.Fatal("DNS routing rule is missing") }
 	first := fragment.Routing.Rules[0]
 	if first.RuleTag != "rw-dns-upstream" || len(first.InboundTag) != 1 || first.InboundTag[0] != "routeweaver-dns" || first.OutboundTag != "exit-out" {
