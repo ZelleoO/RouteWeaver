@@ -23,7 +23,7 @@ type SourceState struct {
 func SaveSourceState(root string, sourceID, category, format string, snapshot SavedSnapshot, parsed ParsedList) error {
 	if !safeSourceID.MatchString(sourceID) || validateParsedStats(parsed) != nil ||
 		!validStateCategory(category) || !validStateFormat(format) ||
-		!validSHA256(snapshot.Metadata.SHA256) {
+		!validSHA256(snapshot.Metadata.SHA256) || !validStateTimestamp(snapshot.Metadata.Downloaded) {
 		return fmt.Errorf("invalid source state identity, hash or parsed data")
 	}
 	if err := validateParsedCategory(category, parsed); err != nil {
@@ -63,7 +63,7 @@ func LoadSourceState(root, sourceID string) (SourceState, error) {
 	}
 	if state.SchemaVersion != "1.0" || state.SourceID != sourceID ||
 		!validStateCategory(state.Category) || !validStateFormat(state.Format) ||
-		!validSHA256(state.RawSHA256) || validateParsedStats(state.Parsed) != nil ||
+		!validSHA256(state.RawSHA256) || !validStateTimestamp(state.UpdatedAt) || validateParsedStats(state.Parsed) != nil ||
 		validateParsedCategory(state.Category, state.Parsed) != nil {
 		return SourceState{}, fmt.Errorf("previous source state is invalid or incomplete")
 	}
@@ -73,11 +73,18 @@ func LoadSourceState(root, sourceID string) (SourceState, error) {
 func validateParsedStats(parsed ParsedList) error {
 	unique := len(parsed.Domains) + len(parsed.Prefixes)
 	if parsed.Stats.InputEntries <= 0 || parsed.Stats.UniqueEntries <= 0 ||
-		parsed.Stats.Duplicates < 0 || parsed.Stats.UniqueEntries != unique ||
-		parsed.Stats.InputEntries != parsed.Stats.UniqueEntries+parsed.Stats.Duplicates {
+		parsed.Stats.Duplicates < 0 || parsed.Stats.RejectedEntries < 0 || parsed.Stats.UniqueEntries != unique ||
+		parsed.Stats.InputEntries != parsed.Stats.UniqueEntries+parsed.Stats.Duplicates+parsed.Stats.RejectedEntries {
 		return fmt.Errorf("parsed source statistics do not match stored entries")
 	}
 	return nil
+}
+
+// validStateTimestamp rejects missing or implausibly future timestamps. A small
+// clock-skew allowance keeps states written by slightly skewed hosts usable,
+// while preventing corrupt future dates from suppressing source refreshes.
+func validStateTimestamp(value time.Time) bool {
+	return !value.IsZero() && !value.After(time.Now().Add(5*time.Minute))
 }
 
 func validSHA256(value string) bool {

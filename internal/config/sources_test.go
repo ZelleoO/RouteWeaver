@@ -24,6 +24,13 @@ sources:
       name: "CC0-1.0"
       url: "https://example.org/license"
       redistribution_allowed: true
+      commercial_use_allowed: true
+      share_alike: false
+      evidence:
+        type: "explicit-data-license"
+        url: "https://example.org/data-license"
+        scope: "feed-data"
+        reviewed_at: "2026-12-09"
       attribution_required: false
 `
 
@@ -31,6 +38,10 @@ func TestDecodeSourceFile(t *testing.T) {
 	got, err := DecodeSourceFile(strings.NewReader(validSources))
 	if err != nil { t.Fatal(err) }
 	if len(got.Sources) != 1 || got.Sources[0].ID != "feed-one" { t.Fatalf("unexpected source data: %+v", got.Sources) }
+	license := got.Sources[0].License
+	if license.CommercialUseAllowed == nil || !*license.CommercialUseAllowed || license.ShareAlike == nil || *license.ShareAlike {
+		t.Fatalf("source license reuse terms were not decoded: %+v", license)
+	}
 }
 
 func TestDecodeSourceFileRejectsEnabledUnlicensedSource(t *testing.T) {
@@ -92,5 +103,135 @@ func TestDecodeSourceFileRejectsInvalidQualityThresholds(t *testing.T) {
 	input = strings.Replace(validSources, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    max_change_percent: 1001", 1)
 	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
 		t.Fatal("expected excessive max_change_percent to be rejected")
+	}
+}
+
+
+func TestDecodeSourceFileRejectsRedistributionWithoutFeedEvidence(t *testing.T) {
+	input := strings.Replace(validSources, `      evidence:
+        type: "explicit-data-license"
+        url: "https://example.org/data-license"
+        scope: "feed-data"
+        reviewed_at: "2026-12-09"
+`, "", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected redistribution evidence requirement")
+	}
+}
+
+func TestDecodeSourceFileRejectsRepositoryCodeOnlyEvidence(t *testing.T) {
+	input := strings.Replace(validSources, `scope: "feed-data"`, `scope: "repository-code"`, 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("repository code license must not authorize feed data redistribution")
+	}
+}
+
+func TestDecodeSourceFileRejectsInvalidEvidenceType(t *testing.T) {
+	input := strings.Replace(validSources, `type: "explicit-data-license"`, `type: "repository-license"`, 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected invalid evidence type rejection")
+	}
+}
+
+func TestDecodeSourceFileRejectsInsecureEvidenceURL(t *testing.T) {
+	input := strings.Replace(validSources, "https://example.org/data-license", "http://example.org/data-license", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected insecure evidence URL rejection")
+	}
+}
+
+func TestDecodeSourceFileRejectsMissingEvidenceReviewDate(t *testing.T) {
+	input := strings.Replace(validSources, `        reviewed_at: "2026-12-09"
+`, "", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected evidence review date requirement")
+	}
+}
+
+func TestDecodeSourceFileAcceptsWrittenPermissionEvidence(t *testing.T) {
+	input := strings.Replace(validSources, `type: "explicit-data-license"`, `type: "written-permission"`, 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err != nil {
+		t.Fatalf("expected written permission evidence to be accepted: %v", err)
+	}
+}
+
+func TestDecodeSourceFileAcceptsEnabledSourceWithFeedEvidence(t *testing.T) {
+	input := strings.Replace(validSources, "enabled: false", "enabled: true", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err != nil {
+		t.Fatalf("enabled source with feed-specific evidence should be accepted: %v", err)
+	}
+}
+
+func TestDecodeSourceFileRejectsHTTPExplicitDataLicenseURL(t *testing.T) {
+	input := strings.Replace(validSources, "https://example.org/license", "http://example.org/license", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("explicit data license URL must use HTTPS")
+	}
+}
+
+func TestDecodeSourceFileRejectsInvalidEvidenceReviewDate(t *testing.T) {
+	input := strings.Replace(validSources, "2026-12-09", "09-12-2026", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected invalid evidence review date rejection")
+	}
+}
+
+func TestDecodeSourceFileAcceptsExplicitBoundedInvalidEntrySkip(t *testing.T) {
+	input := strings.Replace(validSources, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    invalid_entries: \"skip\"\n    max_invalid_entries: 2500\n    max_invalid_percent: 0.2", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err != nil {
+		t.Fatalf("expected bounded skip policy to validate: %v", err)
+	}
+}
+
+func TestDecodeSourceFileRejectsSkipWithoutBothLimits(t *testing.T) {
+	input := strings.Replace(validSources, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    invalid_entries: \"skip\"\n    max_invalid_entries: 2500", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("skip policy must require both absolute and percentage limits")
+	}
+}
+
+func TestDecodeSourceFileRejectsSkipForNonDomainFormat(t *testing.T) {
+	input := strings.Replace(validSources, "format: \"domain-list\"", "format: \"ip-list\"", 1)
+	input = strings.Replace(input, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    invalid_entries: \"skip\"\n    max_invalid_entries: 10\n    max_invalid_percent: 0.1", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("skip policy must be limited to domain-list sources")
+	}
+}
+
+func TestDecodeSourceFileRejectsInvalidEntrySkipAboveOnePercent(t *testing.T) {
+	input := strings.Replace(validSources, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    invalid_entries: \"skip\"\n    max_invalid_entries: 10\n    max_invalid_percent: 1.01", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("skip policy must not allow an invalid-entry rate above one percent")
+	}
+}
+
+
+func TestDecodeSourceFileRequiresExplicitCommercialAndShareAlikeTerms(t *testing.T) {
+	input := strings.Replace(validSources, "      commercial_use_allowed: true\n", "", 1)
+	input = strings.Replace(input, "enabled: false", "enabled: true", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("enabled source must declare commercial-use permission")
+	}
+
+	input = strings.Replace(validSources, "      share_alike: false\n", "", 1)
+	input = strings.Replace(input, "enabled: false", "enabled: true", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("enabled source must declare share-alike status")
+	}
+}
+
+func TestDecodeSourceFileRejectsNonCommercialEnabledSource(t *testing.T) {
+	input := strings.Replace(validSources, "enabled: false", "enabled: true", 1)
+	input = strings.Replace(input, "commercial_use_allowed: true", "commercial_use_allowed: false", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("v1 public source must allow commercial reuse")
+	}
+}
+
+func TestDecodeSourceFileRejectsShareAlikeEnabledSource(t *testing.T) {
+	input := strings.Replace(validSources, "enabled: false", "enabled: true", 1)
+	input = strings.Replace(input, "share_alike: false", "share_alike: true", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("v1 public source must not impose share-alike obligations")
 	}
 }

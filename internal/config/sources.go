@@ -39,15 +39,28 @@ type Source struct {
 	OnError        string        `yaml:"on_error"`
 	MinEntries     int           `yaml:"min_entries"`
 	MaxChangePercent float64     `yaml:"max_change_percent"`
+	InvalidEntriesPolicy string  `yaml:"invalid_entries"`
+	MaxInvalidEntries int        `yaml:"max_invalid_entries"`
+	MaxInvalidPercent float64    `yaml:"max_invalid_percent"`
 	License        SourceLicense `yaml:"license"`
 }
 
 type SourceLicense struct {
-	Name                 string `yaml:"name"`
-	URL                  string `yaml:"url"`
-	RedistributionAllowed bool   `yaml:"redistribution_allowed"`
-	AttributionRequired  bool   `yaml:"attribution_required"`
-	Attribution string `yaml:"attribution"`
+	Name                  string                 `yaml:"name"`
+	URL                   string                 `yaml:"url"`
+	RedistributionAllowed bool                   `yaml:"redistribution_allowed"`
+	CommercialUseAllowed  *bool                  `yaml:"commercial_use_allowed"`
+	ShareAlike            *bool                  `yaml:"share_alike"`
+	Evidence              *SourceLicenseEvidence `yaml:"evidence"`
+	AttributionRequired   bool                   `yaml:"attribution_required"`
+	Attribution           string                 `yaml:"attribution"`
+}
+
+type SourceLicenseEvidence struct {
+	Type       string `yaml:"type"`
+	URL        string `yaml:"url"`
+	Scope      string `yaml:"scope"`
+	ReviewedAt string `yaml:"reviewed_at"`
 }
 
 func LoadSourceFile(path string) (SourceFile, error) {
@@ -139,6 +152,29 @@ func (f SourceFile) Validate() error {
 		if source.MaxChangePercent < 0 || source.MaxChangePercent > 1000 {
 			return fmt.Errorf("%s: max_change_percent must be between 0 and 1000 (0 disables change detection)", prefix)
 		}
+		invalidPolicy := source.InvalidEntriesPolicy
+		if invalidPolicy == "" {
+			invalidPolicy = "reject"
+		}
+		if invalidPolicy != "reject" && invalidPolicy != "skip" {
+			return fmt.Errorf("%s: invalid_entries must be reject or skip", prefix)
+		}
+		if source.MaxInvalidEntries < 0 || source.MaxInvalidEntries > 100000 {
+			return fmt.Errorf("%s: max_invalid_entries must be between 0 and 100000", prefix)
+		}
+		if source.MaxInvalidPercent < 0 || source.MaxInvalidPercent > 1 {
+			return fmt.Errorf("%s: max_invalid_percent must be between 0 and 1", prefix)
+		}
+		if invalidPolicy == "skip" {
+			if source.Format != "domain-list" {
+				return fmt.Errorf("%s: invalid_entries: skip is currently supported only for domain-list", prefix)
+			}
+			if source.MaxInvalidEntries < 1 || source.MaxInvalidPercent <= 0 {
+				return fmt.Errorf("%s: skip policy requires max_invalid_entries > 0 and max_invalid_percent in (0, 1]", prefix)
+			}
+		} else if source.MaxInvalidEntries != 0 || source.MaxInvalidPercent != 0 {
+			return fmt.Errorf("%s: invalid-entry limits require invalid_entries: skip", prefix)
+		}
 		if strings.TrimSpace(source.License.Name) == "" {
 			return fmt.Errorf("%s: license.name is required", prefix)
 		}
@@ -148,8 +184,47 @@ func (f SourceFile) Validate() error {
 				return fmt.Errorf("%s: license.url must be a valid HTTP(S) URL", prefix)
 			}
 		}
+		if source.License.RedistributionAllowed {
+			if source.License.Evidence == nil {
+				return fmt.Errorf("%s: redistribution_allowed requires license.evidence proving rights to the feed data", prefix)
+			}
+			evidence := source.License.Evidence
+			switch evidence.Type {
+			case "explicit-data-license", "written-permission", "public-domain", "government-open-data":
+			default:
+				return fmt.Errorf("%s: license.evidence.type must identify explicit-data-license, written-permission, public-domain or government-open-data", prefix)
+			}
+			if evidence.Scope != "feed-data" {
+				return fmt.Errorf("%s: license.evidence.scope must be feed-data; repository-code evidence is insufficient", prefix)
+			}
+			evidenceURL, err := url.ParseRequestURI(evidence.URL)
+			if err != nil || evidenceURL.Scheme != "https" || evidenceURL.Hostname() == "" || evidenceURL.User != nil || evidenceURL.Fragment != "" || hasSensitiveURLQuery(evidenceURL) {
+				return fmt.Errorf("%s: license.evidence.url must be a valid HTTPS URL without credentials or fragments", prefix)
+			}
+			if _, err := time.Parse("2006-01-02", evidence.ReviewedAt); err != nil {
+				return fmt.Errorf("%s: license.evidence.reviewed_at must use YYYY-MM-DD", prefix)
+			}
+			if evidence.Type == "explicit-data-license" {
+				licenseURL, err := url.ParseRequestURI(source.License.URL)
+				if err != nil || licenseURL.Scheme != "https" || licenseURL.Hostname() == "" || licenseURL.User != nil || licenseURL.Fragment != "" {
+					return fmt.Errorf("%s: explicit-data-license evidence requires a valid HTTPS license.url", prefix)
+				}
+			}
+		}
 		if source.Enabled && !source.License.RedistributionAllowed {
 			return fmt.Errorf("%s: enabled source must explicitly allow redistribution", prefix)
+		}
+		if source.Enabled && source.License.CommercialUseAllowed == nil {
+			return fmt.Errorf("%s: enabled source must explicitly declare commercial_use_allowed", prefix)
+		}
+		if source.Enabled && !*source.License.CommercialUseAllowed {
+			return fmt.Errorf("%s: v1 public routing-data sources must allow commercial reuse", prefix)
+		}
+		if source.Enabled && source.License.ShareAlike == nil {
+			return fmt.Errorf("%s: enabled source must explicitly declare share_alike", prefix)
+		}
+		if source.Enabled && *source.License.ShareAlike {
+			return fmt.Errorf("%s: v1 public routing-data sources must not impose share-alike obligations", prefix)
 		}
 		if source.Enabled && source.License.AttributionRequired && strings.TrimSpace(source.License.Attribution) == "" {
 			return fmt.Errorf("%s: enabled source requires an attribution statement", prefix)

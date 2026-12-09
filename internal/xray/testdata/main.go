@@ -28,13 +28,13 @@ func main() {
 	}
 	data := aggregate.Result{
 		Domains: map[string][]string{
-			"blocked": {"deny.example"},
-			"force-vpn": {"vpn.example"},
-			"force-direct": {"direct.example"},
-			"blocked-domains": {"geo.example"},
+			"blocked": {"deny.routeweaver.net"},
+			"force-vpn": {"vpn.routeweaver.net", "router.local", "deny.routeweaver.net"},
+			"force-direct": {"direct.routeweaver.net", "vpn.routeweaver.net"},
+			"blocked-domains": {"geo.routeweaver.net"},
 		},
 		Prefixes: map[string][]string{
-			"blocked": {"198.51.100.0/24"},
+			"blocked": {"198.51.100.0/24", "2001:db8:ffff::/48"},
 			"force-vpn": {"203.0.113.0/24"},
 			"force-direct": {"192.0.2.0/24"},
 			"blocked-ipv4": {"100.64.0.0/10"},
@@ -69,20 +69,23 @@ func main() {
 			LogLevel string `json:"loglevel"`
 		} `json:"log"`
 		Inbounds []map[string]any `json:"inbounds"`
+		DNS map[string]any `json:"dns"`
 		Outbounds []map[string]any `json:"outbounds"`
 		Routing json.RawMessage `json:"routing"`
 	}{
 		Inbounds: []map[string]any{
 			{"tag": "smoke-in", "listen": "127.0.0.1", "port": 10808, "protocol": "socks", "settings": map[string]any{"auth": "noauth", "udp": true}},
+			{"tag": "sniff-in", "listen": "127.0.0.1", "port": 10809, "protocol": "dokodemo-door", "settings": map[string]any{"network": "tcp", "address": "1.1.1.1", "port": 443}, "sniffing": map[string]any{"enabled": true, "destOverride": []string{"tls", "http"}, "routeOnly": true}},
 		},
+		DNS: map[string]any{"queryStrategy": "UseIPv4", "servers": []map[string]any{{"address": "127.0.0.1", "port": 5353, "domains": []string{"dns-udp.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}, {"address": "tcp://127.0.0.1:5353", "domains": []string{"dns-tcp.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}, {"address": "https://localhost:8443/dns-query", "domains": []string{"dns-doh.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}, {"address": "tls://localhost:8853", "domains": []string{"dns-dot.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}}, "hosts": map[string]string{"direct.routeweaver.net": "100.64.1.1", "geo.routeweaver.net": "100.64.1.1", "unmatched.routeweaver.net": "1.1.1.1"}},
 		Outbounds: []map[string]any{
 			{"tag": "direct-out", "protocol": "freedom", "settings": map[string]any{}},
-			{"tag": "vpn-out", "protocol": "blackhole", "settings": map[string]any{}},
+			{"tag": "vpn-out", "protocol": "socks", "settings": map[string]any{"servers": []map[string]any{{"address": "127.0.0.1", "port": 1}}}},
 			{"tag": "block-out", "protocol": "blackhole", "settings": map[string]any{}},
 		},
 		Routing: routingJSON,
 	}
-	config.Log.LogLevel = "warning"
+	config.Log.LogLevel = "debug"
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(config); err != nil {

@@ -2,9 +2,14 @@ name: Go tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/v1.0.0-prep]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: routeweaver-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -29,7 +34,7 @@ jobs:
           root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           cp -a "$root"/. .
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: '1.23.x'
           cache: true
@@ -37,6 +42,8 @@ jobs:
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           "$(go env GOPATH)/bin/actionlint" .github/workflows/*.yml
+      - name: Test routing-data Release publisher
+        run: python3 -m unittest scripts.test_publish_routing_data_release -v
       - name: Resolve and verify Go dependencies
         run: go mod tidy
       - name: Format Go files
@@ -51,6 +58,7 @@ jobs:
         run: |
           go run ./cmd/routeweaver validate-config
           go run ./cmd/routeweaver validate-sources
+          go run ./cmd/routeweaver validate-sources config/sources.candidates.yaml
           go run ./cmd/routeweaver validate-lists
           go run ./cmd/routeweaver explain domain example.org
           go run ./cmd/routeweaver explain ip 8.8.8.8
@@ -67,32 +75,72 @@ jobs:
         run: |
           ROUTEWEAVER_XRAY_ASSET_DIR=/tmp/routeweaver-xray-assets go run ./internal/xray/testdata > /tmp/routeweaver-xray-smoke.json
           XRAY_LOCATION_ASSET=/tmp/routeweaver-xray-assets /tmp/routeweaver-xray/xray run -test -config /tmp/routeweaver-xray-smoke.json
+          python3 scripts/test_xray_routing.py /tmp/routeweaver-xray/xray /tmp/routeweaver-xray-smoke.json /tmp/routeweaver-xray-assets
       - name: End-to-end prepare-xray integration with pinned Xray
         run: |
+          set -euo pipefail
           root="$(mktemp -d)"
-          mkdir -p "$root/data"
-          go run ./internal/deploy/testdata "$root/data" "$root/xray-config.json"
           go build -o "$root/routeweaver" ./cmd/routeweaver
-          "$root/routeweaver" prepare-xray "$root/data" "$root/xray-config.json" /tmp/routeweaver-xray/xray "$root/stage"
-          test -s "$root/stage/config.json"
-          test -s "$root/stage/assets/geosite.dat"
-          test -s "$root/stage/assets/geoip.dat"
-          XRAY_LOCATION_ASSET="$root/stage/assets" /tmp/routeweaver-xray/xray run -test -config "$root/stage/config.json"
-      - name: Cross-build Windows amd64
-        run: GOOS=windows GOARCH=amd64 go build -o /tmp/routeweaver.exe ./cmd/routeweaver
-      - name: Release packaging smoke tests
+          for mode in both ip-only domain-only; do
+            case_root="$root/$mode"
+            mkdir -p "$case_root/data"
+            go run ./internal/deploy/testdata "$case_root/data" "$case_root/xray-config.json" "$mode"
+            "$root/routeweaver" verify "$case_root/data"
+            "$root/routeweaver" prepare-xray "$case_root/data" "$case_root/xray-config.json" /tmp/routeweaver-xray/xray "$case_root/stage"
+            test -s "$case_root/stage/config.json"
+            case "$mode" in
+              both)
+                test -s "$case_root/stage/assets/geosite.dat"
+                test -s "$case_root/stage/assets/geoip.dat"
+                ;;
+              ip-only)
+                test -s "$case_root/stage/assets/geoip.dat"
+                test ! -e "$case_root/stage/assets/geosite.dat"
+                ;;
+              domain-only)
+                test -s "$case_root/stage/assets/geosite.dat"
+                test ! -e "$case_root/stage/assets/geoip.dat"
+                ;;
+            esac
+            XRAY_LOCATION_ASSET="$case_root/stage/assets" /tmp/routeweaver-xray/xray run -test -config "$case_root/stage/config.json"
+            "$root/routeweaver" validate-3xui-preview "$case_root/data" "$case_root/stage/config.json" /tmp/routeweaver-xray/xray
+          done
+      - name: Cross-platform release build and packaging smoke tests
         run: |
           set -euo pipefail
           version="v0.0.0-ci"
-          mkdir -p /tmp/routeweaver-release/linux /tmp/routeweaver-release/windows
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$version" -o /tmp/routeweaver-release/linux/routeweaver ./cmd/routeweaver
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$version" -o /tmp/routeweaver-release/windows/routeweaver.exe ./cmd/routeweaver
-          test "$(/tmp/routeweaver-release/linux/routeweaver version)" = "RouteWeaver $version"
-          file /tmp/routeweaver-release/windows/routeweaver.exe
-          tar -czf /tmp/routeweaver-release/linux.tar.gz -C /tmp/routeweaver-release linux
-          (cd /tmp/routeweaver-release && zip -qr windows.zip windows)
-          tar -tzf /tmp/routeweaver-release/linux.tar.gz | grep -q 'linux/routeweaver'
-          unzip -l /tmp/routeweaver-release/windows.zip | grep -q 'windows/routeweaver.exe'
+          for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            name="routeweaver-${version}-${goos}-${goarch}"
+            mkdir -p "/tmp/routeweaver-release/$name"
+            output="/tmp/routeweaver-release/$name/routeweaver"
+            if [ "$goos" = "windows" ]; then
+              output="${output}.exe"
+            fi
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build \
+              -trimpath \
+              -ldflags="-s -w -X main.version=$version" \
+              -o "$output" ./cmd/routeweaver
+            if [ "$goos" = "windows" ]; then
+              CGO_ENABLED=0 GOOS=windows GOARCH="$goarch" go build -trimpath -ldflags="-s -w" -o "/tmp/routeweaver-release/$name/routeweaver-update-helper.exe" ./cmd/routeweaver-update-helper
+            fi
+            cp README.md LICENSE NOTICE "/tmp/routeweaver-release/$name/"
+            cp -R docs config "/tmp/routeweaver-release/$name/"
+            if [ "$goos" = "windows" ]; then
+              (cd /tmp/routeweaver-release && zip -qr "$name.zip" "$name")
+              unzip -Z1 "/tmp/routeweaver-release/$name.zip" > "/tmp/routeweaver-release/$name.entries"
+              grep -F -x "$name/routeweaver.exe" "/tmp/routeweaver-release/$name.entries" > /dev/null
+              grep -F -x "$name/routeweaver-update-helper.exe" "/tmp/routeweaver-release/$name.entries" > /dev/null
+              grep -F -x "$name/NOTICE" "/tmp/routeweaver-release/$name.entries" > /dev/null
+            else
+              tar -C /tmp/routeweaver-release -czf "/tmp/routeweaver-release/$name.tar.gz" "$name"
+              tar -tzf "/tmp/routeweaver-release/$name.tar.gz" > "/tmp/routeweaver-release/$name.entries"
+              grep -F -x "$name/routeweaver" "/tmp/routeweaver-release/$name.entries" > /dev/null
+              grep -F -x "$name/NOTICE" "/tmp/routeweaver-release/$name.entries" > /dev/null
+            fi
+          done
+          test "$(/tmp/routeweaver-release/routeweaver-v0.0.0-ci-linux-amd64/routeweaver version)" = "RouteWeaver $version"
 
   windows:
     name: Windows tests
@@ -112,7 +160,7 @@ jobs:
           $root = Get-ChildItem source -Directory | Select-Object -First 1
           Copy-Item (Join-Path $root.FullName '*') -Destination . -Recurse -Force
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: '1.23.x'
       - name: Resolve dependencies
@@ -123,3 +171,41 @@ jobs:
         run: go vet ./...
       - name: Build
         run: go build ./...
+      - name: Windows CLI smoke tests
+        run: |
+          go build -trimpath -ldflags="-s -w -X main.version=v0.0.0-ci" -o routeweaver.exe ./cmd/routeweaver
+          if ((.\routeweaver.exe version) -ne "RouteWeaver v0.0.0-ci") { throw "Windows CLI version smoke test failed" }
+          .\routeweaver.exe validate-config
+          .\routeweaver.exe validate-sources
+          .\routeweaver.exe validate-sources config/sources.candidates.yaml
+          .\routeweaver.exe validate-lists
+          .\routeweaver.exe explain domain example.org
+          .\routeweaver.exe explain ip 8.8.8.8
+
+  antifilter-read-only-audit:
+    name: Antifilter read-only feed audit
+    runs-on: ubuntu-latest
+    # This is observational: an upstream outage must not block unrelated code tests.
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" \
+            --output source.zip
+          mkdir source
+          unzip -q source.zip -d source
+          root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cp -a "$root"/. .
+      - name: Install pinned audit dependency
+        run: python3 -m pip install --disable-pip-version-check -r scripts/requirements-audit.txt
+      - name: Test audit parser without network access
+        run: python3 -m unittest scripts.test_audit_antifilter -v
+      - name: Fetch and inspect Antifilter domains feed (read-only)
+        run: python3 scripts/audit_antifilter.py

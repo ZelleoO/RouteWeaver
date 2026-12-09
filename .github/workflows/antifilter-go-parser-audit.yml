@@ -1,0 +1,58 @@
+name: Antifilter Go parser audit
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: routeweaver-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  go-parser-audit:
+    name: Go parser live-feed audit
+    runs-on: ubuntu-latest
+    # The upstream feed is external and observational; failures must not block code CI.
+    continue-on-error: true
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" \
+            --output source.zip
+          mkdir source
+          unzip -q source.zip -d source
+          root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cp -a "$root"/. .
+      - name: Set up Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.23.x'
+          cache: true
+      - name: Fetch Antifilter feed to ephemeral runner storage
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 2 \
+            --connect-timeout 15 --max-time 90 --max-filesize 52428800 \
+            --proto '=https' --proto-redir '=https' \
+            https://antifilter.download/list/domains.lst \
+            --output /tmp/antifilter-domains.lst
+          test -s /tmp/antifilter-domains.lst
+      - name: Parse full live feed with the production Go parser
+        env:
+          ROUTEWEAVER_ANTIFILTER_FEED_PATH: /tmp/antifilter-domains.lst
+        run: go test ./internal/sources -run '^TestAntifilterLiveFeedParser$' -count=1 -v
+      - name: Remove ephemeral feed
+        if: always()
+        run: rm -f /tmp/antifilter-domains.lst

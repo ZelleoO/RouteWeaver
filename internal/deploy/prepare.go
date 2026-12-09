@@ -1,10 +1,12 @@
 package deploy
 
 import (
-	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +30,9 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%s must be a regular file, not a symlink or special file", label)
 		}
+		if label == "Xray config" && info.Size() > 32<<20 {
+			return fmt.Errorf("Xray config exceeds 32 MiB")
+		}
 	}
 	configBytes, err := os.ReadFile(configPath)
 	if err != nil {
@@ -48,6 +53,11 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		if err := json.Unmarshal(raw, &routing); err != nil {
 			return fmt.Errorf("decode existing routing config: %w", err)
 		}
+		// JSON null is valid input to Unmarshal into a map and resets the
+		// destination to nil. Reinitialize it before adding generated fields.
+		if routing == nil {
+			routing = make(map[string]json.RawMessage)
+		}
 		if rules := routing["rules"]; len(rules) > 0 {
 			var existing []json.RawMessage
 			if err := json.Unmarshal(rules, &existing); err != nil {
@@ -66,8 +76,20 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	if err := json.Unmarshal(latestBytes, &latest); err != nil {
 		return fmt.Errorf("decode latest release pointer: %w", err)
 	}
-	releaseDir := filepath.Join(dataRoot, "build", filepath.FromSlash(latest.ReleaseDir))
-	routingBytes, err := os.ReadFile(filepath.Join(releaseDir, "xray-routing.json"))
+	releaseDirName, err := latestReleaseDirectory(latest)
+	if err != nil {
+		return err
+	}
+	releaseDir := filepath.Join(dataRoot, "build", filepath.FromSlash(releaseDirName))
+	routingPath := filepath.Join(releaseDir, "xray-routing.json")
+	routingInfo, err := os.Lstat(routingPath)
+	if err != nil {
+		return fmt.Errorf("inspect generated Xray routing: %w", err)
+	}
+	if !routingInfo.Mode().IsRegular() || routingInfo.Mode()&os.ModeSymlink != 0 || routingInfo.Size() > 32<<20 {
+		return fmt.Errorf("generated Xray routing must be a regular non-symlink file no larger than 32 MiB")
+	}
+	routingBytes, err := os.ReadFile(routingPath)
 	if err != nil {
 		return fmt.Errorf("read generated Xray routing: %w", err)
 	}
@@ -142,7 +164,7 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 			_ = os.RemoveAll(tempDir)
 		}
 	}()
-	if err := os.Chmod(tempDir, 0o750); err != nil {
+	if err := os.Chmod(tempDir, 0o700); err != nil {
 		return fmt.Errorf("set staging directory permissions: %w", err)
 	}
 	assetsDir := filepath.Join(tempDir, "assets")
@@ -151,16 +173,19 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	}
 	for _, name := range []string{"geosite.dat", "geoip.dat"} {
 		source := filepath.Join(releaseDir, name)
-		data, err := os.ReadFile(source)
-		if err != nil {
-			return fmt.Errorf("read %s: %w", name, err)
+		_, err := os.Lstat(source)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
-		if err := writeNew(filepath.Join(assetsDir, name), data, 0o640); err != nil {
-			return err
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w", name, err)
+		}
+		if err := copyBoundedFile(source, filepath.Join(assetsDir, name), 512<<20, 0o640); err != nil {
+			return fmt.Errorf("stage %s: %w", name, err)
 		}
 	}
 	configOut := filepath.Join(tempDir, "config.json")
-	if err := writeNew(configOut, stagedConfig, 0o640); err != nil {
+	if err := writeNew(configOut, stagedConfig, 0o600); err != nil {
 		return err
 	}
 
@@ -174,13 +199,14 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		}
 	}
 	cmd.Env = append(cmd.Env, "XRAY_LOCATION_ASSET="+assetsDir)
-	var output bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &output, &output
+	// Xray config can contain UUIDs, passwords, private keys and client
+	// identifiers. Never forward validator output into CLI errors or logs.
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("Xray validation timed out: %w", ctx.Err())
 		}
-		return fmt.Errorf("Xray rejected staged config: %w: %s", err, strings.TrimSpace(output.String()))
+		return fmt.Errorf("Xray rejected staged config: %w (validator output suppressed to protect configuration secrets)", err)
 	}
 
 	// Rename is atomic because the temporary and destination directories share
@@ -206,4 +232,18 @@ func writeNew(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	return f.Close()
+}
+
+func latestReleaseDirectory(latest aggregate.LatestArtifact) (string, error) {
+	if latest.SchemaVersion != "1.0" || len(latest.SHA256) != 64 {
+		return "", fmt.Errorf("invalid latest release metadata")
+	}
+	if _, err := hex.DecodeString(latest.SHA256); err != nil {
+		return "", fmt.Errorf("invalid latest bundle SHA-256: %w", err)
+	}
+	expected := filepath.ToSlash(filepath.Join("releases", latest.SHA256))
+	if latest.ReleaseDir != expected {
+		return "", fmt.Errorf("latest routing-data pointer contains an unsafe release directory")
+	}
+	return expected, nil
 }

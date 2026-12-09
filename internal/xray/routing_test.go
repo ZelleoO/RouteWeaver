@@ -6,6 +6,7 @@ import (
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
 	"github.com/ZelleoO/RouteWeaver/internal/config"
+	routingpolicy "github.com/ZelleoO/RouteWeaver/internal/routing"
 )
 
 func testPolicy() config.PolicyFile {
@@ -23,17 +24,17 @@ func testPolicy() config.PolicyFile {
 func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 	data := aggregate.Result{
 		Domains: map[string][]string{
-			"blocked": {"deny.example"},
-			"force-vpn": {"vpn.example"},
-			"force-direct": {"direct.example"},
-			"blocked-domains": {"geo.example"},
+			"blocked": {"deny.example.net"},
+			"force-vpn": {"deny.example.net", "vpn.example.net"},
+			"force-direct": {"deny.example.net", "vpn.example.net", "direct.example.net"},
+			"blocked-domains": {"deny.example.net", "vpn.example.net", "direct.example.net", "geo.example.net"},
 		},
 		Prefixes: map[string][]string{
-			"blocked": {"198.51.100.0/24"},
-			"force-vpn": {"203.0.113.0/24"},
-			"force-direct": {"192.0.2.0/24"},
-			"blocked-ipv4": {"100.64.0.0/10"},
-			"blocked-ipv6": {"2001:db8::/32"},
+			"blocked": {"198.51.100.0/24", "10.42.0.0/16"},
+			"force-vpn": {"198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32", "fc00::/7"},
+			"force-direct": {"203.0.113.0/24", "192.0.2.0/24"},
+			"blocked-ipv4": {"100.64.0.0/10", "192.0.2.0/24"},
+			"blocked-ipv6": {"2001:db8::/32", "fc00::/7"},
 		},
 		CanPublish: true,
 	}
@@ -59,7 +60,15 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 		rules[4].OutboundTag != "exit-out" || rules[6].OutboundTag != "direct-out" {
 		t.Fatalf("unexpected outbound precedence: %+v", rules[:6])
 	}
-	if len(rules[2].Domain) == 0 || rules[2].Domain[len(rules[2].Domain)-1] != "regexp:^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$" { t.Fatalf("private domain matcher missing: %+v", rules[2]) }
+	wantPrivateDomains := routingpolicy.PrivateDomainPatterns()
+	if len(rules[2].Domain) != len(wantPrivateDomains) {
+		t.Fatalf("private domain matcher count = %d, want %d: %+v", len(rules[2].Domain), len(wantPrivateDomains), rules[2].Domain)
+	}
+	for i, want := range wantPrivateDomains {
+		if rules[2].Domain[i] != want {
+			t.Fatalf("private domain matcher %d = %q, want %q", i, rules[2].Domain[i], want)
+		}
+	}
 	if len(rules[0].Domain) != 1 || len(rules[0].IP) != 0 ||
 		len(rules[1].Domain) != 0 || len(rules[1].IP) != 1 {
 		t.Fatalf("domain and IP selectors must be separate Xray rules: %+v", rules[:2])

@@ -100,3 +100,40 @@ func TestValidateSourceQualityRejectsCorruptBaseline(t *testing.T) {
 		t.Fatalf("expected corrupt baseline to fail closed, got %v", err)
 	}
 }
+
+
+func TestValidateSourceQualityAllowsFirstIngestionWithoutBaseline(t *testing.T) {
+	root := t.TempDir()
+	source := config.Source{ID: "feed-first-run", MaxChangePercent: 50, MinEntries: 1}
+	current := ParsedList{
+		Domains: []string{"first.example", "second.example"},
+		Stats: ParseStats{InputEntries: 2, UniqueEntries: 2},
+	}
+	if err := validateSourceQuality(root, source, current); err != nil {
+		t.Fatalf("first ingestion should not require a previous baseline: %v", err)
+	}
+}
+
+
+func TestValidateParsedCategoryRejectsPublicSuffixDomainRules(t *testing.T) {
+	parsed := ParsedList{Domains: []string{"example.org", "pages.dev"}}
+	err := validateParsedCategory("blocked-domains", parsed)
+	if err == nil || !strings.Contains(err.Error(), "public-suffix") {
+		t.Fatalf("expected public suffix rule to be rejected, got %v", err)
+	}
+}
+
+func TestValidateParsedCategoryRejectsSingleLabelDomainRules(t *testing.T) {
+	parsed := ParsedList{Domains: []string{"example.org", "localhost"}}
+	err := validateParsedCategory("blocked-domains", parsed)
+	if err == nil || !strings.Contains(err.Error(), "single-label") {
+		t.Fatalf("expected single-label rule to be rejected, got %v", err)
+	}
+}
+
+func TestValidateParsedCategoryAllowsOrdinaryRegistrableDomains(t *testing.T) {
+	parsed := ParsedList{Domains: []string{"example.org", "sub.example.com", "service.co.uk"}}
+	if err := validateParsedCategory("blocked-domains", parsed); err != nil {
+		t.Fatalf("ordinary registrable domains should pass: %v", err)
+	}
+}

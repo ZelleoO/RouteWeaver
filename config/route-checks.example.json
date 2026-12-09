@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "domain": "blocked.example.net",
+      "network": "tcp",
+      "port": 443,
+      "expectedOutboundTag": "block-out"
+    },
+    {
+      "domain": "vpn.example.net",
+      "network": "tcp",
+      "port": 443,
+      "expectedOutboundTag": "vpn-out"
+    },
+    {
+      "domain": "direct.example.net",
+      "network": "tcp",
+      "port": 443,
+      "expectedOutboundTag": "direct-out"
+    },
+    {
+      "ip": "203.0.113.10",
+      "network": "udp",
+      "port": 443,
+      "expectedOutboundTag": "vpn-out"
+    }
+  ]
+}

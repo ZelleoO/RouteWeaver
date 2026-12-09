@@ -2,7 +2,10 @@ package sources
 
 import (
 	"context"
+	"encoding/json"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -111,4 +114,73 @@ func TestSaveSourceStateReplacesPreviousState(t *testing.T) {
 	got, err := LoadSourceState(root, "feed-one")
 	if err != nil { t.Fatal(err) }
 	if got.Parsed.Domains[0] != "new.example" { t.Fatalf("state was not updated: %+v", got.Parsed) }
+}
+
+func TestSourceStatePersistsRejectedEntryStats(t *testing.T) {
+	root := t.TempDir()
+	parsed := ParsedList{
+		Domains: []string{"example.org"},
+		Stats: ParseStats{InputEntries: 3, UniqueEntries: 1, Duplicates: 1, RejectedEntries: 1},
+	}
+	snapshot := SavedSnapshot{Metadata: SnapshotMetadata{
+		Downloaded: time.Now(),
+		SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	}}
+	if err := SaveSourceState(root, "feed-one", "blocked-domains", "domain-list", snapshot, parsed); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadSourceState(root, "feed-one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Parsed.Stats != parsed.Stats {
+		t.Fatalf("rejected-entry stats were not persisted: got %+v want %+v", got.Parsed.Stats, parsed.Stats)
+	}
+}
+
+func TestLoadSourceStateRejectsMissingOrFutureTimestamp(t *testing.T) {
+	root := t.TempDir()
+	testSourceState(t, root)
+	path := filepath.Join(root, "state", "sources", "feed-one.json")
+
+	for _, timestamp := range []string{"0001-01-01T00:00:00Z", time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339Nano)} {
+		t.Run(timestamp, func(t *testing.T) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var state SourceState
+			if err := json.Unmarshal(data, &state); err != nil {
+				t.Fatal(err)
+			}
+			state.UpdatedAt, err = time.Parse(time.RFC3339Nano, timestamp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err = json.Marshal(state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadSourceState(root, "feed-one"); err == nil {
+				t.Fatal("invalid source-state timestamp was accepted")
+			}
+		})
+	}
+}
+
+func TestSaveSourceStateRejectsFutureTimestamp(t *testing.T) {
+	snapshot := SavedSnapshot{Metadata: SnapshotMetadata{
+		Downloaded: time.Now().Add(24 * time.Hour),
+		SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	}}
+	parsed := ParsedList{
+		Domains: []string{"example.org"},
+		Stats: ParseStats{InputEntries: 1, UniqueEntries: 1},
+	}
+	if err := SaveSourceState(t.TempDir(), "feed-one", "blocked-domains", "domain-list", snapshot, parsed); err == nil {
+		t.Fatal("future source-state timestamp was accepted")
+	}
 }

@@ -1,0 +1,148 @@
+name: 3x-ui isolated E2E
+
+on:
+  push:
+    branches: [release/v1.0.0-prep]
+    paths:
+      - "cmd/routeweaver/**"
+      - "internal/**"
+      - "scripts/test_3xui_e2e.py"
+      - ".github/workflows/three-x-ui-e2e.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "cmd/routeweaver/**"
+      - "internal/**"
+      - "scripts/test_3xui_e2e.py"
+      - ".github/workflows/three-x-ui-e2e.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: routeweaver-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  real-panel-e2e:
+    name: Pinned 3x-ui 3.12.0 + live Xray routing
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Download RouteWeaver source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" \
+            --output routeweaver.zip
+          mkdir routeweaver
+          unzip -q routeweaver.zip -d routeweaver
+          root="$(find routeweaver -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cp -a "$root"/. routeweaver/
+      - name: Download pinned 3x-ui source
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            https://api.github.com/repos/MHSanaei/3x-ui/zipball/03f9c1da16edaa772e1687cc0e76859e6a373a80 \
+            --output 3x-ui.zip
+          mkdir panel
+          unzip -q 3x-ui.zip -d panel
+          root="$(find panel -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cp -a "$root"/. panel/
+          test "$(tr -d '\r\n' < panel/internal/config/version)" = "3.12.0"
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v4.4.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: panel/frontend/package-lock.json
+      - name: Set up Go 1.27.4
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Build pinned 3x-ui panel
+        working-directory: panel
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          set -euo pipefail
+          cd frontend
+          npm ci
+          npm run build
+          cd ..
+          go mod download
+          go build -trimpath -o /tmp/x-ui-e2e .
+      - name: Build RouteWeaver and isolated routing-data bundle
+        working-directory: routeweaver
+        run: |
+          set -euo pipefail
+          go mod download
+          go test ./...
+          go vet ./...
+          go build -trimpath -o /tmp/routeweaver-e2e ./cmd/routeweaver
+          mkdir -p /tmp/routeweaver-e2e-data
+          go run ./internal/deploy/testdata \
+            /tmp/routeweaver-e2e-data /tmp/routeweaver-e2e-xray-config.json both
+          /tmp/routeweaver-e2e verify /tmp/routeweaver-e2e-data
+      - name: Install pinned Xray-core and stock GeoData
+        working-directory: routeweaver
+        run: |
+          set -euo pipefail
+          root=/tmp/3x-ui-e2e
+          mkdir -p "$root/bin" "$root/db" "$root/log"
+          curl --fail --silent --show-error --location \
+            https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip \
+            --output "$root/xray.zip"
+          echo "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  $root/xray.zip" | sha256sum --check
+          mkdir "$root/xray"
+          unzip -q "$root/xray.zip" -d "$root/xray"
+          install -m 0755 "$root/xray/xray" "$root/bin/xray-linux-amd64"
+          cp "$root/xray/geosite.dat" "$root/bin/geosite.dat"
+          cp "$root/xray/geoip.dat" "$root/bin/geoip.dat"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "$root/panel.key" -out "$root/panel.crt" \
+            -subj "/CN=127.0.0.1" \
+            -addext "subjectAltName=IP:127.0.0.1" \
+            -addext "basicConstraints=critical,CA:TRUE"
+          sudo install -m 0644 "$root/panel.crt" /usr/local/share/ca-certificates/routeweaver-3xui-e2e.crt
+          sudo update-ca-certificates
+          {
+            echo "XUI_BIN_FOLDER=$root/bin"
+            echo "XUI_DB_FOLDER=$root/db"
+            echo "XUI_LOG_FOLDER=$root/log"
+            echo "XRAY_LOCATION_ASSET=$root/bin"
+            echo "XUI_SOURCE_DIR=$GITHUB_WORKSPACE/panel"
+            echo "XUI_BINARY=/tmp/x-ui-e2e"
+            echo "ROUTEWEAVER_BIN=/tmp/routeweaver-e2e"
+            echo "ROUTEWEAVER_DATA_ROOT=/tmp/routeweaver-e2e-data"
+            echo "XRAY_BINARY=$root/bin/xray-linux-amd64"
+            echo "ROUTEWEAVER_3XUI_E2E_URL=https://127.0.0.1:2053"
+            echo "XUI_E2E_LOG=$root/panel.log"
+            echo "ROUTEWEAVER_E2E_BACKUP=$root/backup.json"
+          } >> "$GITHUB_ENV"
+      - name: Configure disposable panel identity, TLS and API token
+        working-directory: panel
+        env:
+          XUI_BIN_FOLDER: /tmp/3x-ui-e2e/bin
+          XUI_DB_FOLDER: /tmp/3x-ui-e2e/db
+          XUI_LOG_FOLDER: /tmp/3x-ui-e2e/log
+        run: |
+          set -euo pipefail
+          /tmp/x-ui-e2e setting \
+            -port 2053 -listenIP 127.0.0.1 \
+            -username routeweaver-e2e -password routeweaver-e2e-temporary \
+            -webCert /tmp/3x-ui-e2e/panel.crt -webCertKey /tmp/3x-ui-e2e/panel.key
+          token_output="$(/tmp/x-ui-e2e setting -getApiToken true -tokenName routeweaver-e2e -tokenScope admin)"
+          token="$(printf '%s\n' "$token_output" | sed -n 's/^apiToken: //p' | tail -n 1)"
+          test -n "$token"
+          echo "::add-mask::$token"
+          echo "ROUTEWEAVER_3XUI_TOKEN=$token" >> "$GITHUB_ENV"
+      - name: Exercise real panel API, guarded apply and active Xray routing
+        working-directory: routeweaver
+        run: python3 scripts/test_3xui_e2e.py

@@ -3,9 +3,13 @@ package sources
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/ZelleoO/RouteWeaver/internal/config"
 )
@@ -45,7 +49,11 @@ func IngestSource(ctx context.Context, root string, source config.Source, settin
 	var parsed ParsedList
 	switch source.Format {
 	case "domain-list":
-		parsed, err = ParseDomainList(bytes.NewReader(fetched.Body))
+		parsed, err = ParseDomainListWithOptions(bytes.NewReader(fetched.Body), ParseOptions{
+			InvalidEntries: source.InvalidEntriesPolicy,
+			MaxInvalidEntries: source.MaxInvalidEntries,
+			MaxInvalidPercent: source.MaxInvalidPercent,
+		})
 	case "ip-list":
 		parsed, err = ParseIPList(bytes.NewReader(fetched.Body))
 	case "mixed-list":
@@ -84,7 +92,7 @@ func validateSourceQuality(root string, source config.Source, current ParsedList
 	if err != nil {
 		// A missing state means this is the first ingestion. A present but
 		// unreadable state is not a safe baseline and must stop publication.
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return fmt.Errorf("load previous quality baseline: %w", err)
@@ -109,6 +117,9 @@ func validateParsedCategory(category string, parsed ParsedList) error {
 	case "blocked-domains":
 		if len(parsed.Prefixes) != 0 {
 			return fmt.Errorf("blocked-domains source contains IP/CIDR entries")
+		}
+		if err := validateBlockedDomainScope(parsed.Domains); err != nil {
+			return err
 		}
 	case "blocked-ipv4":
 		if len(parsed.Domains) != 0 {
@@ -164,4 +175,39 @@ func IngestWithFallback(ctx context.Context, root string, source config.Source, 
 		Parsed: previous.Parsed, Stats: previous.Parsed.Stats,
 		UsedPrevious: true, LastError: err.Error(),
 	}, nil
+}
+
+
+// validateBlockedDomainScope prevents external blocked-domain feeds from
+// introducing single-label or Public Suffix List boundary rules. Such entries
+// can match a much broader namespace than an ordinary registrable domain.
+func validateBlockedDomainScope(domains []string) error {
+	var singleLabel, publicSuffixes []string
+	for _, domain := range domains {
+		if !strings.Contains(domain, ".") {
+			singleLabel = append(singleLabel, domain)
+			continue
+		}
+		if suffix, _ := publicsuffix.PublicSuffix(domain); domain == suffix {
+			publicSuffixes = append(publicSuffixes, domain)
+		}
+	}
+	if len(singleLabel) == 0 && len(publicSuffixes) == 0 {
+		return nil
+	}
+	return fmt.Errorf("blocked-domains source contains unsafe broad rules: %d single-label and %d public-suffix entries (examples: %s)",
+		len(singleLabel), len(publicSuffixes), strings.Join(firstDomainExamples(singleLabel, publicSuffixes, 5), ", "))
+}
+
+func firstDomainExamples(singleLabel, publicSuffixes []string, limit int) []string {
+	out := make([]string, 0, limit)
+	for _, values := range [][]string{publicSuffixes, singleLabel} {
+		for _, value := range values {
+			if len(out) == limit {
+				return out
+			}
+			out = append(out, value)
+		}
+	}
+	return out
 }

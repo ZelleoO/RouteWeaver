@@ -56,17 +56,29 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 
 // WriteArtifactsWithAssets publishes routing JSON and optional Xray GeoData assets.
 func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, geoIP []byte) (WrittenArtifacts, error) {
-	// GeoSite and GeoIP are a single deployment unit. A routing fragment that
-	// references either selector family must never be published without both
-	// matching assets in the same release directory.
-	if (len(geoSite) == 0) != (len(geoIP) == 0) {
-		return WrittenArtifacts{}, fmt.Errorf("GeoSite and GeoIP assets must be provided together")
-	}
+	// GeoSite and GeoIP are independently optional. Each selector family
+	// must have its matching asset, but a domain-only or IP-only deployment
+	// must not need a fabricated empty companion file.
 	if len(xrayRouting) > 0 {
-		usesGeoSite := strings.Contains(string(xrayRouting), "geosite:")
-		usesGeoIP := strings.Contains(string(xrayRouting), "geoip:")
-		if (usesGeoSite || usesGeoIP) && (len(geoSite) == 0 || len(geoIP) == 0) {
-			return WrittenArtifacts{}, fmt.Errorf("Xray routing references GeoData selectors but matching geosite.dat and geoip.dat assets are missing")
+		routingText := string(xrayRouting)
+		if strings.Contains(routingText, "geosite:") && len(geoSite) == 0 {
+			return WrittenArtifacts{}, fmt.Errorf("Xray routing references GeoSite selectors but geosite.dat is missing")
+		}
+		if strings.Contains(routingText, "geoip:") && len(geoIP) == 0 {
+			return WrittenArtifacts{}, fmt.Errorf("Xray routing references GeoIP selectors but geoip.dat is missing")
+		}
+	}
+	if err := os.MkdirAll(root, 0o750); err != nil {
+		return WrittenArtifacts{}, fmt.Errorf("create artifact root: %w", err)
+	}
+	if err := requireDirectory(root); err != nil {
+		return WrittenArtifacts{}, fmt.Errorf("artifact root: %w", err)
+	}
+	buildDir := filepath.Join(root, "build")
+	releasesDir := filepath.Join(buildDir, "releases")
+	for _, directory := range []string{buildDir, releasesDir} {
+		if err := ensureRealDirectory(directory); err != nil {
+			return WrittenArtifacts{}, fmt.Errorf("prepare artifact directory: %w", err)
 		}
 	}
 	reportPath, err := WriteConflictReport(root, result)
@@ -108,10 +120,9 @@ func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, 
 	_, _ = bundleHasher.Write([]byte{0})
 	_, _ = bundleHasher.Write(geoIP)
 	bundleHash := hex.EncodeToString(bundleHasher.Sum(nil))
-	buildDir := filepath.Join(root, "build")
-	releaseDir := filepath.Join(buildDir, "releases", bundleHash)
-	if err := os.MkdirAll(releaseDir, 0o750); err != nil {
-		return written, fmt.Errorf("create versioned release directory: %w", err)
+	releaseDir := filepath.Join(releasesDir, bundleHash)
+	if err := ensureRealDirectory(releaseDir); err != nil {
+		return written, fmt.Errorf("prepare versioned release directory: %w", err)
 	}
 
 	xrayHash := ""
@@ -196,6 +207,9 @@ func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, 
 		ReleaseDir: filepath.ToSlash(filepath.Join("releases", bundleHash)),
 		SHA256: bundleHash,
 	}
+	if err := verifyReleaseDirectory(releaseDir, latest); err != nil {
+		return written, fmt.Errorf("verify generated release before publication: %w", err)
+	}
 	latestBytes, err := json.MarshalIndent(latest, "", "  ")
 	if err != nil {
 		return written, fmt.Errorf("encode latest artifact pointer: %w", err)
@@ -208,6 +222,27 @@ func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, 
 	written.XrayRoutingPath = xrayPath
 	written.ChecksumsPath = checksumsPath
 	return written, nil
+}
+
+
+func ensureRealDirectory(path string) error {
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%q is not a real directory (symlinks are not allowed)", path)
+		}
+		return nil
+	}
+	if !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.Mkdir(path, 0o750); err != nil {
+		if os.IsExist(err) {
+			return requireDirectory(path)
+		}
+		return err
+	}
+	return requireDirectory(path)
 }
 
 func WriteConflictReport(root string, result Result) (string, error) {

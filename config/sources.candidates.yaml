@@ -1,0 +1,80 @@
+schema_version: "1.0"
+settings:
+  fetch_timeout: "60s"
+  max_download_size_mb: 50
+  verify_tls: true
+  retain_raw_snapshots: true
+
+# Candidate feeds only. Do not copy this file to config/sources.yaml or enable
+# these entries until the data redistribution scope is explicitly confirmed.
+sources:
+  - id: "russiafancylists-blocked-domains"
+    name: "RussiaFancyLists — aggregated blacklist domains"
+    enabled: false
+    url: "https://raw.githubusercontent.com/Noktomezo/RussiaFancyLists/main/lists/blacklist/domains/full.lst"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "24h"
+    on_error: "keep_previous"
+    min_entries: 100
+    max_change_percent: 50
+    license:
+      name: "MIT (repository license; upstream data scope unconfirmed)"
+      url: "https://github.com/Noktomezo/RussiaFancyLists/blob/main/LICENSE"
+      redistribution_allowed: false
+      attribution_required: true
+      attribution: "Source candidate: RussiaFancyLists (Noktomezo/RussiaFancyLists). Upstream data licensing must be confirmed before publication."
+
+  - id: "russiafancylists-geoblock-domains"
+    name: "RussiaFancyLists — foreign geoblock domains"
+    enabled: false
+    url: "https://raw.githubusercontent.com/Noktomezo/RussiaFancyLists/main/lists/geoblock/full.lst"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "24h"
+    on_error: "keep_previous"
+    min_entries: 10
+    max_change_percent: 50
+    license:
+      name: "MIT (repository license; upstream data scope unconfirmed)"
+      url: "https://github.com/Noktomezo/RussiaFancyLists/blob/main/LICENSE"
+      redistribution_allowed: false
+      attribution_required: true
+      attribution: "Source candidate: RussiaFancyLists geoblock list (Noktomezo/RussiaFancyLists). Upstream data licensing must be confirmed before publication."
+
+  - id: "refilter-community-domains"
+    name: "Re:filter — community geoblock domains"
+    enabled: false
+    url: "https://raw.githubusercontent.com/1andrevich/Re-filter-lists/main/community.lst"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "24h"
+    on_error: "keep_previous"
+    min_entries: 10
+    max_change_percent: 50
+    license:
+      name: "MIT (repository license; data scope unconfirmed)"
+      url: "https://github.com/1andrevich/Re-filter-lists/blob/main/LICENSE"
+      redistribution_allowed: false
+      attribution_required: true
+      attribution: "Source candidate: Re:filter community list (1andrevich/Re-filter-lists). Do not publish until data licensing is confirmed."
+
+  - id: "antifilter-domains"
+    name: "Antifilter.Download — blocked domains"
+    enabled: false
+    url: "https://antifilter.download/list/domains.lst"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "6h"
+    on_error: "keep_previous"
+    min_entries: 1000000
+    max_change_percent: 50
+    invalid_entries: "skip"
+    max_invalid_entries: 2500
+    max_invalid_percent: 0.2
+    license:
+      name: "Public reuse statement on antifilter.download; public redistribution scope unconfirmed"
+      url: "https://antifilter.download/"
+      redistribution_allowed: false
+      attribution_required: true
+      attribution: "Source candidate: Antifilter.Download domains.lst (https://antifilter.download/). Public page permits copying files and creating derived routing tables; public redistribution in third-party releases requires explicit clarification."

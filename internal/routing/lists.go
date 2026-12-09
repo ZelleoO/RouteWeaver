@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/netip"
 	"strings"
+
+	"golang.org/x/net/idna"
 )
 
 // ReadEntries reads a line-oriented list. Blank lines and comments are ignored.
@@ -35,6 +37,14 @@ func NormalizeDomain(input string) (string, error) {
 	if value == "" || strings.Contains(value, "://") || strings.ContainsAny(value, "/*:@[]") {
 		return "", fmt.Errorf("invalid domain %q", input)
 	}
+	if _, err := netip.ParseAddr(value); err == nil {
+		return "", fmt.Errorf("IP address %q is not a domain", input)
+	}
+	ascii, err := idna.Lookup.ToASCII(value)
+	if err != nil {
+		return "", fmt.Errorf("invalid domain %q: %w", input, err)
+	}
+	value = strings.ToLower(ascii)
 	if _, err := netip.ParseAddr(value); err == nil {
 		return "", fmt.Errorf("IP address %q is not a domain", input)
 	}
