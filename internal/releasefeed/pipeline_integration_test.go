@@ -93,8 +93,8 @@ if [[ "$1" == "release" && "$2" == "create" ]]; then
   exit 0
 fi
 if [[ "$1" == "api" ]]; then
-  if [[ " $* " == *" --jq .id "* ]]; then printf "42\\n"; exit 0; fi
-  if [[ " $* " == *" --jq "* ]]; then printf "true\\n"; exit 0; fi
+  if [[ " $* " == *" --jq .id "* ]]; then printf "42\n"; exit 0; fi
+  if [[ " $* " == *" --jq "* ]]; then printf "true\n"; exit 0; fi
   exit 0
 fi
 exit 2
@@ -125,7 +125,7 @@ exit 2
 			"GITHUB_RUN_ATTEMPT=1",
 		)
 		output, err := cmd.CombinedOutput()
-		if err != nil { t.Fatalf("publish synthetic data through release script: %v\\n%s", err, output) }
+		if err != nil { t.Fatalf("publish synthetic data through release script: %v\n%s", err, output) }
 		entries, err := os.ReadDir(assetDir)
 		if err != nil { t.Fatal(err) }
 		assets := make(map[string][]byte, len(entries))
