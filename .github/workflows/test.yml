@@ -70,16 +70,32 @@ jobs:
           XRAY_LOCATION_ASSET=/tmp/routeweaver-xray-assets /tmp/routeweaver-xray/xray run -test -config /tmp/routeweaver-xray-smoke.json
       - name: End-to-end prepare-xray integration with pinned Xray
         run: |
+          set -euo pipefail
           root="$(mktemp -d)"
-          mkdir -p "$root/data"
-          go run ./internal/deploy/testdata "$root/data" "$root/xray-config.json"
           go build -o "$root/routeweaver" ./cmd/routeweaver
-          "$root/routeweaver" verify "$root/data"
-          "$root/routeweaver" prepare-xray "$root/data" "$root/xray-config.json" /tmp/routeweaver-xray/xray "$root/stage"
-          test -s "$root/stage/config.json"
-          test -s "$root/stage/assets/geosite.dat"
-          test -s "$root/stage/assets/geoip.dat"
-          XRAY_LOCATION_ASSET="$root/stage/assets" /tmp/routeweaver-xray/xray run -test -config "$root/stage/config.json"
+          for mode in both ip-only domain-only; do
+            case_root="$root/$mode"
+            mkdir -p "$case_root/data"
+            go run ./internal/deploy/testdata "$case_root/data" "$case_root/xray-config.json" "$mode"
+            "$root/routeweaver" verify "$case_root/data"
+            "$root/routeweaver" prepare-xray "$case_root/data" "$case_root/xray-config.json" /tmp/routeweaver-xray/xray "$case_root/stage"
+            test -s "$case_root/stage/config.json"
+            case "$mode" in
+              both)
+                test -s "$case_root/stage/assets/geosite.dat"
+                test -s "$case_root/stage/assets/geoip.dat"
+                ;;
+              ip-only)
+                test -s "$case_root/stage/assets/geoip.dat"
+                test ! -e "$case_root/stage/assets/geosite.dat"
+                ;;
+              domain-only)
+                test -s "$case_root/stage/assets/geosite.dat"
+                test ! -e "$case_root/stage/assets/geoip.dat"
+                ;;
+            esac
+            XRAY_LOCATION_ASSET="$case_root/stage/assets" /tmp/routeweaver-xray/xray run -test -config "$case_root/stage/config.json"
+          done
       - name: Cross-platform release build and packaging smoke tests
         run: |
           set -euo pipefail
