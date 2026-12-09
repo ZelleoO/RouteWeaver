@@ -89,7 +89,7 @@ func TestHelperRestoresOriginalWhenStageDisappearsAfterReadiness(t *testing.T) {
 
 	parent := startHeldParent(t)
 	helper := startHelperProcess(t, parent.Process.Pid, target, stage, backup, ready)
-	waitForReady(t, helper, ready)
+	waitForReady(t, ready)
 	if err := os.Remove(stage); err != nil { t.Fatal(err) }
 	if err := parent.Process.Kill(); err != nil { t.Fatalf("stop parent: %v", err) }
 	_ = parent.Wait()
