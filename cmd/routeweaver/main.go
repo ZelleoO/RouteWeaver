@@ -704,6 +704,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver apply-3xui --confirm <panel-url> <data-root> <preview.json> <xray-binary> <new-backup.json> [route-checks.json]")
 	fmt.Fprintln(os.Stderr, "  routeweaver diagnose-3xui <https-panel-base-url> (read-only; token: ROUTEWEAVER_3XUI_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  routeweaver route-test-3xui <https-panel-base-url> <domain|ip> <destination> <expected-outbound-tag> [tcp|udp] [port]")
+	fmt.Fprintln(os.Stderr, "  routeweaver probe-xray <loopback-socks5-address> <https-url> <expected-http-status> <expected-body-marker>")
 	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <https-panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <https-panel-base-url> <data-root> <new-preview.json> (read-only)")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name> [policy.yaml]")
