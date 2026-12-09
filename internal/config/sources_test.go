@@ -191,3 +191,10 @@ func TestDecodeSourceFileRejectsSkipForNonDomainFormat(t *testing.T) {
 		t.Fatal("skip policy must be limited to domain-list sources")
 	}
 }
+
+func TestDecodeSourceFileRejectsInvalidEntrySkipAboveOnePercent(t *testing.T) {
+	input := strings.Replace(validSources, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    invalid_entries: \"skip\"\n    max_invalid_entries: 10\n    max_invalid_percent: 1.01", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("skip policy must not allow an invalid-entry rate above one percent")
+	}
+}
