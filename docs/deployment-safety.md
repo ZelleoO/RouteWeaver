@@ -188,7 +188,7 @@ sudo routeweaver rollback-xray --confirm \
 - Обычный Xray activation поддерживает только Linux с systemd. Windows service management и другие init systems пока не поддерживаются.
 - Activation управляет только каталогом config+GeoData. Он не меняет Xray binary, systemd unit, пользователя службы или дополнительные include-файлы.
 - Service account должен иметь доступ к закрытому staging-каталогу; отдельная настройка владельца/группы пока не реализована.
-- Systemd health check подтверждает только active state. Проверки реального трафика, DNS leak, QUIC handshake и внешнего IP остаются операторскими.
+- Systemd health check подтверждает active state. При наличии `traffic-checks.json` дополнительно проверяется реальный HTTPS/TCP обмен через SOCKS5 до фиксации activation; без такого файла остаётся только проверка состояния службы. DNS leak, QUIC handshake и IPv6 reachability пока требуют отдельных операторских/интеграционных проверок.
 - После аварийного завершения может остаться stale lock. Его разрешено удалять только после проверки, что другой процесс RouteWeaver не работает.
 - Переключение — две последовательные rename-операции с журналом восстановления, а не одна атомарная замена каталога.
 - Для полноценного production deployment ещё требуются отдельные probes трафика, управление правами service user/group, compatibility tests для разных init systems и расширенная проверка восстановления после отказов.
