@@ -2,6 +2,7 @@ package updater
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	pathpkg "path"
 	"runtime"
 	"strings"
 )
@@ -21,17 +23,13 @@ const maxExtractedBinarySize = 128 << 20
 
 var ErrAlreadyLatest = errors.New("RouteWeaver is already up to date")
 
-// Install downloads the latest stable platform archive, verifies its SHA256
-// against the same release's SHA256SUMS, and atomically replaces the executable.
-// The previous executable is retained at <executable>.previous for rollback.
-// Windows is deliberately excluded until a separate-process replacement helper
-// can safely replace a running .exe.
+var ErrUpdateScheduled = errors.New("Windows update or rollback was scheduled; the helper will replace the executable after this process exits")
+
+// Install downloads and verifies the platform archive. Windows replacement is
+// delegated to a separate helper process because the running .exe cannot replace itself.
 func Install(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client) error {
-	if goos == "windows" {
-		return fmt.Errorf("self-update is not supported on Windows yet; download and verify the release archive manually")
-	}
-	if goos != "linux" && goos != "darwin" {
-		return fmt.Errorf("self-update is supported only on Linux and macOS; current platform is %s", goos)
+	if goos != "linux" && goos != "darwin" && goos != "windows" {
+		return fmt.Errorf("self-update is supported only on Linux, macOS and Windows; current platform is %s", goos)
 	}
 	if client == nil {
 		client = newHTTPClient()
@@ -64,6 +62,11 @@ func Install(ctx context.Context, repository, currentVersion, executablePath, go
 	actual := sha256.Sum256(archive)
 	if !strings.EqualFold(hex.EncodeToString(actual[:]), expected) {
 		return fmt.Errorf("release archive SHA256 checksum mismatch")
+	}
+	if goos == "windows" {
+		binary, err := extractWindowsBinary(archive, release.LatestVersion, goarch)
+		if err != nil { return fmt.Errorf("extract verified RouteWeaver binary: %w", err) }
+		return scheduleWindowsInstall(executablePath, binary)
 	}
 	binary, err := extractUnixBinary(archive, release.LatestVersion, goos, goarch)
 	if err != nil {
@@ -206,6 +209,38 @@ func extractUnixBinary(archive []byte, version, goos, goarch string) ([]byte, er
 	return binary, nil
 }
 
+func extractWindowsBinary(archive []byte, version, goarch string) ([]byte, error) {
+	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil { return nil, fmt.Errorf("open ZIP archive: %w", err) }
+	expected := fmt.Sprintf("routeweaver-%s-windows-%s/routeweaver.exe", version, goarch)
+	var binary []byte
+	var total uint64
+	if len(reader.File) > 10000 { return nil, fmt.Errorf("archive contains too many entries") }
+	for _, file := range reader.File {
+		raw := file.Name
+		if strings.Contains(raw, "\\") || strings.HasPrefix(raw, "/") || strings.Contains(raw, ":") { return nil, fmt.Errorf("archive contains an unsafe path %q", raw) }
+		name := strings.TrimSuffix(raw, "/")
+		clean := pathpkg.Clean(name)
+		if name == "" || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || clean != name { return nil, fmt.Errorf("archive contains an unsafe path %q", raw) }
+		mode := file.Mode()
+		if mode&os.ModeSymlink != 0 || (!file.FileInfo().IsDir() && !mode.IsRegular()) { return nil, fmt.Errorf("archive contains a link or special file %q", name) }
+		if file.UncompressedSize64 > maxExtractedBinarySize { return nil, fmt.Errorf("archive entry %q exceeds size limit", name) }
+		total += file.UncompressedSize64
+		if total > 512<<20 { return nil, fmt.Errorf("archive uncompressed size exceeds limit") }
+		if file.FileInfo().IsDir() || name != expected { continue }
+		if binary != nil { return nil, fmt.Errorf("archive contains duplicate RouteWeaver binaries") }
+		input, err := file.Open()
+		if err != nil { return nil, fmt.Errorf("open RouteWeaver binary: %w", err) }
+		data, readErr := io.ReadAll(io.LimitReader(input, maxExtractedBinarySize+1))
+		closeErr := input.Close()
+		if readErr != nil { return nil, fmt.Errorf("read RouteWeaver binary: %w", readErr) }
+		if closeErr != nil { return nil, fmt.Errorf("close RouteWeaver binary: %w", closeErr) }
+		if len(data) == 0 || len(data) > maxExtractedBinarySize || uint64(len(data)) != file.UncompressedSize64 { return nil, fmt.Errorf("RouteWeaver binary has an invalid size") }
+		binary = data
+	}
+	if binary == nil { return nil, fmt.Errorf("archive does not contain expected binary %s", expected) }
+	return binary, nil
+}
 func replaceExecutable(executablePath string, replacement []byte) error {
 	absolute, err := filepath.Abs(executablePath)
 	if err != nil {
@@ -282,6 +317,7 @@ func replaceExecutable(executablePath string, replacement []byte) error {
 // Rollback restores the retained previous executable and consumes the backup
 // only after the replacement has been durably written.
 func Rollback(executablePath string) error {
+	if runtime.GOOS == "windows" { return scheduleWindowsRollback(executablePath) }
 	absolute, err := filepath.Abs(executablePath)
 	if err != nil {
 		return fmt.Errorf("resolve executable path: %w", err)
