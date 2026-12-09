@@ -69,6 +69,7 @@ jobs:
         run: |
           ROUTEWEAVER_XRAY_ASSET_DIR=/tmp/routeweaver-xray-assets go run ./internal/xray/testdata > /tmp/routeweaver-xray-smoke.json
           XRAY_LOCATION_ASSET=/tmp/routeweaver-xray-assets /tmp/routeweaver-xray/xray run -test -config /tmp/routeweaver-xray-smoke.json
+          python3 scripts/test_xray_routing.py /tmp/routeweaver-xray/xray /tmp/routeweaver-xray-smoke.json /tmp/routeweaver-xray-assets
       - name: End-to-end prepare-xray integration with pinned Xray
         run: |
           set -euo pipefail
