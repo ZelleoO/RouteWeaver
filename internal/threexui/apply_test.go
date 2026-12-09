@@ -157,3 +157,16 @@ func TestApplyRejectsInvalidRouteAssertionsBeforeBackup(t *testing.T) {
 	if *current != original { t.Fatal("invalid route assertion caused panel write") }
 	if _, err := os.Stat(backupPath); !os.IsNotExist(err) { t.Fatalf("backup should not exist before preflight, stat err=%v",err) }
 }
+
+
+func TestApplyWithRouteAssertionsRequiresRunningXrayBeforeBackup(t *testing.T) {
+	original := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}}`
+	desired := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"vpn","domain":["domain:vpn.example"]}]}}`
+	_, client, current, _ := applyPanel(t, original, "stop", nil)
+	backupPath := filepath.Join(t.TempDir(), "backup.json")
+	assertions := []RouteAssertion{{Domain:"vpn.example",ExpectedOutboundTag:"vpn"}}
+	_, err := ApplyWithRouteAssertions(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath, assertions)
+	if err == nil || !strings.Contains(err.Error(),"require Xray to be running") { t.Fatalf("expected running-state preflight refusal, got %v",err) }
+	if *current != original { t.Fatal("stopped Xray caused panel write") }
+	if _, err := os.Stat(backupPath); !os.IsNotExist(err) { t.Fatalf("backup should not exist before running-state preflight, stat err=%v",err) }
+}
