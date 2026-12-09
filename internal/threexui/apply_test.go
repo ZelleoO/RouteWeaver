@@ -21,7 +21,7 @@ func applyPanel(t *testing.T, initial string, status string, update func(string,
 		}
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/":
-			_ = json.NewEncoder(w).Encode(map[string]any{"success":true,"obj":map[string]any{"xraySetting":current,"outboundTestUrl":"https://check.example/"}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"success":true,"obj":map[string]any{"xraySetting":json.RawMessage(current),"outboundTestUrl":"https://check.example/"}})
 		case r.Method == http.MethodGet && r.URL.Path == "/panel/api/server/status":
 			_ = json.NewEncoder(w).Encode(map[string]any{"success":true,"obj":map[string]any{"xray":map[string]any{"state":runtime}}})
 		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/update":
