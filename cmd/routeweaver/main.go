@@ -111,7 +111,7 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		fmt.Printf("OK: downloaded and verified %s routing data from %s. Files: %d; bytes: %d; bundle: %s\\n",
+		fmt.Printf("OK: downloaded and verified %s routing data from %s. Files: %d; bytes: %d; bundle: %s\n",
 			result.Tag, result.Repository, result.Files, result.Bytes, result.BundleSHA256)
 	case "verify":
 		root := "."
