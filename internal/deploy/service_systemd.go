@@ -25,17 +25,26 @@ func NewSystemdServiceController(unit string) (ServiceController, error) {
 	return &systemdServiceController{unit: unit}, nil
 }
 
-func (s *systemdServiceController) VerifyPaths(ctx context.Context, activeDir string) error {
+func (s *systemdServiceController) VerifyPaths(ctx context.Context, activeDir, xrayBinary string) error {
 	activeDir, err := filepath.Abs(activeDir)
 	if err != nil {
 		return fmt.Errorf("resolve managed Xray directory: %w", err)
 	}
-	configPath := filepath.Join(filepath.Clean(activeDir), "config.json")
-	assetsPath := filepath.Join(filepath.Clean(activeDir), "assets")
+	activeDir = filepath.Clean(activeDir)
+	configPath := filepath.Join(activeDir, "config.json")
+	assetsPath := filepath.Join(activeDir, "assets")
+	xrayBinary, err = filepath.Abs(xrayBinary)
+	if err != nil {
+		return fmt.Errorf("resolve Xray executable: %w", err)
+	}
+	xrayBinary = filepath.Clean(xrayBinary)
 
 	execStart, err := s.showProperty(ctx, "ExecStart")
 	if err != nil {
 		return err
+	}
+	if !hasSystemdField(execStart, "path="+xrayBinary) {
+		return errors.New("systemd ExecStart does not use the exact Xray executable passed for validation")
 	}
 	if !hasSystemdField(execStart, configPath) {
 		return errors.New("systemd ExecStart does not reference the managed config.json path")
