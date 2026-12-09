@@ -78,21 +78,36 @@ jobs:
           test -s "$root/stage/assets/geosite.dat"
           test -s "$root/stage/assets/geoip.dat"
           XRAY_LOCATION_ASSET="$root/stage/assets" /tmp/routeweaver-xray/xray run -test -config "$root/stage/config.json"
-      - name: Cross-build Windows amd64
-        run: GOOS=windows GOARCH=amd64 go build -o /tmp/routeweaver.exe ./cmd/routeweaver
-      - name: Release packaging smoke tests
+      - name: Cross-platform release build and packaging smoke tests
         run: |
           set -euo pipefail
           version="v0.0.0-ci"
-          mkdir -p /tmp/routeweaver-release/linux /tmp/routeweaver-release/windows
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$version" -o /tmp/routeweaver-release/linux/routeweaver ./cmd/routeweaver
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$version" -o /tmp/routeweaver-release/windows/routeweaver.exe ./cmd/routeweaver
-          test "$(/tmp/routeweaver-release/linux/routeweaver version)" = "RouteWeaver $version"
-          file /tmp/routeweaver-release/windows/routeweaver.exe
-          tar -czf /tmp/routeweaver-release/linux.tar.gz -C /tmp/routeweaver-release linux
-          (cd /tmp/routeweaver-release && zip -qr windows.zip windows)
-          tar -tzf /tmp/routeweaver-release/linux.tar.gz | grep -q 'linux/routeweaver'
-          unzip -l /tmp/routeweaver-release/windows.zip | grep -q 'windows/routeweaver.exe'
+          for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            name="routeweaver-${version}-${goos}-${goarch}"
+            mkdir -p "/tmp/routeweaver-release/$name"
+            output="/tmp/routeweaver-release/$name/routeweaver"
+            if [ "$goos" = "windows" ]; then
+              output="${output}.exe"
+            fi
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build \
+              -trimpath \
+              -ldflags="-s -w -X main.version=$version" \
+              -o "$output" ./cmd/routeweaver
+            cp README.md LICENSE NOTICE "/tmp/routeweaver-release/$name/"
+            cp -R docs config "/tmp/routeweaver-release/$name/"
+            if [ "$goos" = "windows" ]; then
+              (cd /tmp/routeweaver-release && zip -qr "$name.zip" "$name")
+              unzip -l "/tmp/routeweaver-release/$name.zip" | grep -q "$name/routeweaver.exe"
+              unzip -l "/tmp/routeweaver-release/$name.zip" | grep -q "$name/NOTICE"
+            else
+              tar -C /tmp/routeweaver-release -czf "/tmp/routeweaver-release/$name.tar.gz" "$name"
+              tar -tzf "/tmp/routeweaver-release/$name.tar.gz" | grep -q "$name/routeweaver$"
+              tar -tzf "/tmp/routeweaver-release/$name.tar.gz" | grep -q "$name/NOTICE$"
+            fi
+          done
+          test "$(/tmp/routeweaver-release/routeweaver-v0.0.0-ci-linux-amd64/routeweaver version)" = "RouteWeaver $version"
 
   windows:
     name: Windows tests
