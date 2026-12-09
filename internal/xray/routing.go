@@ -31,8 +31,10 @@ type RoutingRule struct {
 
 // GenerateRouting creates a standalone Xray routing fragment.
 // Domain and IP selectors are separate rules because Xray combines selector
-// fields with AND semantics. IPOnDemand preserves category priority across
-// domain and IP representations. The final tcp,udp rule enforces DIRECT default.
+// fields with AND semantics. Rule order is authoritative across domain and IP
+// representations: an earlier matching domain rule wins before a later IP rule
+// can be evaluated. IPOnDemand resolves names when an IP rule is reached. The
+// final tcp,udp rule enforces DIRECT default.
 func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, error) {
 	if !data.CanPublish {
 		return nil, fmt.Errorf("refusing to generate Xray routing from an aggregate with unresolved conflicts")
