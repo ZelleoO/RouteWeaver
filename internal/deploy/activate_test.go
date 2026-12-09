@@ -34,7 +34,7 @@ func TestActivateKeepsBackupAfterHealthySwitch(t *testing.T) {
 	makeActivationBundle(t, active, "old")
 	makeActivationBundle(t, stage, "new")
 	service := &fakeService{}
-	if err := Activate(context.Background(), active, stage, backup, service); err != nil { t.Fatal(err) }
+	if err := Activate(context.Background(), active, stage, backup, fakeXrayWithAssets(t), service); err != nil { t.Fatal(err) }
 	got, err := os.ReadFile(filepath.Join(active, "config.json")); if err != nil { t.Fatal(err) }
 	if string(got) != "new" { t.Fatalf("active config = %q, want new", got) }
 	got, err = os.ReadFile(filepath.Join(backup, "config.json")); if err != nil { t.Fatal(err) }
@@ -49,7 +49,7 @@ func TestActivateRollsBackWhenNewServiceFailsHealth(t *testing.T) {
 	makeActivationBundle(t, active, "old")
 	makeActivationBundle(t, stage, "new")
 	service := &fakeService{healthErr: errors.New("unhealthy")}
-	err := Activate(context.Background(), active, stage, backup, service)
+	err := Activate(context.Background(), active, stage, backup, fakeXrayWithAssets(t), service)
 	if err == nil || !strings.Contains(err.Error(), "health check failed") { t.Fatalf("expected health failure, got %v", err) }
 	got, readErr := os.ReadFile(filepath.Join(active, "config.json")); if readErr != nil { t.Fatal(readErr) }
 	if string(got) != "old" { t.Fatalf("active config after rollback = %q, want old", got) }
@@ -65,7 +65,7 @@ func TestActivateRefusesOverwriteBackup(t *testing.T) {
 	makeActivationBundle(t, stage, "new")
 	if err := os.Mkdir(backup, 0o700); err != nil { t.Fatal(err) }
 	service := &fakeService{}
-	if err := Activate(context.Background(), active, stage, backup, service); err == nil { t.Fatal("existing backup was overwritten") }
+	if err := Activate(context.Background(), active, stage, backup, fakeXrayWithAssets(t), service); err == nil { t.Fatal("existing backup was overwritten") }
 	if service.stops != 0 { t.Fatal("service was stopped despite preflight failure") }
 }
 
@@ -77,7 +77,7 @@ func TestRecoverActivationRestoresBackupAfterInterruptedSwitch(t *testing.T) {
 	journal := activationJournal{SchemaVersion:"1.0",Phase:"new_active",ActiveDir:active,StageDir:stage,BackupDir:backup}
 	if err := writeActivationJournal(filepath.Join(parent, activationJournalName), journal); err != nil { t.Fatal(err) }
 	service := &fakeService{}
-	if err := RecoverActivation(context.Background(), parent, service); err != nil { t.Fatal(err) }
+	if err := RecoverActivation(context.Background(), parent, fakeXrayWithAssets(t), service); err != nil { t.Fatal(err) }
 	got, err := os.ReadFile(filepath.Join(active, "config.json")); if err != nil { t.Fatal(err) }
 	if string(got) != "old" { t.Fatalf("recovered config = %q, want old", got) }
 	got, err = os.ReadFile(filepath.Join(stage, "config.json")); if err != nil { t.Fatal(err) }
@@ -100,7 +100,7 @@ func TestActivateDoesNotSwitchFilesWhenServiceCannotStop(t *testing.T) {
 	makeActivationBundle(t, active, "old")
 	makeActivationBundle(t, stage, "new")
 	service := &fakeService{stopErr: errors.New("stop refused")}
-	if err := Activate(context.Background(), active, stage, backup, service); err == nil {
+	if err := Activate(context.Background(), active, stage, backup, fakeXrayWithAssets(t), service); err == nil {
 		t.Fatal("expected service stop failure")
 	}
 	got, err := os.ReadFile(filepath.Join(active, "config.json"))
@@ -123,7 +123,7 @@ func TestActivateRejectsSymlinkedGeoDataAsset(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("external"), 0o600); err != nil { t.Fatal(err) }
 	if err := os.Symlink(outside, filepath.Join(stage, "assets", "geoip.dat")); err != nil { t.Fatal(err) }
 	service := &fakeService{}
-	if err := Activate(context.Background(), active, stage, backup, service); err == nil {
+	if err := Activate(context.Background(), active, stage, backup, fakeXrayWithAssets(t), service); err == nil {
 		t.Fatal("symlinked GeoData asset was accepted")
 	}
 	if service.stops != 0 { t.Fatal("service was stopped despite unsafe staging bundle") }
