@@ -74,7 +74,10 @@ go run ./cmd/routeweaver validate-config
 go run ./cmd/routeweaver validate-sources
 go run ./cmd/routeweaver validate-lists
 go run ./cmd/routeweaver explain domain example.com
-go run ./cmd/routeweaver explain ip 1.1.1.1\n\n# Проверка последней опубликованной сборки\ngo run ./cmd/routeweaver verify .
+go run ./cmd/routeweaver explain ip 1.1.1.1
+
+# Проверка последней опубликованной сборки
+go run ./cmd/routeweaver verify .
 
 # Подготовка отдельной staging-конфигурации (исходный config не изменяется)
 go run ./cmd/routeweaver prepare-xray . /etc/xray/config.json /usr/local/bin/xray ./xray-staging
