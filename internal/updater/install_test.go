@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -150,12 +151,13 @@ func TestInstallRejectsExistingBackupInsteadOfOverwritingIt(t *testing.T) {
 	if string(got)!="older-backup" { t.Fatalf("existing backup was overwritten: %q",got) }
 }
 
-func TestInstallRejectsWindowsUntilSafeRunningExecutableSwapExists(t *testing.T) {
+func TestInstallWindowsRequiresWindowsRuntime(t *testing.T) {
+	if runtime.GOOS == "windows" { t.Skip("Windows installer is exercised by Windows-specific helper integration tests") }
 	executable:=filepath.Join(t.TempDir(),"routeweaver.exe")
 	oldBinary:=[]byte("windows-binary")
 	if err:=os.WriteFile(executable,oldBinary,0o755); err!=nil { t.Fatal(err) }
 	err:=Install(context.Background(),"acme/RouteWeaver","1.1.0",executable,"windows","amd64",nil)
-	if err==nil || !strings.Contains(err.Error(),"Windows") { t.Fatalf("expected explicit Windows limitation, got %v",err) }
+	if err==nil || !strings.Contains(err.Error(),"Windows build") { t.Fatalf("expected Windows runtime guard, got %v",err) }
 	got,_:=os.ReadFile(executable)
 	if !bytes.Equal(got,oldBinary) { t.Fatalf("Windows unsupported path modified executable: %q",got) }
 }
