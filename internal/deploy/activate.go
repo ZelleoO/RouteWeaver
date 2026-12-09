@@ -38,7 +38,19 @@ type activationJournal struct {
 // Activate replaces one complete Xray directory with a previously validated
 // staging directory. The old directory is retained at backupDir until the
 // operator removes it. All directories must be siblings on one filesystem.
+// ActivationVerifier performs optional end-to-end checks after the new service
+// is healthy but before the transaction is committed. A failed verifier causes
+// the same guarded rollback as a failed service health check.
+type ActivationVerifier func(context.Context) error
+
+// Activate preserves the original service-health-only activation contract.
 func Activate(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary string, service ServiceController) error {
+	return ActivateWithVerifier(ctx, activeDir, stageDir, backupDir, xrayBinary, service, nil)
+}
+
+// ActivateWithVerifier optionally verifies real traffic before committing the
+// activation. A failed verification restores the previous complete bundle.
+func ActivateWithVerifier(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary string, service ServiceController, verifier ActivationVerifier) error {
 	if service == nil {
 		return errors.New("service controller is required")
 	}
@@ -125,6 +137,11 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary st
 	}
 	if err := service.Health(ctx); err != nil {
 		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("updated Xray health check failed: %w", err))
+	}
+	if verifier != nil {
+		if err := verifier(ctx); err != nil {
+			return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("post-activation traffic verification failed: %w", err))
+		}
 	}
 	if err := setPhase("complete"); err != nil {
 		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("record completed activation: %w", err))
