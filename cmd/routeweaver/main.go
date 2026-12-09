@@ -139,7 +139,7 @@ func main() {
 		defer cancel()
 		if err := updater.Install(ctx, repository, version, executable, runtime.GOOS, runtime.GOARCH, nil); err != nil {
 			if errors.Is(err, updater.ErrAlreadyLatest) {
-				fmt.Printf("RouteWeaver %s is already up to date.\\n", version)
+				fmt.Printf("RouteWeaver %s is already up to date.\n", version)
 				return
 			}
 			fail(err)
