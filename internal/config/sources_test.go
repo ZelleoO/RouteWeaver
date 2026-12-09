@@ -155,3 +155,17 @@ func TestDecodeSourceFileAcceptsEnabledSourceWithFeedEvidence(t *testing.T) {
 		t.Fatalf("enabled source with feed-specific evidence should be accepted: %v", err)
 	}
 }
+
+func TestDecodeSourceFileRejectsHTTPExplicitDataLicenseURL(t *testing.T) {
+	input := strings.Replace(validSources, "https://example.org/license", "http://example.org/license", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("explicit data license URL must use HTTPS")
+	}
+}
+
+func TestDecodeSourceFileRejectsInvalidEvidenceReviewDate(t *testing.T) {
+	input := strings.Replace(validSources, "2026-12-09", "09-12-2026", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected invalid evidence review date rejection")
+	}
+}
