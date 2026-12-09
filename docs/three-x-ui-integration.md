@@ -285,7 +285,7 @@ routeweaver route-test-3xui https://panel.example.com/<panel-path> ip 203.0.113.
 
 ## Результат изолированного real-panel E2E
 
-**Run #15 — success**
+**Run #19 — success**
 
 Workflow [3x-ui isolated E2E](https://github.com/ZelleoO/RouteWeaver/actions/runs/48316224916) собрал настоящий 3x-ui 3.12.0 из закреплённого commit 03f9c1da16edaa772e1687cc0e76859e6a373a80, запустил его с отдельной SQLite БД, временным TLS-сертификатом и API token, затем применил RouteWeaver preview к disposable panel. Xray-core 26.11.9 был загружен с проверкой SHA-256.
 
@@ -293,12 +293,13 @@ Workflow [3x-ui isolated E2E](https://github.com/ZelleoO/RouteWeaver/actions/run
 - чтение Xray template через фактический controller response envelope (внешний obj — JSON string, внутренний xraySetting — JSON RawMessage);
 - read-only planning, offline Xray validation, guarded apply-3xui --confirm, сохранение и read-after-write;
 - вызов реального POST /panel/api/xray/routeTest, который обращается к активному Xray RoutingService через gRPC;
-- выбор ожидаемого outbound для Force VPN, Force Direct, user BLOCK, geoblock, private IP и DIRECT default; проверен также UDP/443;
+- 13 live route assertions на активном Xray Router: домены, IPv4, IPv6, UDP/443 и DIRECT default;
+- проверены пересечения приоритетов: BLOCK выше Force VPN/Force Direct/geoblock и private; private выше Force VPN/geoblock; Force VPN выше Force Direct/geoblock; Force Direct выше geoblock;
 - Xray оставался в состоянии running после применения.
 
 Тестовый harness намеренно вручную приводит только disposable panel к совместимому шаблону: сохраняет API rule, удаляет конфликтующие stock routing/finalRules и добавляет изолированные test outbounds. vpn-out и block-out в E2E являются blackhole placeholders; routeTest проверяет только выбор outbound и не отправляет трафик. Это не автоматическая миграция stock template и не проверка реального внешнего IP, DNS, QUIC или пропускной способности.
 
-Первый запуск E2E выявил ошибку фикстур: домены в зоне .example правильно попадали под системное private → DIRECT. Тестовые домены заменены на .example.net; сама routing policy не менялась.
+Первый запуск E2E выявил ошибку фикстур: домены в зоне .example правильно попадали под системное private → DIRECT. Тестовые домены заменены на .example.net; сама routing policy не менялась. Run #19 после расширения fixtures с перекрывающимися категориями и IPv6 завершился success.
 
 Что ещё не подтверждено:
 - matrix нескольких версий 3x-ui/Xray и целевых ОС;
