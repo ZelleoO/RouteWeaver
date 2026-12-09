@@ -101,10 +101,12 @@ func TestWriteArtifactsWithXrayIncludesRoutingAndChecksum(t *testing.T) {
 
 func TestWriteArtifactsManifestIncludesLicenseEvidence(t *testing.T) {
 	root := t.TempDir()
+	commercialUseAllowed, shareAlike := true, false
 	result := Result{
 		Sources: []SourceInfo{{
 			SourceID: "licensed-feed", Category: "blocked-domains",
 			LicenseName: "CC0-1.0", LicenseURL: "https://example.org/license",
+			CommercialUseAllowed: &commercialUseAllowed, ShareAlike: &shareAlike,
 			LicenseEvidence: &LicenseEvidenceInfo{
 				Type: "explicit-data-license", URL: "https://example.org/data-license",
 				Scope: "feed-data", ReviewedAt: "2026-12-09",
@@ -124,6 +126,10 @@ func TestWriteArtifactsManifestIncludesLicenseEvidence(t *testing.T) {
 	}
 	if manifest.Sources[0].LicenseEvidence.Scope != "feed-data" || manifest.Sources[0].LicenseEvidence.ReviewedAt != "2026-12-09" {
 		t.Fatalf("license evidence changed in manifest: %+v", manifest.Sources[0].LicenseEvidence)
+	}
+	if manifest.Sources[0].CommercialUseAllowed == nil || !*manifest.Sources[0].CommercialUseAllowed ||
+		manifest.Sources[0].ShareAlike == nil || *manifest.Sources[0].ShareAlike {
+		t.Fatalf("source reuse restrictions missing from manifest: %+v", manifest.Sources[0])
 	}
 }
 
