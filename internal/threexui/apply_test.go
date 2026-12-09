@@ -51,7 +51,7 @@ func applyPanel(t *testing.T, initial string, status string, update func(string,
 
 func TestApplyCreatesPrivateBackupAndVerifiesReadback(t *testing.T) {
 	original := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[]}}`
-	desired := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"outboundTag":"vpn","domain":["domain:example.com"]}]}}`
+	desired := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"vpn","domain":["domain:example.com"]}]}}`
 	_, client, current, _ := applyPanel(t, original, "running", nil)
 	backupPath := filepath.Join(t.TempDir(), "backup.json")
 	result, err := Apply(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath)
@@ -72,7 +72,7 @@ func TestApplyCreatesPrivateBackupAndVerifiesReadback(t *testing.T) {
 
 func TestApplyRefusesToOverwriteExistingBackup(t *testing.T) {
 	original := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[]}}`
-	desired := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"outboundTag":"direct","domain":["domain:example.com"]}]}}`
+	desired := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"direct","domain":["domain:example.com"]}]}}`
 	_, client, _, _ := applyPanel(t, original, "running", nil)
 	backupPath := filepath.Join(t.TempDir(), "backup.json")
 	if err := os.WriteFile(backupPath, []byte("keep"), 0o600); err != nil { t.Fatal(err) }
@@ -84,7 +84,7 @@ func TestApplyRefusesToOverwriteExistingBackup(t *testing.T) {
 
 func TestApplyRollsBackWhenRuntimeHealthFails(t *testing.T) {
 	original := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[]}}`
-	desired := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"outboundTag":"direct","domain":["domain:new-route.example"]}]}}`
+	desired := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"direct","domain":["domain:new-route.example"]}]}}`
 	_, client, current, _ := applyPanel(t, original, "running", func(next string, setRuntime func(string)) bool {
 		if strings.Contains(next, "new-route") { setRuntime("error") } else { setRuntime("running") }
 		return false
@@ -101,7 +101,7 @@ func TestApplyRollsBackWhenRuntimeHealthFails(t *testing.T) {
 
 func TestApplyRollsBackWhenUpdateResponseIsUncertain(t *testing.T) {
 	original := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[]}}`
-	desired := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"outboundTag":"direct","domain":["domain:uncertain.example"]}]}}`
+	desired := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"direct","domain":["domain:uncertain.example"]}]}}`
 	_, client, current, _ := applyPanel(t, original, "running", func(next string, setRuntime func(string)) bool {
 		setRuntime("running")
 		return strings.Contains(next, "uncertain.example")
