@@ -81,6 +81,7 @@ def main() -> None:
             ("direct.routeweaver.net", "direct-out", "Force Direct beats blocked-ipv4 after DNS"),
             ("geo.routeweaver.net", "vpn-out", "geographically blocked domain"),
             ("100.64.1.1", "vpn-out", "raw blocked-ipv4 destination"),
+            ("2001:db8::1", "vpn-out", "raw blocked-ipv6 destination"),
         ]
         for destination, expected, description in cases:
             before = len(all_logs)
@@ -91,7 +92,9 @@ def main() -> None:
                     greeting = client.recv(2)
                     if greeting != b"\x05\x00":
                         fail(f"SOCKS greeting failed for {destination}: {greeting!r}", process, all_logs)
-                    if destination.count(".") == 3 and all(part.isdigit() for part in destination.split(".")):
+                    if ":" in destination:
+                        address = b"\x04" + socket.inet_pton(socket.AF_INET6, destination)
+                    elif destination.count(".") == 3 and all(part.isdigit() for part in destination.split(".")):
                         address = b"\x01" + socket.inet_aton(destination)
                     else:
                         encoded = destination.encode("ascii")
