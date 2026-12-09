@@ -21,10 +21,14 @@ func VerifyLatest(root string) error {
 	if err := requireDirectory(filepath.Join(buildDir, "releases")); err != nil {
 		return fmt.Errorf("releases directory: %w", err)
 	}
-	if err := requireRegularFile(filepath.Join(buildDir, "latest.json")); err != nil {
+	latestPath := filepath.Join(buildDir, "latest.json")
+	if err := requireRegularFile(latestPath); err != nil {
 		return fmt.Errorf("latest release pointer: %w", err)
 	}
-	latestBytes, err := os.ReadFile(filepath.Join(buildDir, "latest.json"))
+	if err := requireFileSize(latestPath, 1<<20); err != nil {
+		return fmt.Errorf("latest release pointer: %w", err)
+	}
+	latestBytes, err := os.ReadFile(latestPath)
 	if err != nil { return fmt.Errorf("read latest release pointer: %w", err) }
 	var latest LatestArtifact
 	if err := json.Unmarshal(latestBytes, &latest); err != nil { return fmt.Errorf("decode latest release pointer: %w", err) }
@@ -38,11 +42,15 @@ func VerifyLatest(root string) error {
 	if err := requireDirectory(releaseDir); err != nil {
 		return fmt.Errorf("release directory: %w", err)
 	}
-	if err := requireRegularFile(filepath.Join(releaseDir, "SHA256SUMS")); err != nil {
+	sumsPath := filepath.Join(releaseDir, "SHA256SUMS")
+	if err := requireRegularFile(sumsPath); err != nil {
+		return fmt.Errorf("release checksums: %w", err)
+	}
+	if err := requireFileSize(sumsPath, 1<<20); err != nil {
 		return fmt.Errorf("release checksums: %w", err)
 	}
 
-	sumsFile, err := os.Open(filepath.Join(releaseDir, "SHA256SUMS"))
+	sumsFile, err := os.Open(sumsPath)
 	if err != nil { return fmt.Errorf("open release checksums: %w", err) }
 	defer sumsFile.Close()
 	checked := make(map[string]bool)
@@ -56,6 +64,9 @@ func VerifyLatest(root string) error {
 		expected, err := hex.DecodeString(fields[0]); if err != nil { return fmt.Errorf("invalid checksum for %q", fields[1]) }
 		filePath := filepath.Join(releaseDir, fields[1])
 		if err := requireRegularFile(filePath); err != nil {
+			return fmt.Errorf("release file %q: %w", fields[1], err)
+		}
+		if err := requireFileSize(filePath, maxVerifiedFileSize(fields[1])); err != nil {
 			return fmt.Errorf("release file %q: %w", fields[1], err)
 		}
 		data, err := os.ReadFile(filePath); if err != nil { return fmt.Errorf("read release file %q: %w", fields[1], err) }
@@ -84,7 +95,11 @@ func VerifyLatest(root string) error {
 		if !checked[required] { return fmt.Errorf("required file %q is not covered by SHA256SUMS", required) }
 	}
 
-	manifestBytes, err := os.ReadFile(filepath.Join(releaseDir, "manifest.json"))
+	manifestPath := filepath.Join(releaseDir, "manifest.json")
+	if err := requireFileSize(manifestPath, maxVerifiedFileSize("manifest.json")); err != nil {
+		return fmt.Errorf("release manifest: %w", err)
+	}
+	manifestBytes, err := os.ReadFile(manifestPath)
 	if err != nil { return fmt.Errorf("read release manifest: %w", err) }
 	var manifest ArtifactManifest
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil { return fmt.Errorf("decode release manifest: %w", err) }
@@ -99,6 +114,9 @@ func VerifyLatest(root string) error {
 		if !checked[name] { return nil, nil }
 		path := filepath.Join(releaseDir, name)
 		if err := requireRegularFile(path); err != nil {
+			return nil, fmt.Errorf("release file %q: %w", name, err)
+		}
+		if err := requireFileSize(path, maxVerifiedFileSize(name)); err != nil {
 			return nil, fmt.Errorf("release file %q: %w", name, err)
 		}
 		return os.ReadFile(path)
@@ -178,6 +196,30 @@ func requireDirectory(path string) error {
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("%q is not a real directory (symlinks are not allowed)", path)
+	}
+	return nil
+}
+
+func maxVerifiedFileSize(name string) int64 {
+	switch name {
+	case "aggregation.json":
+		return 256 << 20
+	case "xray-routing.json":
+		return 64 << 20
+	case "geosite.dat", "geoip.dat":
+		return 512 << 20
+	default:
+		return 16 << 20
+	}
+}
+
+func requireFileSize(path string, limit int64) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Size() > limit {
+		return fmt.Errorf("file exceeds %d MiB size limit", limit>>20)
 	}
 	return nil
 }
