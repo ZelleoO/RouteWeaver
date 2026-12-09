@@ -63,20 +63,20 @@
 
 ## Последняя проверка GitHub
 
-Текущий branch HEAD на момент записи: `e78a0500394462938ed2a5e6b0bfce959594d04bc1403f947bce2e3bff989c55`.
+Проверенный кодовый checkpoint ветки `release/v1.0.0-prep`: `319a5c2867c0cec3051380ff843564fe260934ed1638226a4e3f814a305fac6c`.
 
-Для этого HEAD GitHub Actions:
-- Go Test push run #1371: Linux Test SUCCESS, включая actionlint 1.7.12, publisher/downloader lifecycle runner, Go tests/vet/build, Xray-core routing validation, prepare-xray integration, cross-platform packaging и bash syntax check network acceptance script.
-- Windows tests в Go Test push run #1371: SUCCESS, включая production updater helper lifecycle E2E.
-- Antifilter read-only audit run #562: SUCCESS; это не является разрешением на распространение данных.
+Для этого checkpoint GitHub Actions:
+- Go Test push run #1373: Linux Test SUCCESS, включая actionlint 1.7.12, synthetic routing-data Release lifecycle runner, Go tests/vet/build, Xray-core routing validation, prepare-xray integration, cross-platform packaging и bash syntax check network acceptance script.
+- Windows tests в Go Test push run #1373: SUCCESS, включая production updater helper lifecycle E2E.
+- Antifilter read-only audit run #563: SUCCESS; это не является разрешением на распространение данных.
 - macOS updater lifecycle: QUEUED на macos-26 runner без назначения runner; runtime result не подтверждён.
-- 3x-ui isolated E2E #456: SUCCESS на 3x-ui 3.12.0 + Xray-core 26.11.9 с DNS-free fixture; run #461 для более нового checkpoint выполняется отдельно.
+- 3x-ui isolated E2E #456: SUCCESS на 3x-ui 3.12.0 + Xray-core 26.11.9 с DNS-free fixture; повторный run #462 на этом checkpoint выполняется отдельно.
 - DoH integration в локальном Xray harness подтверждает фактический запрос к DoH upstream. DoT fixture удалён как неподдерживаемый scheme pinned Xray-core 26.11.9.
-- Release workflow теперь содержит SemVer tag validation, автоматический prerelease flag для suffix tags, GitHub build provenance attestation и проверку attestation перед публикацией. Runtime release-tag test ещё не выполнялся.
+- Release workflow содержит SemVer tag validation, автоматический prerelease flag для suffix tags, pinned GitHub build provenance attestation action и проверку attestation перед публикацией. Runtime release-tag test ещё не выполнялся.
 
 Эти результаты подтверждают synthetic updater/release fixtures и конкретные CI-сценарии. Они не подтверждают реальные опубликованные prerelease CLI archives, production routing-data Release, права на распространение feeds, внешние DIRECT/VPN egress, DNS leak или QUIC handshake.
 
-Production feeds остаются выключенными до подтверждения прав на распространение. Реальный routing-data Release не опубликован. External network acceptance script подготовлен, но не выполнен на production VPN endpoints. macOS runtime updater test остаётся заблокированным runner capacity. CLI updater проверяет SHA256SUMS, но ещё не проверяет build provenance attestation самостоятельно.
+Production feeds остаются выключенными до подтверждения прав на распространение. Реальный routing-data Release не опубликован. External network acceptance script подготовлен и проверен на shell syntax, но не выполнен на production VPN endpoints. macOS runtime updater test остаётся заблокированным runner capacity. CLI updater проверяет SHA256SUMS, но ещё не проверяет build provenance attestation самостоятельно.
 
 PR #1 остаётся открытым и не слитым; `main` не изменялась. Stable Release и production deployment не выполнялись.
 

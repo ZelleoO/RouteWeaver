@@ -2,7 +2,7 @@
 
 ## Готовые сборки
 
-Каждый стабильный тег вида `vX.Y.Z` и prerelease тег вида `vX.Y.Z-rc.N` запускает GitHub Actions workflow, который собирает CLI для. Теги с prerelease suffix публикуются как GitHub Pre-release:
+Каждый стабильный тег вида `vX.Y.Z` и prerelease-тег вида `vX.Y.Z-rc.N` запускает GitHub Actions workflow, который собирает CLI для следующих платформ. Теги с prerelease suffix публикуются как GitHub Pre-release:
 
 | ОС | Архитектура | Архив |
 |---|---|---|
