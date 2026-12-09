@@ -33,7 +33,7 @@ func TestDecideIPPrecedence(t *testing.T) {
 }
 
 func TestDecideDomain(t *testing.T) {
-	p := Policy{BlockedDomains: []string{"deny.example"}, ForceVPNDomains: []string{"vpn.example"}, ForceDirectDomains: []string{"direct.example"}, GeoBlockedDomains: []string{"geo.example"}}
+	p := Policy{BlockedDomains: []string{"deny.example"}, ForceVPNDomains: []string{"vpn.example"}, ForceDirectDomains: []string{"direct.example"}, GeoBlockedDomains: []string{"geo.example", "xn--e1afmkfd.xn--p1ai"}}
 	tests := []struct{domain string; want Action; category Category}{
 		{"deny.example", ActionBlock, CategoryBlocked},
 		{"sub.deny.example", ActionBlock, CategoryBlocked},
@@ -42,6 +42,7 @@ func TestDecideDomain(t *testing.T) {
 		{"direct.example", ActionDirect, CategoryForceDirect},
 		{"geo.example", ActionVPN, CategoryBlockedDomain},
 		{"sub.geo.example", ActionVPN, CategoryBlockedDomain},
+		{"пример.рф", ActionVPN, CategoryBlockedDomain},
 	}
 	for _, tt := range tests {
 		got, ok := p.DecideDomain(tt.domain)
