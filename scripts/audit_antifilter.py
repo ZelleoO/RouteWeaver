@@ -37,6 +37,7 @@ class Audit:
     last_record_length: int
     invalid_samples: list[str]
     invalid_reasons: dict[str, int]
+    invalid_characters: dict[str, int]
 
 
 def is_domain(value: str) -> bool:
@@ -97,6 +98,7 @@ def analyze(data: bytes) -> Audit:
     ip_like = url_like = wildcard_like = 0
     samples: list[str] = []
     reasons: dict[str, int] = {}
+    bad_characters: dict[str, int] = {}
     first_len = last_len = 0
 
     for line_no, raw in enumerate(decoded.splitlines(), 1):
@@ -128,6 +130,11 @@ def analyze(data: bytes) -> Audit:
             invalid += 1
             reason = invalid_reason(value)
             reasons[reason] = reasons.get(reason, 0) + 1
+            if reason == "unsupported-character":
+                for char in set(value):
+                    if not (("a" <= char.lower() <= "z") or ("0" <= char <= "9") or char in "-."):
+                        key = repr(char)
+                        bad_characters[key] = bad_characters.get(key, 0) + 1
             if len(samples) < SAMPLE_LIMIT:
                 samples.append(f"line {line_no}: {reason} (length={len(value)})")
             continue
@@ -155,6 +162,7 @@ def analyze(data: bytes) -> Audit:
         last_record_length=last_len,
         invalid_samples=samples,
         invalid_reasons=reasons,
+        invalid_characters=bad_characters,
     )
 
 
@@ -233,6 +241,10 @@ def main() -> int:
         print("Invalid record classes:")
         for reason, count in sorted(result.invalid_reasons.items()):
             print(f"  - {reason}: {count}")
+    if result.invalid_characters:
+        print("Unsupported ASCII character occurrence counts (no records shown):")
+        for char, count in sorted(result.invalid_characters.items()):
+            print(f"  - {char}: {count}")
     if result.invalid_samples:
         print("Invalid samples (record values intentionally redacted):")
         for sample in result.invalid_samples:
