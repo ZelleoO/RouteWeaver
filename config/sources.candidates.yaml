@@ -58,3 +58,20 @@ sources:
       redistribution_allowed: false
       attribution_required: true
       attribution: "Source candidate: Re:filter community list (1andrevich/Re-filter-lists). Do not publish until data licensing is confirmed."
+
+  - id: "antifilter-domains"
+    name: "Antifilter.Download — blocked domains"
+    enabled: false
+    url: "https://antifilter.download/list/domains.lst"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "6h"
+    on_error: "keep_previous"
+    min_entries: 1000
+    max_change_percent: 50
+    license:
+      name: "Public reuse statement on antifilter.download; public redistribution scope unconfirmed"
+      url: "https://antifilter.download/"
+      redistribution_allowed: false
+      attribution_required: true
+      attribution: "Source candidate: Antifilter.Download domains.lst (https://antifilter.download/). Public page permits copying files and creating derived routing tables; public redistribution in third-party releases requires explicit clarification."
