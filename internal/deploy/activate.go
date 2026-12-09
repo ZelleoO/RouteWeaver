@@ -130,6 +130,10 @@ func RecoverActivation(ctx context.Context, parent, xrayBinary string, service S
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("activation parent must be a real directory")
 	}
+	resolvedParent, err := filepath.EvalSymlinks(parent)
+	if err != nil || filepath.Clean(resolvedParent) != parent {
+		return errors.New("activation parent path must not contain symbolic links")
+	}
 	unlock, err := acquireActivationLock(parent)
 	if err != nil {
 		return err
@@ -137,12 +141,16 @@ func RecoverActivation(ctx context.Context, parent, xrayBinary string, service S
 	defer unlock()
 
 	journalPath := filepath.Join(parent, activationJournalName)
+	journalInfo, err := os.Lstat(journalPath)
+	if err != nil {
+		return fmt.Errorf("inspect activation journal: %w", err)
+	}
+	if !journalInfo.Mode().IsRegular() || journalInfo.Mode()&os.ModeSymlink != 0 || journalInfo.Size() > 16<<10 {
+		return errors.New("activation journal must be a regular non-symlink file no larger than 16 KiB")
+	}
 	data, err := os.ReadFile(journalPath)
 	if err != nil {
 		return fmt.Errorf("read activation journal: %w", err)
-	}
-	if len(data) > 16<<10 {
-		return errors.New("activation journal exceeds 16 KiB")
 	}
 	var journal activationJournal
 	if err := json.Unmarshal(data, &journal); err != nil {
@@ -341,6 +349,10 @@ func validateActivationInputs(journal activationJournal) error {
 	if !parentInfo.IsDir() || parentInfo.Mode()&os.ModeSymlink != 0 {
 		return errors.New("activation parent must be a real directory")
 	}
+	resolvedParent, err := filepath.EvalSymlinks(filepath.Dir(journal.ActiveDir))
+	if err != nil || filepath.Clean(resolvedParent) != filepath.Dir(journal.ActiveDir) {
+		return errors.New("activation parent path must not contain symbolic links")
+	}
 	for label, path := range map[string]string{"active": journal.ActiveDir, "staging": journal.StageDir} {
 		if err := validateBundleDirectory(label, path); err != nil {
 			return err
@@ -374,6 +386,13 @@ func acquireActivationLock(parent string) (func(), error) {
 }
 
 func writeActivationJournal(path string, journal activationJournal) error {
+	if info, err := os.Lstat(path); err == nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("activation journal path must be a regular non-symlink file")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect activation journal before writing: %w", err)
+	}
 	data, err := json.Marshal(journal)
 	if err != nil {
 		return fmt.Errorf("encode activation journal: %w", err)
