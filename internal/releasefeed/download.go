@@ -3,6 +3,7 @@ package releasefeed
 import (
 	"context"
 	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -69,10 +70,10 @@ type Result struct {
 // every artifact and the content-addressed bundle, then atomically advances
 // build/latest.json. Existing last-known-good data is not changed on failure.
 func DownloadLatest(ctx context.Context, repository, root string) (Result, error) {
-	return downloadLatest(ctx, repository, root, newHTTPClient(), apiBaseURL)
+	return downloadLatest(ctx, repository, root, newHTTPClient())
 }
 
-func downloadLatest(ctx context.Context, repository, root string, client *http.Client, apiURL string) (Result, error) {
+func downloadLatest(ctx context.Context, repository, root string, client *http.Client) (Result, error) {
 	if !repositoryPattern.MatchString(repository) {
 		return Result{}, fmt.Errorf("repository must be in owner/name form")
 	}
@@ -83,13 +84,11 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 	if client == nil {
 		return Result{}, fmt.Errorf("HTTP client is required")
 	}
-	api, err := url.Parse(apiURL)
-	if err != nil || api.Scheme != "https" || api.Hostname() == "" || api.User != nil {
-		return Result{}, fmt.Errorf("API base URL must be HTTPS")
+	api, err := url.Parse(apiBaseURL + "/repos/" + parts[0] + "/" + parts[1] + "/releases")
+	if err != nil || api.Scheme != "https" || api.Hostname() != "api.github.com" || api.User != nil {
+		return Result{}, fmt.Errorf("invalid GitHub API URL")
 	}
-	api.Path = strings.TrimRight(api.Path, "/") + "/repos/" + parts[0] + "/" + parts[1] + "/releases?per_page=100"
-	api.RawQuery = ""
-	api.Fragment = ""
+	api.RawQuery = "per_page=100"
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, api.String(), nil)
 	if err != nil {
@@ -147,7 +146,7 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 	if meta.SchemaVersion != "1.0" || !meta.CanPublish || len(meta.BundleSHA256) != 64 {
 		return Result{}, fmt.Errorf("routing-data manifest is invalid or not publishable")
 	}
-	if _, err := strconv.ParseUint(meta.BundleSHA256[:16], 16, 64); err != nil {
+	if _, err := hex.DecodeString(meta.BundleSHA256); err != nil {
 		return Result{}, fmt.Errorf("manifest bundle hash is invalid: %w", err)
 	}
 
