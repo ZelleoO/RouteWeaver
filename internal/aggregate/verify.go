@@ -64,6 +64,22 @@ func VerifyLatest(root string) error {
 		checked[fields[1]] = true
 	}
 	if err := scanner.Err(); err != nil { return fmt.Errorf("read SHA256SUMS: %w", err) }
+	entries, err := os.ReadDir(releaseDir)
+	if err != nil {
+		return fmt.Errorf("list release directory: %w", err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == "SHA256SUMS" {
+			continue
+		}
+		if !checked[name] {
+			return fmt.Errorf("release contains unverified file %q", name)
+		}
+		if err := requireRegularFile(filepath.Join(releaseDir, name)); err != nil {
+			return fmt.Errorf("release entry %q: %w", name, err)
+		}
+	}
 	for _, required := range []string{"aggregation.json", "conflicts.json", "manifest.json"} {
 		if !checked[required] { return fmt.Errorf("required file %q is not covered by SHA256SUMS", required) }
 	}
