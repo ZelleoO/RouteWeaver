@@ -17,7 +17,7 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/xray"
 )
 
-const version = "0.6.0-dev"
+var version = "0.6.0-dev" // overridden by release builds with -ldflags
 
 func main() {
 	if len(os.Args) < 2 {
