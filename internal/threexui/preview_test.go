@@ -193,3 +193,12 @@ func TestValidatePreviewMatchesVerifiedRouting(t *testing.T) {
 	tampered := bytes.Replace(expected.Config, []byte("example.com"), []byte("evil.example"), 1)
 	if err := ValidatePreviewMatches(current, generated, tampered); err == nil { t.Fatal("tampered preview was accepted") }
 }
+
+ 
+func TestBuildRoutingPreviewRejectsGeneratedDNSUntilAdapterSupportsIt(t *testing.T) {
+	template := Template{RawConfig: []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}}`)}
+	generated := []byte(`{"dns":{"tag":"routeweaver-dns","servers":["https://1.1.1.1/dns-query"]},"routing":{"rules":[{"inboundTag":["routeweaver-dns"],"outboundTag":"vpn"}]}}`)
+	if _, err := BuildRoutingPreview(template, generated); err == nil || !strings.Contains(err.Error(), "refusing to silently omit the DNS config") {
+		t.Fatalf("expected explicit DNS preview refusal, got %v", err)
+	}
+}

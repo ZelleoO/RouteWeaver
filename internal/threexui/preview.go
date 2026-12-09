@@ -13,6 +13,7 @@ type routingFragment struct {
 		DomainStrategy string            `json:"domainStrategy"`
 		Rules          []json.RawMessage `json:"rules"`
 	} `json:"routing"`
+	DNS json.RawMessage `json:"dns"`
 }
 
 type Preview struct {
@@ -55,6 +56,9 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 	var fragment routingFragment
 	if err := json.Unmarshal(generatedRouting, &fragment); err != nil { return Preview{}, errors.New("generated RouteWeaver routing fragment is invalid JSON") }
 	if len(fragment.Routing.Rules) == 0 { return Preview{}, errors.New("generated RouteWeaver routing fragment contains no rules") }
+	if len(fragment.DNS) > 0 && string(fragment.DNS) != "null" {
+		return Preview{}, errors.New("3x-ui preview does not support generated DNS policy yet; refusing to silently omit the DNS config. Use standard Xray prepare or configure DNS manually.")
+	}
 	for i, rawRule := range fragment.Routing.Rules {
 		var rule struct { OutboundTag string `json:"outboundTag"` }
 		if err := json.Unmarshal(rawRule, &rule); err != nil || strings.TrimSpace(rule.OutboundTag) == "" { return Preview{}, fmt.Errorf("generated routing rule %d has no valid outboundTag", i) }
