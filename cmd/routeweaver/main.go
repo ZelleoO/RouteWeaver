@@ -290,32 +290,38 @@ func main() {
 		if err := deploy.Prepare(os.Args[2], os.Args[3], os.Args[4], os.Args[5]); err != nil { fail(err) }
 		fmt.Printf("OK: staged Xray config validated in %s. Live configuration was not changed.\n", os.Args[5])
 	case "validate-lists":
-		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
+		policyPath, err := parsePolicyPath(os.Args[2:])
+		if err != nil {
+			usage()
+			fail(err)
+		}
+		policy, _, err := routing.LoadPolicy(".", policyPath)
 		if err != nil {
 			fail(err)
 		}
-		fmt.Printf("OK: override lists loaded and validated. Private prefixes: %d.\n", len(policy.PrivatePrefixes))
+		fmt.Printf("OK: override lists loaded and validated. Private prefixes: %d.\\n", len(policy.PrivatePrefixes))
 	case "explain":
-		if len(os.Args) != 4 {
+		kind, value, policyPath, err := parseExplainArgs(os.Args[2:])
+		if err != nil {
 			usage()
-			os.Exit(2)
+			fail(err)
 		}
-		policy, _, err := routing.LoadPolicy(".", "config/policy.example.yaml")
+		policy, _, err := routing.LoadPolicy(".", policyPath)
 		if err != nil {
 			fail(err)
 		}
 		var decision routing.Decision
-		switch os.Args[2] {
+		switch kind {
 		case "domain":
 			var matched bool
-			decision, matched = policy.DecideDomain(os.Args[3])
+			decision, matched = policy.DecideDomain(value)
 			if !matched {
-				fail(fmt.Errorf("invalid domain: %q", os.Args[3]))
+				fail(fmt.Errorf("invalid domain: %q", value))
 			}
 		case "ip":
-			addr, err := netip.ParseAddr(os.Args[3])
+			addr, err := netip.ParseAddr(value)
 			if err != nil {
-				fail(fmt.Errorf("invalid IP address %q: %w", os.Args[3], err))
+				fail(fmt.Errorf("invalid IP address %q: %w", value, err))
 			}
 			decision = policy.DecideIP(addr)
 		default:
@@ -331,6 +337,27 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+}
+
+func parsePolicyPath(args []string) (string, error) {
+	if len(args) > 1 {
+		return "", fmt.Errorf("validate-lists accepts at most one policy path")
+	}
+	if len(args) == 1 {
+		return args[0], nil
+	}
+	return "config/policy.example.yaml", nil
+}
+
+func parseExplainArgs(args []string) (kind, value, policyPath string, err error) {
+	if len(args) != 2 && len(args) != 3 {
+		return "", "", "", fmt.Errorf("explain requires a destination type, value, and optional policy path")
+	}
+	policyPath = "config/policy.example.yaml"
+	if len(args) == 3 {
+		policyPath = args[2]
+	}
+	return args[0], args[1], policyPath, nil
 }
 
 func parseBuildArgs(args []string) (sourcesPath, root, policyPath string, err error) {
@@ -612,7 +639,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root] [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver update [sources.yaml] [data-root] [policy.yaml]")
-	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
+	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver verify [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
@@ -622,6 +649,6 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver route-test-3xui <https-panel-base-url> <domain|ip> <destination> <expected-outbound-tag> [tcp|udp] [port]")
 	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <https-panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <https-panel-base-url> <data-root> <new-preview.json> (read-only)")
-	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
-	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
+	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name> [policy.yaml]")
+	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address> [policy.yaml]")
 }
