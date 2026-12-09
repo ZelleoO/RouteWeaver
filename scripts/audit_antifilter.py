@@ -11,6 +11,8 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
+import idna
+
 FEED_URL = "https://antifilter.download/list/domains.lst"
 MAX_BYTES = 50 * 1024 * 1024
 MIN_UNIQUE = 100_000  # Historical safeguard; reassess against the first live snapshot.
@@ -40,24 +42,29 @@ class Audit:
     invalid_characters: dict[str, int]
 
 
-def is_domain(value: str) -> bool:
-    # Mirrors internal/routing.NormalizeDomain, including single-label names.
-    value = value.lower().removesuffix(".")
+def normalize_domain(value: str) -> str | None:
+    value = value.strip().lower().removesuffix(".")
     if not value or len(value) > 253 or "://" in value or any(c in value for c in "/*:@[]"):
-        return False
+        return None
     try:
-        ipaddress.ip_address(value)
-        return False
+        ascii_value = idna.encode(value, uts46=True, std3_rules=True, transitional=False).decode("ascii").lower()
+    except idna.IDNAError:
+        return None
+    try:
+        ipaddress.ip_address(ascii_value)
+        return None
     except ValueError:
         pass
-    for label in value.split("."):
+    if len(ascii_value) > 253:
+        return None
+    for label in ascii_value.split("."):
         if not label or len(label) > 63 or label.startswith("-") or label.endswith("-"):
-            return False
-        if not all(("a" <= ch <= "z") or ("0" <= ch <= "9") or ch == "-" for ch in label):
-            return False
-    return True
+            return None
+    return ascii_value
 
 
+def is_domain(value: str) -> bool:
+    return normalize_domain(value) is not None
 
 def invalid_reason(value: str) -> str:
     if any(ch.isspace() for ch in value):
@@ -72,7 +79,7 @@ def invalid_reason(value: str) -> str:
     if "*" in value or "/" in value:
         return "wildcard-or-cidr-syntax"
     if any(ord(ch) > 127 for ch in value):
-        return "non-ascii-or-idn"
+        return "invalid-idn"
     if len(value.rstrip(".")) > 253:
         return "domain-too-long"
     labels = value.lower().removesuffix(".").split(".")
@@ -125,8 +132,8 @@ def analyze(data: bytes) -> Audit:
         ):
             ip_like += 1
 
-        normalized = value.lower().removesuffix(".")
-        if any(ch.isspace() for ch in value) or not is_domain(value):
+        normalized = normalize_domain(value)
+        if normalized is None:
             invalid += 1
             reason = invalid_reason(value)
             reasons[reason] = reasons.get(reason, 0) + 1
