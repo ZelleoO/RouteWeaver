@@ -2,6 +2,7 @@ package trafficprobe
 
 import (
 	"context"
+	"fmt"
 		"crypto/x509"
 	"encoding/binary"
 	"io"
@@ -86,8 +87,8 @@ func TestHTTPSViaSOCKSCompletesVerifiedTLSAndHTTPExchange(t *testing.T) {
 		_,_=io.WriteString(w,"routeweaver-healthy")
 	}))
 	defer server.Close()
-	serverURL:=strings.Replace(server.URL,"127.0.0.1","localhost",1)
-	proxy:=startSOCKSFixture(t,"127.0.0.1",true)
+	serverURL:=server.URL
+	proxy:=startSOCKSFixture(t,"",false)
 	rootPool:=server.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
 	result,err:=HTTPSViaSOCKS(context.Background(),proxy,HTTPSProbe{
 		URL:serverURL+"/health",ExpectedStatus:http.StatusOK,
@@ -98,6 +99,77 @@ func TestHTTPSViaSOCKSCompletesVerifiedTLSAndHTTPExchange(t *testing.T) {
 		t.Fatalf("incomplete probe evidence: %+v",result)
 	}
 	if requests.Load()!=1 { t.Fatalf("HTTPS endpoint requests=%d, want 1",requests.Load()) }
+}
+
+func TestDialSOCKS5PreservesDestinationHostname(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	serverErr := make(chan error, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			serverErr <- err
+			return
+		}
+		defer conn.Close()
+
+		var greeting [3]byte
+		if _, err := io.ReadFull(conn, greeting[:]); err != nil {
+			serverErr <- err
+			return
+		}
+		if greeting != [3]byte{0x05, 0x01, 0x00} {
+			serverErr <- fmt.Errorf("unexpected SOCKS greeting: %v", greeting)
+			return
+		}
+		if _, err := conn.Write([]byte{0x05, 0x00}); err != nil {
+			serverErr <- err
+			return
+		}
+
+		var header [5]byte
+		if _, err := io.ReadFull(conn, header[:]); err != nil {
+			serverErr <- err
+			return
+		}
+		if header[0] != 0x05 || header[1] != 0x01 || header[2] != 0x00 || header[3] != 0x03 {
+			serverErr <- fmt.Errorf("expected domain-name SOCKS CONNECT request, got %v", header)
+			return
+		}
+		host := make([]byte, int(header[4]))
+		if _, err := io.ReadFull(conn, host); err != nil {
+			serverErr <- err
+			return
+		}
+		if string(host) != "example.org" {
+			serverErr <- fmt.Errorf("SOCKS destination = %q, want example.org", host)
+			return
+		}
+		var port [2]byte
+		if _, err := io.ReadFull(conn, port[:]); err != nil {
+			serverErr <- err
+			return
+		}
+		if binary.BigEndian.Uint16(port[:]) != 443 {
+			serverErr <- fmt.Errorf("SOCKS destination port = %d, want 443", binary.BigEndian.Uint16(port[:]))
+			return
+		}
+		_, err = conn.Write([]byte{0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0})
+		serverErr <- err
+	}()
+
+	conn, err := dialSOCKS5(context.Background(), listener.Addr().String(), "example.org", "443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if err := <-serverErr; err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestHTTPSViaSOCKSRejectsUnexpectedResponse(t *testing.T) {
