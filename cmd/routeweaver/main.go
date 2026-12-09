@@ -311,16 +311,35 @@ func main() {
 		if err := deploy.Prepare(os.Args[2], os.Args[3], os.Args[4], os.Args[5]); err != nil { fail(err) }
 		fmt.Printf("OK: staged Xray config validated in %s. Live configuration was not changed.\n", os.Args[5])
 	case "activate-xray":
-		if len(os.Args) != 8 || os.Args[2] != "--confirm" {
+		if (len(os.Args) != 8 && len(os.Args) != 9) || os.Args[2] != "--confirm" {
 			usage()
 			os.Exit(2)
 		}
 		service, err := deploy.NewSystemdServiceController(os.Args[7])
 		if err != nil { fail(err) }
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		var socksAddress string
+		var probes []trafficprobe.HTTPSProbe
+		if len(os.Args) == 9 {
+			socksAddress, probes, err = loadTrafficProbes(os.Args[8])
+			if err != nil { fail(err) }
+		}
+		timeout := 2*time.Minute
+		if len(probes) > 0 { timeout = 5*time.Minute }
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		if err := deploy.Activate(ctx, os.Args[3], os.Args[4], os.Args[5], os.Args[6], service); err != nil { fail(err) }
-		fmt.Printf("OK: Xray directory activated and systemd health check passed. Previous complete bundle retained at %s.\n", os.Args[5])
+		var verifier deploy.ActivationVerifier
+		if len(probes) > 0 {
+			verifier = func(verifyCtx context.Context) error {
+				for i, probe := range probes {
+					result, probeErr := trafficprobe.HTTPSViaSOCKS(verifyCtx, socksAddress, probe)
+					if probeErr != nil { return fmt.Errorf("HTTPS probe %d failed: %w", i+1, probeErr) }
+					fmt.Printf("PASS traffic probe %d: HTTP %d, %s, %s\n", i+1, result.StatusCode, result.TLSVersion, result.Duration.Round(time.Millisecond))
+				}
+				return nil
+			}
+		}
+		if err := deploy.ActivateWithVerifier(ctx, os.Args[3], os.Args[4], os.Args[5], os.Args[6], service, verifier); err != nil { fail(err) }
+		fmt.Printf("OK: Xray directory activated; systemd health and %d traffic probes passed. Previous complete bundle retained at %s.\n", len(probes), os.Args[5])
 	case "rollback-xray":
 		if len(os.Args) != 8 || os.Args[2] != "--confirm" {
 			usage()
@@ -653,6 +672,56 @@ func writePrivatePreview(path string, data []byte) (string, error) {
 	return absolute, nil
 }
 
+
+type trafficProbeFile struct {
+	SOCKSAddress string `json:"socks_address"`
+	Probes []trafficProbeEntry `json:"probes"`
+}
+
+type trafficProbeEntry struct {
+	URL string `json:"url"`
+	ExpectedStatus int `json:"expected_status"`
+	ExpectedBodyContains string `json:"expected_body_contains,omitempty"`
+	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
+}
+
+func loadTrafficProbes(path string) (string, []trafficprobe.HTTPSProbe, error) {
+	info, err := os.Lstat(path)
+	if err != nil { return "", nil, fmt.Errorf("inspect traffic checks: %w", err) }
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 64<<10 {
+		return "", nil, errors.New("traffic checks must be a regular non-symlink file no larger than 64 KiB")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil { return "", nil, fmt.Errorf("read traffic checks: %w", err) }
+	var file trafficProbeFile
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&file); err != nil { return "", nil, fmt.Errorf("decode traffic checks: %w", err) }
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF { return "", nil, errors.New("traffic checks contain trailing JSON data") }
+	if err := trafficprobe.ValidateSOCKSAddress(file.SOCKSAddress); err != nil { return "", nil, err }
+	if len(file.Probes) == 0 || len(file.Probes) > 8 {
+		return "", nil, errors.New("traffic checks must contain between 1 and 8 HTTPS probes")
+	}
+	probes := make([]trafficprobe.HTTPSProbe, 0, len(file.Probes))
+	for i, entry := range file.Probes {
+		timeout := entry.TimeoutSeconds
+		if timeout == 0 { timeout = 10 }
+		if timeout < 1 || timeout > 30 {
+			return "", nil, fmt.Errorf("traffic probe %d timeout_seconds must be between 1 and 30", i+1)
+		}
+		probe := trafficprobe.HTTPSProbe{
+			URL: entry.URL, ExpectedStatus: entry.ExpectedStatus,
+			ExpectedBodyContains: entry.ExpectedBodyContains,
+			Timeout: time.Duration(timeout) * time.Second,
+		}
+		if err := trafficprobe.ValidateHTTPSProbe(probe); err != nil {
+			return "", nil, fmt.Errorf("traffic probe %d: %w", i+1, err)
+		}
+		probes = append(probes, probe)
+	}
+	return file.SOCKSAddress, probes, nil
+}
 
 func loadRouteAssertions(path string) ([]threexui.RouteAssertion, error) {
 	info, err := os.Lstat(path)
