@@ -37,6 +37,8 @@ type Source struct {
 	Category       string        `yaml:"category"`
 	UpdateInterval string        `yaml:"update_interval"`
 	OnError        string        `yaml:"on_error"`
+	MinEntries     int           `yaml:"min_entries"`
+	MaxChangePercent float64     `yaml:"max_change_percent"`
 	License        SourceLicense `yaml:"license"`
 }
 
@@ -130,6 +132,12 @@ func (f SourceFile) Validate() error {
 		}
 		if source.OnError != "keep_previous" && source.OnError != "fail" {
 			return fmt.Errorf("%s: on_error must be keep_previous or fail", prefix)
+		}
+		if source.MinEntries < 0 || source.MinEntries > 10000000 {
+			return fmt.Errorf("%s: min_entries must be between 0 and 10000000", prefix)
+		}
+		if source.MaxChangePercent < 0 || source.MaxChangePercent > 1000 {
+			return fmt.Errorf("%s: max_change_percent must be between 0 and 1000 (0 disables change detection)", prefix)
 		}
 		if strings.TrimSpace(source.License.Name) == "" {
 			return fmt.Errorf("%s: license.name is required", prefix)
