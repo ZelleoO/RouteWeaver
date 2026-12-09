@@ -21,10 +21,12 @@ func TestParentProcessHold(t *testing.T) {
 func TestRunHelperSubprocess(t *testing.T) {
 	raw := os.Getenv("ROUTEWEAVER_TEST_HELPER_ARGS")
 	if raw == "" { return }
+	fmt.Fprintln(os.Stderr, "helper subprocess: entering Run")
 	if err := Run(strings.Split(raw, "\n")); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, "helper subprocess Run failed:", err)
 		os.Exit(2)
 	}
+	fmt.Fprintln(os.Stderr, "helper subprocess: Run completed")
 	os.Exit(0)
 }
 
@@ -39,7 +41,7 @@ func startHeldParent(t *testing.T) *exec.Cmd {
 func startHelperProcess(t *testing.T, parentPID int, target, stage, backup, ready string) *exec.Cmd {
 	t.Helper()
 	args := []string{strconv.Itoa(parentPID), target, stage, backup, ready}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestRunHelperSubprocess$")
+	cmd := exec.Command(os.Args[0], "-test.v", "-test.run=^TestRunHelperSubprocess$")
 	cmd.Env = append(os.Environ(), "ROUTEWEAVER_TEST_HELPER_ARGS="+strings.Join(args, "\n"))
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -54,6 +56,7 @@ func waitForReady(t *testing.T, helper *exec.Cmd, ready string) <-chan error {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if data, err := os.ReadFile(ready); err == nil && string(data) == "ready\n" { return done }
+		select { case err := <-done: t.Fatalf("helper exited before readiness: %v", err); default: }
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("helper did not signal readiness")
