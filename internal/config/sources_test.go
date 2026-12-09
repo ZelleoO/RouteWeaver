@@ -38,6 +38,10 @@ func TestDecodeSourceFile(t *testing.T) {
 	got, err := DecodeSourceFile(strings.NewReader(validSources))
 	if err != nil { t.Fatal(err) }
 	if len(got.Sources) != 1 || got.Sources[0].ID != "feed-one" { t.Fatalf("unexpected source data: %+v", got.Sources) }
+	license := got.Sources[0].License
+	if license.CommercialUseAllowed == nil || !*license.CommercialUseAllowed || license.ShareAlike == nil || *license.ShareAlike {
+		t.Fatalf("source license reuse terms were not decoded: %+v", license)
+	}
 }
 
 func TestDecodeSourceFileRejectsEnabledUnlicensedSource(t *testing.T) {
