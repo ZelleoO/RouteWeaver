@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 )
 
 const maxExtractedBinarySize = 128 << 20
+
+var ErrAlreadyLatest = errors.New("RouteWeaver is already up to date")
 
 // Install downloads the latest stable platform archive, verifies its SHA256
 // against the same release's SHA256SUMS, and atomically replaces the executable.
@@ -37,7 +40,7 @@ func Install(ctx context.Context, repository, currentVersion, executablePath, go
 		return err
 	}
 	if !release.UpdateAvailable {
-		return fmt.Errorf("RouteWeaver %s is already up to date", currentVersion)
+		return ErrAlreadyLatest
 	}
 	archive, err := downloadReleaseAsset(ctx, client, release.AssetURL, release.AssetSize)
 	if err != nil {
