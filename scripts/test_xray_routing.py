@@ -228,6 +228,7 @@ def main() -> None:
             ("dns-udp.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over UDP"),
             ("dns-tcp.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over TCP"),
             ("dns-doh.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over HTTPS"),
+            ("dns-dot.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over TLS"),
         ]
         for destination, expected, description in cases:
             before = len(all_logs)
