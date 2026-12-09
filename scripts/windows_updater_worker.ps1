@@ -8,9 +8,9 @@ param(
     [Parameter(Mandatory=$true)][string]$HelperPidFile,
     [Parameter(Mandatory=$true)][string]$ReadyPath
 )
-$helper = Start-Process -FilePath $HelperPath -ArgumentList @(
-    $Action, [string]$PID, $Target, $Staged, $Backup, $Result, $ReadyPath
-) -PassThru -WindowStyle Hidden
+$helperArgs = @($Action, [string]$PID, $Target, $Staged, $Backup, $Result, $ReadyPath)
+$quotedArgs = ($helperArgs | ForEach-Object { '"' + $_.Replace('"','""') + '"' }) -join " "
+$helper = Start-Process -FilePath $HelperPath -ArgumentList $quotedArgs -PassThru -WindowStyle Hidden
 [System.IO.File]::WriteAllText($HelperPidFile, [string]$helper.Id)
 $deadline = (Get-Date).AddSeconds(10)
 while (!(Test-Path -LiteralPath $ReadyPath) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 50 }
