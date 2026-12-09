@@ -76,6 +76,7 @@ func HTTPSViaSOCKS(ctx context.Context, socksAddress string, probe HTTPSProbe) (
 		},
 		DisableKeepAlives: true,
 		ForceAttemptHTTP2: false,
+		MaxResponseHeaderBytes: 64 << 10,
 	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{
