@@ -61,7 +61,7 @@ class AntifilterAuditTests(unittest.TestCase):
         self.assertTrue(any("max_invalid_entries" in item for item in failures))
 
     def test_thresholds_reject_excessive_invalid_percentage(self):
-        failures = threshold_failures(1_800_000, 2_000, 1_000_000)
+        failures = threshold_failures(1_100_000, 2_500, 1_200_000)
         self.assertTrue(any("max_invalid_percent" in item for item in failures))
 
     def test_thresholds_reject_insufficient_unique_entries(self):
