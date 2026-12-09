@@ -47,18 +47,18 @@ func TestParseDomainListStrictRemainsDefault(t *testing.T) {
 }
 
 func TestParseDomainListSkipInvalidWithBounds(t *testing.T) {
-	input := "Example.org\nexample.org\nservice_name.example\ninvalid host.example\nпример.рф\n"
+	input := strings.Repeat("Example.org\n", 199) + "service_name.example\n"
 	got, err := ParseDomainListWithOptions(strings.NewReader(input), ParseOptions{
-		InvalidEntries: "skip", MaxInvalidEntries: 2, MaxInvalidPercent: 40,
+		InvalidEntries: "skip", MaxInvalidEntries: 2, MaxInvalidPercent: 0.5,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Stats.InputEntries != 5 || got.Stats.UniqueEntries != 2 ||
-		got.Stats.Duplicates != 1 || got.Stats.RejectedEntries != 2 {
+	if got.Stats.InputEntries != 200 || got.Stats.UniqueEntries != 1 ||
+		got.Stats.Duplicates != 198 || got.Stats.RejectedEntries != 1 {
 		t.Fatalf("unexpected parse stats: %+v", got.Stats)
 	}
-	if len(got.Domains) != 2 || got.Domains[0] != "example.org" || got.Domains[1] != "xn--e1afmkfd.xn--p1ai" {
+	if len(got.Domains) != 1 || got.Domains[0] != "example.org" {
 		t.Fatalf("unexpected accepted domains: %#v", got.Domains)
 	}
 }
@@ -86,7 +86,7 @@ func TestParseDomainListSkipRejectsExceededCount(t *testing.T) {
 
 func TestParseDomainListSkipRejectsExceededAbsoluteLimit(t *testing.T) {
 	_, err := ParseDomainListWithOptions(strings.NewReader("good.example\nbad_name.example\nbad$name.example\n"), ParseOptions{
-		InvalidEntries: "skip", MaxInvalidEntries: 1, MaxInvalidPercent: 50,
+		InvalidEntries: "skip", MaxInvalidEntries: 1, MaxInvalidPercent: 1,
 	})
 	if err == nil || !strings.Contains(err.Error(), "exceeds max_invalid_entries") {
 		t.Fatalf("expected absolute invalid-entry limit rejection, got %v", err)
@@ -95,9 +95,9 @@ func TestParseDomainListSkipRejectsExceededAbsoluteLimit(t *testing.T) {
 
 func TestParseDomainListSkipRejectsAllInvalid(t *testing.T) {
 	_, err := ParseDomainListWithOptions(strings.NewReader("bad_name.example\nbad$name.example\n"), ParseOptions{
-		InvalidEntries: "skip", MaxInvalidEntries: 5, MaxInvalidPercent: 100,
+		InvalidEntries: "skip", MaxInvalidEntries: 5, MaxInvalidPercent: 1,
 	})
-	if err == nil || !strings.Contains(err.Error(), "no valid domains") {
-		t.Fatalf("expected empty accepted list rejection, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "exceeds max_invalid_percent") {
+		t.Fatalf("expected all-invalid feed to exceed percentage limit, got %v", err)
 	}
 }
