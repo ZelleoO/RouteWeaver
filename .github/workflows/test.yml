@@ -29,13 +29,13 @@ jobs:
           root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           cp -a "$root"/. .
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: '1.23.x'
           cache: true
       - name: Lint GitHub Actions workflows
         run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           "$(go env GOPATH)/bin/actionlint" .github/workflows/*.yml
       - name: Resolve and verify Go dependencies
         run: go mod tidy
@@ -130,7 +130,7 @@ jobs:
           $root = Get-ChildItem source -Directory | Select-Object -First 1
           Copy-Item (Join-Path $root.FullName '*') -Destination . -Recurse -Force
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7.1.0
         with:
           go-version: '1.23.x'
       - name: Resolve dependencies
@@ -141,3 +141,11 @@ jobs:
         run: go vet ./...
       - name: Build
         run: go build ./...
+      - name: Windows CLI smoke tests
+        run: |
+          go run ./cmd/routeweaver version
+          go run ./cmd/routeweaver validate-config
+          go run ./cmd/routeweaver validate-sources
+          go run ./cmd/routeweaver validate-lists
+          go run ./cmd/routeweaver explain domain example.org
+          go run ./cmd/routeweaver explain ip 8.8.8.8
