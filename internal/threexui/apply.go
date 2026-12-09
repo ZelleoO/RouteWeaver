@@ -49,6 +49,7 @@ func Apply(ctx context.Context, client *Client, desired Template, backupPath str
 	}
 	before, err := client.GetXrayTemplate(ctx)
 	if err != nil { return ApplyResult{}, fmt.Errorf("read current 3x-ui template: %w", err) }
+	if err := ValidatePreviewForCurrent(before, desired.RawConfig); err != nil { return ApplyResult{}, fmt.Errorf("preview preflight: %w", err) }
 	initialState, err := client.RuntimeStatus(ctx)
 	if err != nil { return ApplyResult{}, fmt.Errorf("read initial Xray runtime state: %w", err) }
 	if initialState != "running" && initialState != "stop" {
@@ -187,7 +188,7 @@ func waitForRuntimeState(ctx context.Context, client *Client, expected string) e
 }
 
 func rollback(ctx context.Context, client *Client, original Template, expectedState, backupPath, reason string) error {
-	rollbackCtx, cancel := context.WithTimeout(ctx, applyTimeout)
+	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyTimeout)
 	defer cancel()
 	updateErr := client.UpdateXrayTemplate(rollbackCtx, original.RawConfig, original.OutboundTestURL)
 	if updateErr != nil {
