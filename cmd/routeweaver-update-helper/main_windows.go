@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
-	"time"
 )
 
 const maxBinarySize = 128 << 20
@@ -26,6 +25,9 @@ type result struct {
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
+		if len(os.Args) == 7 {
+			_ = writeResult(os.Args[6], result{Status: "error", Action: os.Args[1], Error: err.Error()})
+		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -122,4 +124,3 @@ func writeResult(path string, value result) error {
 	return file.Close()
 }
 
-func init() { _ = time.Second }
