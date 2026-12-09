@@ -79,7 +79,7 @@ go run ./cmd/routeweaver validate-lists
 go run ./cmd/routeweaver inspect-3xui https://panel.example.com/<panel-path>
 
 # Build a local 3x-ui preview (no panel write; output contains sensitive Xray config)
-go run ./cmd/routeweaver plan-3xui https://panel.example.com/<panel-path> ./build/latest/xray-routing.json ./protected/routeweaver-preview.json
+go run ./cmd/routeweaver plan-3xui https://panel.example.com/<panel-path> /var/lib/routeweaver ./protected/routeweaver-preview.json
 go run ./cmd/routeweaver explain domain example.com
 go run ./cmd/routeweaver explain ip 1.1.1.1
 
