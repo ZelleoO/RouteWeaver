@@ -83,3 +83,14 @@ func TestDecodeSourceFileRejectsCredentialBearingURL(t *testing.T) {
 		t.Fatal("expected credential-bearing source URL rejection")
 	}
 }
+
+func TestDecodeSourceFileRejectsInvalidQualityThresholds(t *testing.T) {
+	input := strings.Replace(validSources, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    min_entries: -1", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected negative min_entries to be rejected")
+	}
+	input = strings.Replace(validSources, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    max_change_percent: 1001", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("expected excessive max_change_percent to be rejected")
+	}
+}
