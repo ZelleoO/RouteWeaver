@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+from typing import BinaryIO
 
 
 def fail(message: str, process: subprocess.Popen[str] | None = None, logs: list[str] | None = None) -> None:
@@ -29,7 +30,7 @@ def fail(message: str, process: subprocess.Popen[str] | None = None, logs: list[
 
 
 
-def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock, str, subprocess.Popen[bytes], tempfile.TemporaryDirectory[str], tempfile._TemporaryFileWrapper]:
+def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock, str, subprocess.Popen[bytes], tempfile.TemporaryDirectory[str], BinaryIO]:
     """Start deterministic local DNS-over-UDP and DNS-over-TCP responders."""
     stop = threading.Event()
     counts = {"udp": 0, "tcp": 0}
