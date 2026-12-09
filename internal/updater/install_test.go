@@ -172,3 +172,93 @@ func TestInstallRejectsArchivePathTraversal(t *testing.T) {
 	if err==nil { t.Fatal("expected archive traversal rejection") }
 	if _,err:=os.Lstat(filepath.Join(filepath.Dir(executable),"routeweaver")); err!=nil { t.Fatalf("current executable disappeared: %v",err) }
 }
+
+
+func TestDownloadReleaseAssetRejectsNonSuccessStatus(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusForbidden,
+			Status:     "403 Forbidden",
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader("denied")),
+			Request:    r,
+		}, nil
+	})}
+	if _, err := downloadReleaseAsset(context.Background(), client, "https://github.com/acme/asset", 16); err == nil || !strings.Contains(err.Error(), "403 Forbidden") {
+		t.Fatalf("expected non-success response to be rejected, got %v", err)
+	}
+}
+
+func TestDownloadReleaseAssetRejectsOversizedBodyWithoutContentLength(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode:    http.StatusOK,
+			Status:        "200 OK",
+			Header:        make(http.Header),
+			Body:          io.NopCloser(strings.NewReader("12345")),
+			ContentLength: -1,
+			Request:       r,
+		}, nil
+	})}
+	if _, err := downloadReleaseAsset(context.Background(), client, "https://github.com/acme/asset", 4); err == nil || !strings.Contains(err.Error(), "size limit") {
+		t.Fatalf("expected oversized body to be rejected, got %v", err)
+	}
+}
+
+func TestDownloadReleaseAssetRejectsContentLengthMismatch(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode:    http.StatusOK,
+			Status:        "200 OK",
+			Header:        make(http.Header),
+			Body:          io.NopCloser(strings.NewReader("short")),
+			ContentLength: 10,
+			Request:       r,
+		}, nil
+	})}
+	if _, err := downloadReleaseAsset(context.Background(), client, "https://github.com/acme/asset", 16); err == nil || !strings.Contains(err.Error(), "content length mismatch") {
+		t.Fatalf("expected content length mismatch to be rejected, got %v", err)
+	}
+}
+
+func TestChecksumForAssetRejectsMalformedAndInvalidDigests(t *testing.T) {
+	for name, data := range map[string][]byte{
+		"malformed line": []byte("not-a-checksum-line\n"),
+		"short digest":   []byte("abcd  routeweaver.tar.gz\n"),
+		"non-hex digest": []byte(strings.Repeat("z", 64) + "  routeweaver.tar.gz\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := checksumForAsset(data, "routeweaver.tar.gz"); err == nil {
+				t.Fatal("expected invalid checksum manifest to be rejected")
+			}
+		})
+	}
+}
+
+func TestRollbackRejectsSymlinkBackupWithoutChangingExecutable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink permissions vary on Windows")
+	}
+	dir := t.TempDir()
+	executable := filepath.Join(dir, "routeweaver")
+	target := filepath.Join(dir, "trusted-backup")
+	if err := os.WriteFile(executable, []byte("current-binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("outside-binary"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, executable+".previous"); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := Rollback(executable); err == nil || !strings.Contains(err.Error(), "non-symlink") {
+		t.Fatalf("expected symlink backup to be rejected, got %v", err)
+	}
+	got, err := os.ReadFile(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "current-binary" {
+		t.Fatalf("executable changed after rejected rollback: %q", got)
+	}
+}
