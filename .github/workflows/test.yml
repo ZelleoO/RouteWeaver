@@ -125,6 +125,7 @@ jobs:
             cp README.md LICENSE NOTICE "/tmp/routeweaver-release/$name/"
             cp -R docs config "/tmp/routeweaver-release/$name/"
             if [ "$goos" = "windows" ]; then
+              CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -o "/tmp/routeweaver-release/$name/routeweaver-update-helper.exe" ./cmd/routeweaver-update-helper
               (cd /tmp/routeweaver-release && zip -qr "$name.zip" "$name")
               unzip -Z1 "/tmp/routeweaver-release/$name.zip" > "/tmp/routeweaver-release/$name.entries"
               grep -F -x "$name/routeweaver.exe" "/tmp/routeweaver-release/$name.entries" > /dev/null
@@ -170,6 +171,8 @@ jobs:
       - name: Windows CLI smoke tests
         run: |
           go build -trimpath -ldflags="-s -w -X main.version=v0.0.0-ci" -o routeweaver.exe ./cmd/routeweaver
+          go build -trimpath -o routeweaver-update-helper.exe ./cmd/routeweaver-update-helper
+          if (!(Test-Path .\routeweaver-update-helper.exe)) { throw "Windows update helper build failed" }
           if ((.\routeweaver.exe version) -ne "RouteWeaver v0.0.0-ci") { throw "Windows CLI version smoke test failed" }
           .\routeweaver.exe validate-config
           .\routeweaver.exe validate-sources
