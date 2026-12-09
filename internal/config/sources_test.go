@@ -169,3 +169,25 @@ func TestDecodeSourceFileRejectsInvalidEvidenceReviewDate(t *testing.T) {
 		t.Fatal("expected invalid evidence review date rejection")
 	}
 }
+
+func TestDecodeSourceFileAcceptsExplicitBoundedInvalidEntrySkip(t *testing.T) {
+	input := strings.Replace(validSources, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    invalid_entries: \"skip\"\n    max_invalid_entries: 2500\n    max_invalid_percent: 0.2", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err != nil {
+		t.Fatalf("expected bounded skip policy to validate: %v", err)
+	}
+}
+
+func TestDecodeSourceFileRejectsSkipWithoutBothLimits(t *testing.T) {
+	input := strings.Replace(validSources, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    invalid_entries: \"skip\"\n    max_invalid_entries: 2500", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("skip policy must require both absolute and percentage limits")
+	}
+}
+
+func TestDecodeSourceFileRejectsSkipForNonDomainFormat(t *testing.T) {
+	input := strings.Replace(validSources, "format: \"domain-list\"", "format: \"ip-list\"", 1)
+	input = strings.Replace(input, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    invalid_entries: \"skip\"\n    max_invalid_entries: 10\n    max_invalid_percent: 0.1", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("skip policy must be limited to domain-list sources")
+	}
+}
