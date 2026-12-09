@@ -173,7 +173,7 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	}
 	for _, name := range []string{"geosite.dat", "geoip.dat"} {
 		source := filepath.Join(releaseDir, name)
-		info, err := os.Lstat(source)
+		_, err := os.Lstat(source)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
