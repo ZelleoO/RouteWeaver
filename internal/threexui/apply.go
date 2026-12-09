@@ -39,6 +39,13 @@ type ApplyResult struct {
 // a verified restore attempt. The caller must invoke this only after explicit
 // operator confirmation.
 func Apply(ctx context.Context, client *Client, desired Template, backupPath string) (ApplyResult, error) {
+	return ApplyWithRouteAssertions(ctx, client, desired, backupPath, nil)
+}
+
+// ApplyWithRouteAssertions performs the same guarded transaction as Apply,
+// then verifies that the active Xray router selects each expected outbound.
+// A failed assertion triggers the same verified rollback as a failed health check.
+func ApplyWithRouteAssertions(ctx context.Context, client *Client, desired Template, backupPath string, assertions []RouteAssertion) (ApplyResult, error) {
 	if client == nil { return ApplyResult{}, errors.New("3x-ui client is required") }
 	if len(desired.RawConfig) == 0 || len(desired.RawConfig) > maxResponseBytes || !json.Valid(desired.RawConfig) {
 		return ApplyResult{}, errors.New("desired Xray template must be valid JSON and within the 4 MiB limit")
@@ -50,6 +57,7 @@ func Apply(ctx context.Context, client *Client, desired Template, backupPath str
 	before, err := client.GetXrayTemplate(ctx)
 	if err != nil { return ApplyResult{}, fmt.Errorf("read current 3x-ui template: %w", err) }
 	if err := ValidatePreviewForCurrent(before, desired.RawConfig); err != nil { return ApplyResult{}, fmt.Errorf("preview preflight: %w", err) }
+	if err := ValidateRouteAssertionsForTemplate(assertions, desired.RawConfig); err != nil { return ApplyResult{}, fmt.Errorf("route assertion preflight: %w", err) }
 	desired.OutboundTestURL = before.OutboundTestURL
 	initialState, err := client.RuntimeStatus(ctx)
 	if err != nil { return ApplyResult{}, fmt.Errorf("read initial Xray runtime state: %w", err) }
@@ -92,6 +100,9 @@ func Apply(ctx context.Context, client *Client, desired Template, backupPath str
 	}
 	if err := waitForRuntimeState(ctx, client, initialState); err != nil {
 		return result, rollback(ctx, client, before, initialState, absoluteBackup, "Xray runtime health check failed")
+	}
+	if err := VerifyRouteAssertions(ctx, client, assertions); err != nil {
+		return result, rollback(ctx, client, before, initialState, absoluteBackup, "active Xray route assertion failed: "+err.Error())
 	}
 	result.RuntimeState = initialState
 	return result, nil
