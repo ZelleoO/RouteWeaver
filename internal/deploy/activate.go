@@ -81,7 +81,7 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary st
 		return errors.Join(fmt.Errorf("stop Xray service: %w", err), startErr)
 	}
 	if err := setPhase("stopped"); err != nil {
-		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("record stopped state: %w", err))
+		return restoreActivation(ctx, journalPath, journal, xrayBinary, service, fmt.Errorf("record stopped state: %w", err))
 	}
 	if err := os.Rename(journal.ActiveDir, journal.BackupDir); err != nil {
 		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("move active Xray directory to backup: %w", err))
@@ -172,7 +172,7 @@ func RecoverActivation(ctx context.Context, parent, xrayBinary string, service S
 	return rollbackActivation(ctx, journalPath, journal, xrayBinary, service)
 }
 
-func restoreActivation(ctx context.Context, journalPath string, journal activationJournal, service ServiceController, cause error) error {
+func restoreActivation(ctx context.Context, journalPath string, journal activationJournal, xrayBinary string, service ServiceController, cause error) error {
 	if rollbackErr := rollbackActivation(ctx, journalPath, journal, xrayBinary, service); rollbackErr != nil {
 		return errors.Join(cause, fmt.Errorf("automatic rollback failed: %w", rollbackErr))
 	}
