@@ -72,7 +72,7 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 	var apiRule json.RawMessage
 	switch len(existing) {
 	case 0:
-		apiRule = json.RawMessage(`{"type":"field","inboundTag":["api"],"outboundTag":"api"}`)
+		return Preview{}, errors.New("3x-ui internal API routing rule is missing; the panel would auto-insert it on save, so a reversible apply cannot be guaranteed")
 	case 1:
 		if !isPanelAPIRule(existing[0]) { return Preview{}, errors.New("unmanaged 3x-ui routing rule is present; refusing to overwrite or reorder it") }
 		apiRule = existing[0]
@@ -125,18 +125,14 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 	if raw := beforeRouting["rules"]; len(raw) > 0 {
 		if err := json.Unmarshal(raw, &oldRules); err != nil { return errors.New("current panel routing rules are invalid") }
 	}
-	if len(oldRules) > 1 || (len(oldRules) == 1 && !isPanelAPIRule(oldRules[0])) {
-		return errors.New("unmanaged 3x-ui routing rules are present; refusing to apply preview")
+	if len(oldRules) != 1 || !isPanelAPIRule(oldRules[0]) {
+		return errors.New("current template must contain exactly one 3x-ui internal API rule; refusing non-reversible apply")
 	}
 	if raw := desiredRouting["rules"]; len(raw) == 0 || json.Unmarshal(raw, &newRules) != nil || len(newRules) < 2 {
 		return errors.New("preview must contain the internal API rule followed by non-empty RouteWeaver routing.rules")
 	}
 	if !isPanelAPIRule(newRules[0]) { return errors.New("preview does not preserve the 3x-ui internal API rule at the first position") }
-	if len(oldRules) == 1 && !sameJSON(oldRules[0], newRules[0]) { return errors.New("preview changes the existing 3x-ui internal API rule") }
-	if len(oldRules) == 0 {
-		canonical := json.RawMessage(`{"type":"field","inboundTag":["api"],"outboundTag":"api"}`)
-		if !sameJSON(canonical, newRules[0]) { return errors.New("preview must add the canonical 3x-ui internal API rule") }
-	}
+	if !sameJSON(oldRules[0], newRules[0]) { return errors.New("preview changes the existing 3x-ui internal API rule") }
 	for key, raw := range beforeRouting {
 		if key == "rules" || key == "domainStrategy" { continue }
 		other, ok := desiredRouting[key]
