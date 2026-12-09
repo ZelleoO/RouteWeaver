@@ -309,3 +309,52 @@ func TestVerifyLatestRejectsSymlinkedReleaseFile(t *testing.T) {
 		t.Fatalf("expected symlinked release file to be rejected, got: %v", err)
 	}
 }
+
+
+func TestWriteArtifactsDoesNotAdvanceLatestForCorruptExistingReleaseDirectory(t *testing.T) {
+	root := t.TempDir()
+	first := Result{
+		Domains: map[string][]string{"force-vpn": {"first.example"}},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+	}
+	if _, err := WriteArtifacts(root, first); err != nil {
+		t.Fatalf("write initial last-known-good release: %v", err)
+	}
+	latestPath := filepath.Join(root, "build", "latest.json")
+	lastKnownGood, err := os.ReadFile(latestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := Result{
+		Domains: map[string][]string{"force-vpn": {"second.example"}},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+	}
+	secondArtifacts, err := WriteArtifacts(root, second)
+	if err != nil {
+		t.Fatalf("prepare second release fixture: %v", err)
+	}
+	if err := os.WriteFile(latestPath, lastKnownGood, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	unexpected := filepath.Join(filepath.Dir(secondArtifacts.ManifestPath), "unexpected.txt")
+	if err := os.WriteFile(unexpected, []byte("unverified content"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := WriteArtifacts(root, second); err == nil || !strings.Contains(err.Error(), "unverified file") {
+		t.Fatalf("expected corrupt existing release directory to block publication, got: %v", err)
+	}
+	after, err := os.ReadFile(latestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(lastKnownGood) {
+		t.Fatal("failed verification advanced latest pointer away from last-known-good release")
+	}
+	if err := VerifyLatest(root); err != nil {
+		t.Fatalf("last-known-good release was not preserved: %v", err)
+	}
+}
