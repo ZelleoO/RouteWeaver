@@ -21,7 +21,7 @@ const (
 
 var (
 	repositoryRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	versionRE = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$`)
+	versionRE = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$`)
 )
 
 type Release struct {
@@ -199,11 +199,35 @@ func parseVersion(value string) (parsedVersion, error) {
 	result := parsedVersion{major:major,minor:minor,patch:patch}
 	if match[4] != "" {
 		result.prerelease = strings.Split(match[4], ".")
-		for _, identifier := range result.prerelease {
-			if identifier == "" { return parsedVersion{}, fmt.Errorf("empty prerelease identifier") }
+		if err := validateVersionIdentifiers(result.prerelease, true); err != nil {
+			return parsedVersion{}, fmt.Errorf("invalid prerelease: %w", err)
+		}
+	}
+	if match[5] != "" {
+		if err := validateVersionIdentifiers(strings.Split(match[5], "."), false); err != nil {
+			return parsedVersion{}, fmt.Errorf("invalid build metadata: %w", err)
 		}
 	}
 	return result,nil
+}
+
+func validateVersionIdentifiers(identifiers []string, prerelease bool) error {
+	for _, identifier := range identifiers {
+		if identifier == "" {
+			return fmt.Errorf("empty identifier")
+		}
+		numeric := true
+		for _, character := range identifier {
+			if character < '0' || character > '9' {
+				numeric = false
+				break
+			}
+		}
+		if prerelease && numeric && len(identifier) > 1 && identifier[0] == '0' {
+			return fmt.Errorf("numeric prerelease identifier %q has a leading zero", identifier)
+		}
+	}
+	return nil
 }
 
 // compareVersions follows SemVer precedence for the fields accepted above.
@@ -215,20 +239,31 @@ func compareVersions(a,b parsedVersion) int {
 	if len(a.prerelease)>0 && len(b.prerelease)==0 { return -1 }
 	for i:=0;i<len(a.prerelease)&&i<len(b.prerelease);i++ {
 		x,y:=a.prerelease[i],b.prerelease[i]
-		xn,xerr:=strconv.ParseUint(x,10,64)
-		yn,yerr:=strconv.ParseUint(y,10,64)
+		xNumeric,yNumeric:=isNumericIdentifier(x),isNumericIdentifier(y)
 		switch {
-		case xerr==nil && yerr==nil:
-			if xn>yn { return 1 }; if xn<yn { return -1 }
-		case xerr==nil && yerr!=nil:
+		case xNumeric && yNumeric:
+			if len(x)>len(y) { return 1 }
+			if len(x)<len(y) { return -1 }
+			if x>y { return 1 }
+			if x<y { return -1 }
+		case xNumeric && !yNumeric:
 			return -1
-		case xerr!=nil && yerr==nil:
+		case !xNumeric && yNumeric:
 			return 1
 		default:
-			if x>y { return 1 }; if x<y { return -1 }
+			if x>y { return 1 }
+			if x<y { return -1 }
 		}
 	}
 	if len(a.prerelease)>len(b.prerelease) { return 1 }
 	if len(a.prerelease)<len(b.prerelease) { return -1 }
 	return 0
+}
+
+func isNumericIdentifier(value string) bool {
+	if value == "" { return false }
+	for _, character := range value {
+		if character < '0' || character > '9' { return false }
+	}
+	return true
 }
