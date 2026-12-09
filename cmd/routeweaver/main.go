@@ -209,11 +209,21 @@ func main() {
 		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 32<<20 {
 			fail(errors.New("preview must be a regular non-symlink file no larger than 32 MiB"))
 		}
-		if err := deploy.ValidateConfig(os.Args[4], previewPath, xrayBinary); err != nil {
+		previewBytes, err := os.ReadFile(previewPath)
+		if err != nil { fail(fmt.Errorf("read preview: %w", err)) }
+		// Validate the exact bytes that will be sent, avoiding a path-based
+		// validation/read race if the preview file changes between operations.
+		validationFile, err := os.CreateTemp("", "routeweaver-3xui-preview-*.json")
+		if err != nil { fail(fmt.Errorf("create private validation copy: %w", err)) }
+		validationPath := validationFile.Name()
+		defer os.Remove(validationPath)
+		if err := validationFile.Chmod(0o600); err != nil { _ = validationFile.Close(); fail(errors.New("cannot protect temporary preview copy")) }
+		if _, err := validationFile.Write(previewBytes); err != nil { _ = validationFile.Close(); fail(errors.New("cannot write temporary preview copy")) }
+		if err := validationFile.Sync(); err != nil { _ = validationFile.Close(); fail(errors.New("cannot sync temporary preview copy")) }
+		if err := validationFile.Close(); err != nil { fail(errors.New("cannot close temporary preview copy")) }
+		if err := deploy.ValidateConfig(os.Args[4], validationPath, xrayBinary); err != nil {
 			fail(fmt.Errorf("offline Xray validation failed; panel was not changed: %w", err))
 		}
-		previewBytes, err := os.ReadFile(previewPath)
-		if err != nil { fail(fmt.Errorf("read validated preview: %w", err)) }
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		result, err := threexui.Apply(ctx, client, threexui.Template{RawConfig: previewBytes}, os.Args[7])
