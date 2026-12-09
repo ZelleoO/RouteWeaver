@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -46,8 +47,8 @@ func (s *systemdServiceController) VerifyPaths(ctx context.Context, activeDir, x
 	if !hasSystemdField(execStart, "path="+xrayBinary) {
 		return errors.New("systemd ExecStart does not use the exact Xray executable passed for validation")
 	}
-	if !hasSystemdField(execStart, configPath) {
-		return errors.New("systemd ExecStart does not reference the managed config.json path")
+	if !hasSystemdArgumentPair(execStart, "-config", configPath) {
+		return errors.New("systemd ExecStart does not pass the managed config.json path to -config")
 	}
 	environment, err := s.showProperty(ctx, "Environment")
 	if err != nil {
@@ -57,6 +58,44 @@ func (s *systemdServiceController) VerifyPaths(ctx context.Context, activeDir, x
 		return errors.New("systemd Environment does not set XRAY_LOCATION_ASSET to the managed assets path")
 	}
 	return nil
+}
+
+func hasSystemdArgumentPair(output, first, second string) bool {
+	fields := strings.Fields(output)
+	for i, field := range fields {
+		index, value, ok := parseSystemdArg(field)
+		if !ok || value != first {
+			continue
+		}
+		for _, next := range fields[i+1:] {
+			nextIndex, nextValue, ok := parseSystemdArg(next)
+			if !ok {
+				continue
+			}
+			if nextIndex == index+1 && nextValue == second {
+				return true
+			}
+			break
+		}
+	}
+	return false
+}
+
+func parseSystemdArg(field string) (int, string, bool) {
+	field = strings.Trim(field, `{};,"'`)
+	if !strings.HasPrefix(field, "argv[") {
+		return 0, "", false
+	}
+	closeBracket := strings.Index(field, "]=")
+	if closeBracket < 0 {
+		return 0, "", false
+	}
+	index, err := strconv.Atoi(field[len("argv["):closeBracket])
+	if err != nil {
+		return 0, "", false
+	}
+	value := strings.Trim(field[closeBracket+2:], `{};,"'`)
+	return index, value, true
 }
 
 func hasSystemdField(output, expected string) bool {
