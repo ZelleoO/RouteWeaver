@@ -70,11 +70,12 @@ func TestApplyCreatesPrivateBackupAndVerifiesReadback(t *testing.T) {
 }
 
 func TestApplyRefusesToOverwriteExistingBackup(t *testing.T) {
-	original := `{"outbounds":[{"tag":"direct"}]}`
+	original := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[]}}`
+	desired := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"outboundTag":"direct","domain":["domain:example.com"]}]}}`
 	_, client, _, _ := applyPanel(t, original, "running", nil)
 	backupPath := filepath.Join(t.TempDir(), "backup.json")
 	if err := os.WriteFile(backupPath, []byte("keep"), 0o600); err != nil { t.Fatal(err) }
-	_, err := Apply(context.Background(), client, Template{RawConfig:[]byte(original)}, backupPath)
+	_, err := Apply(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath)
 	if err == nil || !strings.Contains(err.Error(), "without overwriting") { t.Fatalf("expected no-overwrite refusal, got %v", err) }
 	data, _ := os.ReadFile(backupPath)
 	if string(data) != "keep" { t.Fatal("existing backup was overwritten") }
