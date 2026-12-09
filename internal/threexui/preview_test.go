@@ -1,0 +1,122 @@
+package threexui
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func encodePreviewTestJSON(t *testing.T, value any) []byte {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestBuildRoutingPreviewPreservesUnmanagedSettings(t *testing.T) {
+	template := Template{RawConfig: encodePreviewTestJSON(t, map[string]any{
+		"inbounds": []any{map[string]any{"tag": "in-vless", "port": 443}},
+		"outbounds": []any{map[string]any{"tag": "direct"}, map[string]any{"tag": "vpn"}, map[string]any{"tag": "block"}},
+		"dns": map[string]any{"servers": []string{"1.1.1.1"}},
+		"routing": map[string]any{"rules": []any{}, "balancers": []any{map[string]any{"tag": "existing-balancer"}}, "domainMatcher": "hybrid"},
+	})}
+	generated := encodePreviewTestJSON(t, map[string]any{"routing": map[string]any{
+		"domainStrategy": "IPIfNonMatch",
+		"rules": []any{
+			map[string]any{"type": "field", "outboundTag": "block", "domain": []string{"geosite:routeweaver_blocked"}},
+			map[string]any{"type": "field", "outboundTag": "vpn", "domain": []string{"geosite:routeweaver_blocked_domains"}},
+		},
+	}})
+	preview, err := BuildRoutingPreview(template, generated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.AddedRules != 2 {
+		t.Fatalf("added rules = %d, want 2", preview.AddedRules)
+	}
+	var result map[string]json.RawMessage
+	if err := json.Unmarshal(preview.Config, &result); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"inbounds", "outbounds", "dns"} {
+		if _, ok := result[key]; !ok {
+			t.Fatalf("unmanaged top-level field %q was lost", key)
+		}
+	}
+	var routing map[string]json.RawMessage
+	if err := json.Unmarshal(result["routing"], &routing); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"balancers", "domainMatcher", "rules", "domainStrategy"} {
+		if _, ok := routing[key]; !ok {
+			t.Fatalf("routing field %q was lost", key)
+		}
+	}
+	if !strings.Contains(string(routing["domainStrategy"]), "IPIfNonMatch") {
+		t.Fatalf("generated domain strategy was not applied: %s", routing["domainStrategy"])
+	}
+}
+
+func TestBuildRoutingPreviewRefusesExistingUserRules(t *testing.T) {
+	template := Template{RawConfig: encodePreviewTestJSON(t, map[string]any{
+		"outbounds": []any{map[string]any{"tag": "direct"}, map[string]any{"tag": "vpn"}},
+		"routing": map[string]any{"rules": []any{map[string]any{"type": "field", "outboundTag": "direct", "domain": []string{"domain:example.org"}}}},
+	})}
+	generated := encodePreviewTestJSON(t, map[string]any{"routing": map[string]any{
+		"domainStrategy": "IPIfNonMatch",
+		"rules": []any{map[string]any{"type": "field", "outboundTag": "vpn"}},
+	}})
+	_, err := BuildRoutingPreview(template, generated)
+	if err == nil || !strings.Contains(err.Error(), "refusing to overwrite") {
+		t.Fatalf("expected safe refusal, got %v", err)
+	}
+}
+
+func TestBuildRoutingPreviewRejectsMissingOutboundTag(t *testing.T) {
+	template := Template{RawConfig: encodePreviewTestJSON(t, map[string]any{
+		"outbounds": []any{map[string]any{"tag": "direct"}},
+	})}
+	generated := encodePreviewTestJSON(t, map[string]any{"routing": map[string]any{
+		"rules": []any{map[string]any{"type": "field", "outboundTag": "vpn"}},
+	}})
+	_, err := BuildRoutingPreview(template, generated)
+	if err == nil || !strings.Contains(err.Error(), "missing outbound tag") {
+		t.Fatalf("expected missing outbound rejection, got %v", err)
+	}
+}
+
+func TestBuildRoutingPreviewRejectsInvalidGeneratedRouting(t *testing.T) {
+	template := Template{RawConfig: encodePreviewTestJSON(t, map[string]any{
+		"outbounds": []any{map[string]any{"tag": "direct"}},
+	})}
+	tests := [][]byte{
+		[]byte("{broken"),
+		encodePreviewTestJSON(t, map[string]any{"routing": map[string]any{"rules": []any{}}}),
+		encodePreviewTestJSON(t, map[string]any{"routing": map[string]any{"rules": []any{map[string]any{"type": "field"}}}}),
+	}
+	for _, generated := range tests {
+		if _, err := BuildRoutingPreview(template, generated); err == nil {
+			t.Fatalf("invalid routing was accepted: %s", generated)
+		}
+	}
+}
+
+func TestBuildRoutingPreviewAllowsMissingRoutingAndAddsIt(t *testing.T) {
+	template := Template{RawConfig: encodePreviewTestJSON(t, map[string]any{
+		"outbounds": []any{map[string]any{"tag": "direct"}},
+		"dns": map[string]any{"servers": []string{"1.1.1.1"}},
+	})}
+	generated := encodePreviewTestJSON(t, map[string]any{"routing": map[string]any{
+		"domainStrategy": "IPIfNonMatch",
+		"rules": []any{map[string]any{"type": "field", "outboundTag": "direct"}},
+	}})
+	preview, err := BuildRoutingPreview(template, generated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(preview.Config) || !strings.Contains(string(preview.Config), "routing") {
+		t.Fatalf("routing section was not added: %s", preview.Config)
+	}
+}
