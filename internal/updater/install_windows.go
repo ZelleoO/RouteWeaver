@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+	"time"
 )
 
 const windowsHelperName = "routeweaver-update-helper.exe"
@@ -63,6 +64,7 @@ func scheduleWindowsReplacement(action, executablePath string, replacement []byt
 		return fmt.Errorf("Windows update helper must be a regular non-symlink executable")
 	}
 	resultPath := absolute + ".update-result.json"
+	readyPath := absolute + ".update-ready"
 	if info, err := os.Lstat(resultPath); err == nil {
 		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 1<<20 {
 			return fmt.Errorf("existing update result must be a regular non-symlink file no larger than 1 MiB")
@@ -78,10 +80,24 @@ func scheduleWindowsReplacement(action, executablePath string, replacement []byt
 	if _, err := stage.Write(replacement); err != nil { _ = stage.Close(); return fmt.Errorf("write staged executable: %w", err) }
 	if err := stage.Sync(); err != nil { _ = stage.Close(); return fmt.Errorf("sync staged executable: %w", err) }
 	if err := stage.Close(); err != nil { return fmt.Errorf("close staged executable: %w", err) }
-	command := exec.Command(helperPath, action, strconv.Itoa(os.Getpid()), absolute, stagePath, backupPath, resultPath)
+	if info, err := os.Lstat(readyPath); err == nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return fmt.Errorf("existing update-ready marker is not a regular file") }
+		if err := os.Remove(readyPath); err != nil { return fmt.Errorf("remove stale update-ready marker: %w", err) }
+	} else if !os.IsNotExist(err) { return fmt.Errorf("inspect update-ready marker: %w", err) }
+	command := exec.Command(helperPath, action, strconv.Itoa(os.Getpid()), absolute, stagePath, backupPath, resultPath, readyPath)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	if err := command.Start(); err != nil { return fmt.Errorf("start separate Windows update helper: %w", err) }
-	if err := command.Process.Release(); err != nil { return fmt.Errorf("release Windows update helper process: %w", err) }
-	return ErrUpdateScheduled
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Lstat(readyPath); err == nil {
+			if err := command.Process.Release(); err != nil { return fmt.Errorf("release Windows update helper process: %w", err) }
+			return ErrUpdateScheduled
+		} else if !os.IsNotExist(err) { _ = command.Process.Kill(); _ = command.Process.Release(); return fmt.Errorf("inspect update-ready marker: %w", err) }
+		if _, err := os.Lstat(resultPath); err == nil { _ = command.Process.Release(); return fmt.Errorf("Windows update helper failed before readiness; inspect %s", resultPath) }
+		time.Sleep(50 * time.Millisecond)
+	}
+	_ = command.Process.Kill()
+	_ = command.Process.Release()
+	return fmt.Errorf("Windows update helper did not become ready within 10 seconds")
 }
 
