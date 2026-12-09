@@ -117,7 +117,8 @@ go run ./cmd/routeweaver update config/sources.yaml . config/policy.yaml
 - `internal/routing` — нормализация и Policy Engine.
 - `internal/sources` — Fetcher, парсеры, ingestion и raw snapshots.
 - `internal/aggregate` — объединение данных, конфликты и версионированные агрегаты.
-- `internal/deploy` — безопасная подготовка и проверка Xray staging.\n- `internal/threexui` — 3x-ui API, preview и guarded deployment.
+- `internal/deploy` — безопасная подготовка и проверка Xray staging.
+- `internal/threexui` — 3x-ui API, preview и guarded deployment.
 - `config/` — примеры конфигурации и ручных списков.
 - `docs/` — документация и архитектурные решения.
 
