@@ -13,7 +13,24 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/config"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
 	"github.com/ZelleoO/RouteWeaver/internal/releasefeed"
+	"github.com/ZelleoO/RouteWeaver/internal/updater"
 )
+
+func TestPrintUpdateCheck(t *testing.T) {
+	var output bytes.Buffer
+	printUpdateCheck(&output, updater.Result{
+		CurrentVersion: "1.0.0", LatestVersion: "1.1.0", UpdateAvailable: true,
+		AssetName: "routeweaver-v1.1.0-linux-amd64.tar.gz", AssetSize: 123,
+		AssetURL: "https://github.com/acme/RouteWeaver/releases/download/v1.1.0/routeweaver-v1.1.0-linux-amd64.tar.gz",
+		ChecksumsURL: "https://github.com/acme/RouteWeaver/releases/download/v1.1.0/SHA256SUMS",
+	})
+	for _, want := range []string{"1.0.0 -> 1.1.0", "routeweaver-v1.1.0-linux-amd64.tar.gz", "does not authenticate"} {
+		if !strings.Contains(output.String(), want) { t.Fatalf("update check output missing %q: %s", want, output.String()) }
+	}
+	output.Reset()
+	printUpdateCheck(&output, updater.Result{CurrentVersion:"1.1.0",LatestVersion:"1.1.0"})
+	if !strings.Contains(output.String(),"is up to date") { t.Fatalf("up-to-date output missing: %s",output.String()) }
+}
 
 func TestWritePrivatePreviewCreatesNewFileAndRefusesOverwrite(t *testing.T) {
 	dir := t.TempDir()
