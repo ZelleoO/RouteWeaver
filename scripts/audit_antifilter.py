@@ -36,6 +36,7 @@ class Audit:
     first_record_length: int
     last_record_length: int
     invalid_samples: list[str]
+    invalid_reasons: dict[str, int]
 
 
 def is_domain(value: str) -> bool:
@@ -56,6 +57,31 @@ def is_domain(value: str) -> bool:
     return True
 
 
+
+def invalid_reason(value: str) -> str:
+    if any(ch.isspace() for ch in value):
+        return "embedded-whitespace"
+    if "://" in value:
+        return "url"
+    try:
+        ipaddress.ip_address(value)
+        return "ip-address"
+    except ValueError:
+        pass
+    if "*" in value or "/" in value:
+        return "wildcard-or-cidr-syntax"
+    if any(ord(ch) > 127 for ch in value):
+        return "non-ascii-or-idn"
+    if len(value.rstrip(".")) > 253:
+        return "domain-too-long"
+    labels = value.lower().removesuffix(".").split(".")
+    for label in labels:
+        if not label or len(label) > 63 or label.startswith("-") or label.endswith("-"):
+            return "invalid-dns-label"
+    return "unsupported-character"
+
+
+
 def analyze(data: bytes) -> Audit:
     if not data:
         raise ValueError("feed is empty")
@@ -70,6 +96,7 @@ def analyze(data: bytes) -> Audit:
     physical = data_lines = comments = blanks = duplicates = invalid = 0
     ip_like = url_like = wildcard_like = 0
     samples: list[str] = []
+    reasons: dict[str, int] = {}
     first_len = last_len = 0
 
     for line_no, raw in enumerate(decoded.splitlines(), 1):
@@ -99,8 +126,9 @@ def analyze(data: bytes) -> Audit:
         normalized = value.lower().removesuffix(".")
         if any(ch.isspace() for ch in value) or not is_domain(value):
             invalid += 1
+            reason = invalid_reason(value)
+            reasons[reason] = reasons.get(reason, 0) + 1
             if len(samples) < SAMPLE_LIMIT:
-                reason = "whitespace" if any(ch.isspace() for ch in value) else "not-plain-domain"
                 samples.append(f"line {line_no}: {reason} (length={len(value)})")
             continue
         if normalized in seen:
@@ -126,6 +154,7 @@ def analyze(data: bytes) -> Audit:
         first_record_length=first_len,
         last_record_length=last_len,
         invalid_samples=samples,
+        invalid_reasons=reasons,
     )
 
 
@@ -200,6 +229,10 @@ def main() -> int:
     print(f"Blank/comment lines: {result.blank_lines}/{result.comments}")
     print(f"IP-like/URL-like/wildcard-like records: {result.ip_like}/{result.url_like}/{result.wildcard_like}")
     print(f"First/last record lengths: {result.first_record_length}/{result.last_record_length}")
+    if result.invalid_reasons:
+        print("Invalid record classes:")
+        for reason, count in sorted(result.invalid_reasons.items()):
+            print(f"  - {reason}: {count}")
     if result.invalid_samples:
         print("Invalid samples (record values intentionally redacted):")
         for sample in result.invalid_samples:
