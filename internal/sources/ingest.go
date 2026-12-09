@@ -3,6 +3,7 @@ package sources
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -84,7 +85,7 @@ func validateSourceQuality(root string, source config.Source, current ParsedList
 	if err != nil {
 		// A missing state means this is the first ingestion. A present but
 		// unreadable state is not a safe baseline and must stop publication.
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
 		return fmt.Errorf("load previous quality baseline: %w", err)
