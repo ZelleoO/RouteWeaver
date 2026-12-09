@@ -201,3 +201,8 @@ sudo routeweaver rollback-xray --confirm \
 Это не заменяет описанную выше полную систему deployment для обычной установки Xray: адаптер 3x-ui не управляет файловым комплектом GeoData на сервере и не выполняет реальные сетевые проверки DIRECT/VPN/BLOCK. Статус процесса `running` сам по себе не доказывает, что пользовательский VPN-трафик работает.
 
 API 3x-ui не имеет compare-and-swap для Xray template. Не запускайте несколько операций RouteWeaver и не сохраняйте настройки вручную в панели параллельно с apply. Backup может содержать клиентские секреты; храните его вне репозитория в защищённом каталоге. При статусе rollback unverified не удаляйте backup и восстановите предыдущий template через UI.
+
+
+## Внешняя acceptance-проверка DNS, QUIC и egress
+
+Для проверок, которые не выполняются локальным Xray harness или обычным systemd health check, используй [network acceptance matrix](network-acceptance.md) и scripts/network_acceptance.sh. Она требует активный TUN/transparent datapath и ожидаемые внешние IP; в обычном GitHub CI она не запускается. Не считай успешный routeTest или UDP/443 assertion доказательством реального QUIC handshake или отсутствия DNS leaks.

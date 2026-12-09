@@ -324,3 +324,8 @@ routeweaver apply-3xui --confirm https://panel.example.com/<panel-path> ./data .
 После API write, read-after-write и runtime state check RouteWeaver вызывает реальный 3x-ui routeTest для каждого destination. Успех требует explicit rule match и точного совпадения outbound tag. API error, отсутствие совпавшего правила или другой outbound запускают тот же rollback, что и ошибка read-after-write/runtime health. После rollback активные решения повторно запрашиваются и сравниваются с pre-apply baseline. Без route-checks файла сохраняется прежнее поведение — template/readback/runtime проверки без активных route assertions.
 
 Если Apply запущен с непустым route-checks файлом, rollback дополнительно сверяет активные route decisions с baseline, снятым до backup/write: после восстановления template и runtime state вызывается `VerifyRouteBaseline`. Если route-checks не передан, rollback проверяет template и runtime state без сравнения route baseline. RouteTest не устанавливает соединение с destination и не подтверждает внешний IP/DNS/QUIC.
+
+
+## DNS policy support in the current adapter
+
+The guarded 3x-ui preview/apply currently rejects any generated DNS object. This is intentional fail-closed behavior: the adapter only owns the agreed routing fields and cannot yet preserve, compare and verify the panel's DNS object safely. It must not silently drop a DNS block produced by RouteWeaver. The isolated 3x-ui E2E uses a DNS-free fixture; a separate unit test asserts that DNS-enabled previews are rejected. For DNS policy, use standard Xray prepare/activation or configure DNS manually in the panel. Do not treat 3x-ui apply as applying RouteWeaver DNS policy.

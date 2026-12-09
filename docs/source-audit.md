@@ -320,3 +320,13 @@ CI: Go tests / Run #477 и отдельный workflow **Antifilter Go parser au
 Это перспективный технический кандидат для категорий blocked-domains и потенциально DPI, поскольку запись содержит происхождение решения и временные метки. Но API-документация сама по себе не подтверждает право на массовое извлечение и публичное распространение данных, коммерческое повторное использование, условия лицензии, владельца/оператора API или первичную цепочку происхождения каждого набора. Доступность API из текущей среды и полнота выдачи также не проверялись. Не следует считать endpoint лицензией или официальной выгрузкой Роскомнадзора только по названию сайта.
 
 **Решение:** добавить blockedin.org в список для дальнейшей проверки, но не включать в candidate/production registry и не создавать source config до подтверждения оператора, условий использования, происхождения данных и стабильного API-контракта. Никакие данные из API не скачивались и не копировались в RouteWeaver.
+
+
+## Повторная проверка 2026-12-10
+
+- RussiaFancyLists repository MIT license remains present, but its license text defines the licensed subject as “Software”; README describes aggregated upstream lists. No separate explicit grant covering redistribution of all upstream-derived list data was identified.
+- Re-filter community data still has no explicit public redistribution grant in the inspected repository evidence.
+- Antifilter sources remain usable for local routing evaluation, but the inspected terms do not clearly grant public redistribution of raw or derived data in RouteWeaver Releases.
+- No relevant public issue or maintainer statement clarifying redistribution scope was found in the inspected candidate repositories.
+
+Decision unchanged: candidate feeds remain disabled. This is an evidence review, not a legal opinion; obtain explicit rights before enabling a feed or publishing its data.

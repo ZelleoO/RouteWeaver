@@ -22,7 +22,7 @@ EXPECTED_QUIC_EGRESS_IPV4=203.0.113.10 \
 ## Что проверяет скрипт
 
 - HTTPS egress: api.ipify.org должен вернуть ожидаемый внешний IPv4.
-- DNS egress: TXT query к whoami.cloudflare.com через Cloudflare authoritative DNS должен показать ожидаемый source IP. Это помогает выявить DNS-трафик, ушедший мимо VPN.
+- DNS egress: TXT query к whoami.cloudflare.com через Cloudflare authoritative DNS по UDP и TCP должен показать ожидаемый source IP. Дополнительно curl выполняет HTTPS-запрос, разрешая api.ipify.org через Cloudflare DoH endpoint.
 - QUIC: curl выполняет HTTP/3-only запрос к Cloudflare trace endpoint; скрипт проверяет negotiated HTTP version 3 и egress IP в ответе.
 - Опционально IPv6 egress и DNS source IP можно проверить, задав EXPECTED_EGRESS_IPV6 и EXPECTED_DNS_EGRESS_IPV6.
 
@@ -36,7 +36,7 @@ EXPECTED_QUIC_EGRESS_IPV4=203.0.113.10 \
 | Проверка | Успех |
 |---|---|
 | HTTPS IPv4 | совпадает с ожидаемым DIRECT/VPN IP |
-| DNS source IP | совпадает с ожидаемым DNS egress IP, не ISP IP |
+| DNS UDP/TCP source IP | оба запроса совпадают с ожидаемым DNS egress IP, не ISP IP |\n| DoH | запрос через cloudflare-dns.com/dns-query завершается, egress совпадает с ожидаемым IP |
 | QUIC | curl сообщает HTTP/3 (version 3), ответ содержит ожидаемый egress IP |
 | IPv6 (если включён) | совпадает с ожидаемым IPv6 egress |
 | VPN outage | трафик VPN policy завершается ошибкой; не появляется DIRECT fallback |
