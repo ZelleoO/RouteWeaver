@@ -25,8 +25,8 @@ var ErrAlreadyLatest = errors.New("RouteWeaver is already up to date")
 // Install downloads the latest stable platform archive, verifies its SHA256
 // against the same release's SHA256SUMS, and atomically replaces the executable.
 // The previous executable is retained at <executable>.previous for rollback.
-// Windows is deliberately excluded until a separate-process replacement helper
-// can safely replace a running .exe.
+// Windows updates are handed off to a separately packaged helper process so the
+// running executable can exit before the staged binary replaces it.
 func Install(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client) error {
 	if goos == "windows" {
 		return installWindowsExecutable(ctx, repository, currentVersion, executablePath, goarch, client)
