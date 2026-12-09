@@ -183,7 +183,7 @@ def live_route_checks():
 def verify_live_routes():
     for kind, destination, expected, network, port in live_route_checks():
         output = run_cli(
-            "route-test-3xui", BASE_URL, kind, destination, expected, network, port
+            "route-test-3xui", BASE_URL, kind, destination, expected, network, str(port)
         )
         print(f"PASS live route: {kind} {destination} -> {expected} ({network}/{port})")
         if "active Xray router selected" not in output:
