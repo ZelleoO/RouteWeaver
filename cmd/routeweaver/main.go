@@ -274,7 +274,10 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 			RawSHA256: state.RawSHA256, LicenseName: source.License.Name,
 			LicenseURL: source.License.URL, LicenseEvidence: licenseEvidence, Attribution: source.License.Attribution,
 			AttributionRequired: source.License.AttributionRequired,
-			RedistributionAllowed: source.License.RedistributionAllowed, Parsed: state.Parsed,
+			RedistributionAllowed: source.License.RedistributionAllowed,
+			CommercialUseAllowed: source.License.CommercialUseAllowed,
+			ShareAlike: source.License.ShareAlike,
+			Parsed: state.Parsed,
 		})
 	}
 
