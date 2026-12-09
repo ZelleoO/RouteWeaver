@@ -79,7 +79,7 @@ jobs:
           go run ./internal/deploy/testdata \
             /tmp/routeweaver-e2e-data /tmp/routeweaver-e2e-xray-config.json both
           /tmp/routeweaver-e2e verify /tmp/routeweaver-e2e-data
-      - name: Install pinned Xray-core and RouteWeaver GeoData
+      - name: Install pinned Xray-core and stock GeoData
         working-directory: routeweaver
         run: |
           set -euo pipefail
