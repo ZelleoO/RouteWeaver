@@ -422,3 +422,34 @@ func TestWriteArtifactsRejectsSymlinkedReleaseDirectoryBeforeWriting(t *testing.
 		t.Fatalf("last-known-good release was not preserved: %v", err)
 	}
 }
+
+
+func TestWriteArtifactsRejectsSymlinkedBuildDirectoryBeforeConflictReport(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	sentinel := filepath.Join(outside, "sentinel.txt")
+	if err := os.WriteFile(sentinel, []byte("untouched"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "build")); err != nil {
+		t.Skipf("symlink creation is unavailable on this platform: %v", err)
+	}
+	result := Result{
+		Domains: map[string][]string{"force-vpn": {"example.org"}},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+	}
+	if _, err := WriteArtifacts(root, result); err == nil || !strings.Contains(err.Error(), "symlinks are not allowed") {
+		t.Fatalf("expected symlinked build directory to be rejected, got: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "conflicts.json")); !os.IsNotExist(err) {
+		t.Fatalf("publisher wrote conflict report through symlink: %v", err)
+	}
+	got, err := os.ReadFile(sentinel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "untouched" {
+		t.Fatalf("external build directory was modified: %q", got)
+	}
+}
