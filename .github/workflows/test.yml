@@ -46,8 +46,8 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz" | sha256sum --check
           tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
           /tmp/actionlint .github/workflows/*.yml
-      - name: Test routing-data Release publisher
-        run: python3 -m unittest scripts.test_publish_routing_data_release -v
+      - name: Test synthetic routing-data Release lifecycle
+        run: ./scripts/test_routing_data_release_lifecycle.sh
       - name: Resolve and verify Go dependencies
         run: go mod tidy
       - name: Format Go files
