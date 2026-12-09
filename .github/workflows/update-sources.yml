@@ -109,11 +109,23 @@ jobs:
               assets+=("build/$release_dir/$optional")
             fi
           done
+          # Keep the release unpublished while assets are uploaded. Publishing it
+          # directly can briefly make a routing-data bundle the repository's
+          # "Latest" release before the make_latest=false update is applied.
           gh release create "$tag" "${assets[@]}" \
+            --draft \
+            --latest=false \
             --title "RouteWeaver routing data run ${{ github.run_id }} attempt ${{ github.run_attempt }}" \
             --notes "Automated RouteWeaver build. Xray-core compatibility is checked in CI."
           release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .id)"
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -f make_latest=false
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
+            -F draft=false \
+            -F make_latest=false
+          published="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq '.draft == false and .make_latest == false')"
+          if [ "$published" != "true" ]; then
+            echo "Routing-data Release was not published with make_latest=false."
+            exit 1
+          fi
       - name: Open review PR for unresolved source conflicts
         if: steps.update.outputs.conflicts == 'true'
         env:
