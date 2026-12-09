@@ -37,7 +37,7 @@ routeweaver verify
 routeweaver prepare-xray ./data /etc/xray/config.json /usr/local/bin/xray /var/tmp/routeweaver-stage
 ```
 
-Команда ограничивает размер исходного Xray config и сгенерированного routing JSON 32 MiB, а каждого GeoData asset — 512 MiB; release pointer дополнительно проверяется на точный content-addressed путь `releases/<sha256>`. Команда должна завершиться сообщением об успешной проверке. Вывод Xray при проверке намеренно скрывается: полный конфиг может содержать UUID, пароли, private keys и другие секреты. При ошибке CLI сообщает только факт отказа валидатора, не раскрывая его stdout/stderr. В staging-каталоге должны находиться:
+Проверка release ограничивает размер `aggregation.json` до 256 MiB, Xray routing JSON до 64 MiB и каждого GeoData asset до 512 MiB; служебные JSON и `SHA256SUMS` имеют отдельные меньшие лимиты. Это предотвращает неограниченное чтение локально подменённых артефактов. Команда `prepare-xray` дополнительно ограничивает исходный Xray config и сгенерированный routing JSON 32 MiB, а каждый GeoData asset — 512 MiB; release pointer проверяется на точный content-addressed путь `releases/<sha256>`. Команда должна завершиться сообщением об успешной проверке. Вывод Xray при проверке намеренно скрывается: полный конфиг может содержать UUID, пароли, private keys и другие секреты. При ошибке CLI сообщает только факт отказа валидатора, не раскрывая его stdout/stderr. В staging-каталоге должны находиться:
 
 - `config.json` — объединённая конфигурация;
 - `assets/geosite.dat`;
