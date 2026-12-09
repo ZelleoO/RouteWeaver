@@ -26,12 +26,11 @@ dns:
 
 - UDP: IP literal, стандартный порт 53 или `port` в policy.
 - TCP: `tcp://IP:port`.
-- DNS over TLS: `tls://IP:port`.
 - DNS over HTTPS: `https://IP/path`.
 
 Для upstream используйте IP-literal addresses, чтобы не создавать bootstrap DNS recursion. DNS server hostnames намеренно не принимаются без отдельного bootstrap design.
 
-**DoQ не включён в routed DNS policy.** Документация Xray описывает `quic+local://` как local mode, который обходит обычную routing system. RouteWeaver не будет выдавать такой режим за DNS-over-QUIC через VPN. QUIC как транспорт пользовательского трафика проверяется отдельно.
+**DoT и DoQ не включены в v1 routed DNS policy.** DoT пока не прошёл воспроизводимую live-интеграцию на закреплённом Xray-core. **DoQ не включён в routed DNS policy.** Документация Xray описывает `quic+local://` как local mode, который обходит обычную routing system. RouteWeaver не будет выдавать такой режим за DNS-over-QUIC через VPN. QUIC как транспорт пользовательского трафика проверяется отдельно.
 
 ## Что именно покрывает policy
 
