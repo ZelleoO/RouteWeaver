@@ -46,6 +46,9 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary st
 	if err != nil {
 		return err
 	}
+	if err := validateActivationParent(parent); err != nil {
+		return err
+	}
 	unlock, err := acquireActivationLock(parent)
 	if err != nil {
 		return err
@@ -148,22 +151,8 @@ func RecoverActivation(ctx context.Context, parent, xrayBinary string, service S
 		return fmt.Errorf("resolve activation parent: %w", err)
 	}
 	parent = filepath.Clean(parent)
-	info, err := os.Lstat(parent)
-	if err != nil {
-		return fmt.Errorf("inspect activation parent: %w", err)
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("activation parent must be a real directory")
-	}
-	if err := validateActivationOwnership(parent); err != nil {
+	if err := validateActivationParent(parent); err != nil {
 		return err
-	}
-	if isGroupOrWorldWritable(info.Mode()) {
-		return errors.New("activation parent must not be group- or world-writable")
-	}
-	resolvedParent, err := filepath.EvalSymlinks(parent)
-	if err != nil || filepath.Clean(resolvedParent) != parent {
-		return errors.New("activation parent path must not contain symbolic links")
 	}
 	unlock, err := acquireActivationLock(parent)
 	if err != nil {
@@ -420,23 +409,30 @@ func newActivationJournal(activeDir, stageDir, backupDir string) (activationJour
 	return activationJournal{SchemaVersion: "1.0", Phase: "prepared", ActiveDir: activeDir, StageDir: stageDir, BackupDir: backupDir}, parent, nil
 }
 
-func validateActivationInputs(journal activationJournal) error {
-	parentInfo, err := os.Lstat(filepath.Dir(journal.ActiveDir))
+func validateActivationParent(parent string) error {
+	info, err := os.Lstat(parent)
 	if err != nil {
 		return fmt.Errorf("inspect activation parent: %w", err)
 	}
-	if !parentInfo.IsDir() || parentInfo.Mode()&os.ModeSymlink != 0 {
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("activation parent must be a real directory")
 	}
-	if err := validateActivationOwnership(filepath.Dir(journal.ActiveDir)); err != nil {
+	if err := validateActivationOwnership(parent); err != nil {
 		return err
 	}
-	if isGroupOrWorldWritable(parentInfo.Mode()) {
+	if isGroupOrWorldWritable(info.Mode()) {
 		return errors.New("activation parent must not be group- or world-writable")
 	}
-	resolvedParent, err := filepath.EvalSymlinks(filepath.Dir(journal.ActiveDir))
-	if err != nil || filepath.Clean(resolvedParent) != filepath.Dir(journal.ActiveDir) {
+	resolvedParent, err := filepath.EvalSymlinks(parent)
+	if err != nil || filepath.Clean(resolvedParent) != parent {
 		return errors.New("activation parent path must not contain symbolic links")
+	}
+	return nil
+}
+
+func validateActivationInputs(journal activationJournal) error {
+	if err := validateActivationParent(filepath.Dir(journal.ActiveDir)); err != nil {
+		return err
 	}
 	for label, path := range map[string]string{"active": journal.ActiveDir, "staging": journal.StageDir} {
 		if err := validateBundleDirectory(label, path); err != nil {
