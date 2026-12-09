@@ -131,6 +131,7 @@ RouteWeaver управляет политикой, списками, генер�
 
 - [x] Подготовка отдельного Xray staging и проверка его закреплённым Xray binary.
 - [x] Экспериментальный Linux/systemd activation для обычного Xray: повторная проверка staging перед переключением, сохранение предыдущего каталога config+GeoData, остановка/запуск службы, systemd active-state check, transaction journal, explicit rollback и recovery незавершённого переключения.
+- [x] Опциональные end-to-end HTTPS/TCP probes через loopback SOCKS5 после обычной Xray activation; проверка TLS trust, HTTP status и ожидаемого body marker до фиксации транзакции; автоматический rollback при неуспехе. Отдельная CLI-команда для повторной проверки.
 - [ ] Полный production deployment для поддерживаемых способов установки Xray: проверки реального трафика/DNS/IPv4/IPv6/QUIC, управляемые owner/group permissions, backup systemd unit и Xray binary, Windows service adapter и расширенная матрица совместимости.
 - [x] Read-only API client для получения и проверки текущего Xray template 3x-ui; команды inspect-3xui и plan-3xui выполняют безопасное чтение и локальный preview с проверкой outbound tags и отказом при существующих пользовательских routing rules.
 - [x] Offline-валидация полного 3x-ui preview через переданный Xray binary с GeoData из проверенного bundle; без live API write.
