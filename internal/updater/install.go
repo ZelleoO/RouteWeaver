@@ -155,7 +155,11 @@ func extractUnixBinary(archive []byte, version, goos, goarch string) ([]byte, er
 		if entries > 10000 {
 			return nil, fmt.Errorf("archive contains too many entries")
 		}
-		name := filepath.ToSlash(header.Name)
+		rawName := filepath.ToSlash(header.Name)
+		name := strings.TrimSuffix(rawName, "/")
+		if rawName != name && header.Typeflag != tar.TypeDir {
+			return nil, fmt.Errorf("archive contains an unsafe path %q", header.Name)
+		}
 		clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(name)))
 		if name == "" || strings.HasPrefix(name, "/") || clean == "." || clean == ".." ||
 			strings.HasPrefix(clean, "../") || clean != name {
