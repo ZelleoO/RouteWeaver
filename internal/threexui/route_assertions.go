@@ -109,3 +109,53 @@ func VerifyRouteAssertions(ctx context.Context, client *Client, assertions []Rou
 	}
 	return nil
 }
+
+
+// RouteBaseline captures the active router's decisions before a guarded
+// update. It is used only to prove that a rollback restored the prior routing
+// behavior as well as the stored template and process state.
+type RouteBaseline struct {
+	Request RouteTestRequest
+	Result  RouteTestResult
+}
+
+// CaptureRouteBaseline queries the current active router before any backup or
+// write. A failed query aborts the transaction before changing panel state.
+func CaptureRouteBaseline(ctx context.Context, client *Client, assertions []RouteAssertion) ([]RouteBaseline, error) {
+	if len(assertions) == 0 { return nil, nil }
+	baseline := make([]RouteBaseline, 0, len(assertions))
+	for i, assertion := range assertions {
+		request := assertion.request()
+		result, err := client.TestRoute(ctx, request)
+		if err != nil {
+			return nil, fmt.Errorf("route baseline %d could not be captured: %w", i+1, err)
+		}
+		result.GroupTags = append([]string(nil), result.GroupTags...)
+		baseline = append(baseline, RouteBaseline{Request:request,Result:result})
+	}
+	return baseline, nil
+}
+
+// VerifyRouteBaseline confirms that rollback restored the same active routing
+// decisions observed before the transaction.
+func VerifyRouteBaseline(ctx context.Context, client *Client, baseline []RouteBaseline) error {
+	for i, entry := range baseline {
+		result, err := client.TestRoute(ctx, entry.Request)
+		if err != nil {
+			return fmt.Errorf("route baseline %d verification failed: %w", i+1, err)
+		}
+		if result.Matched != entry.Result.Matched ||
+			result.OutboundTag != entry.Result.OutboundTag ||
+			!sameStrings(result.GroupTags, entry.Result.GroupTags) {
+			return fmt.Errorf("route baseline %d changed after rollback (matched %t/%t, outbound %q/%q)",
+				i+1, entry.Result.Matched, result.Matched, entry.Result.OutboundTag, result.OutboundTag)
+		}
+	}
+	return nil
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) { return false }
+	for i := range a { if a[i] != b[i] { return false } }
+	return true
+}
