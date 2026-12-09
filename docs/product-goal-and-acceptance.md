@@ -153,7 +153,7 @@ RouteWeaver управляет политикой, списками, генер�
 
 ## 7. Статус текущей ветки
 
-Ветка `release/v1.0.0-prep` содержит значительный и успешно проверяемый Builder/CLI, data pipeline и staging. Но успешный CI подтверждает тесты кода и тестовых fixtures, а не наличие легально разрешённых production feeds или реального routing-data Release. Linux/systemd guarded activation обычного Xray уже добавлен, но он пока проверяет только active state службы, не выполняет реальные traffic/DNS/QUIC probes и не закрывает Windows/другие init systems.
+Ветка `release/v1.0.0-prep` содержит значительный и успешно проверяемый Builder/CLI, data pipeline и staging. Но успешный CI подтверждает тесты кода и тестовых fixtures, а не наличие легально разрешённых production feeds или реального routing-data Release. Для обычного Xray реализован ограниченный Linux/systemd guarded activation с transaction journal, backup, rollback/recovery и опциональными HTTPS/TCP probes через loopback SOCKS5 (TLS trust, HTTP status и ожидаемый body marker). Эти probes не заменяют проверки DNS/DoQ, DNS leaks, QUIC и ожидаемой egress identity; Windows, другие init systems и полная production deployment matrix остаются незакрытыми.
 
 Поэтому текущая ветка — важный инженерный checkpoint, но не завершённый конечный продукт. Нельзя объявлять проект полностью готовым или выпускать стабильный `v1.0.0`, пока обязательные критерии этапов B–E не закрыты либо владелец проекта явно не изменил целевое обещание продукта.
 
