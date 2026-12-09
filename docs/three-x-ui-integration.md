@@ -299,7 +299,7 @@ Workflow [3x-ui isolated E2E](https://github.com/ZelleoO/RouteWeaver/actions/run
 
 Тестовый harness намеренно вручную приводит только disposable panel к совместимому шаблону: сохраняет API rule, удаляет конфликтующие stock routing/finalRules и добавляет изолированные test outbounds. vpn-out и block-out в E2E являются blackhole placeholders; routeTest проверяет только выбор outbound и не отправляет трафик. Это не автоматическая миграция stock template и не проверка реального внешнего IP, DNS, QUIC или пропускной способности.
 
-Первый запуск E2E выявил ошибку фикстур: домены в зоне .example правильно попадали под системное private → DIRECT. Тестовые домены заменены на .example.net; сама routing policy не менялась. Run #19 после расширения fixtures с перекрывающимися категориями и IPv6 завершился success.
+Первый запуск E2E выявил ошибку фикстур: домены в зоне .example правильно попадали под системное private → DIRECT. Тестовые домены заменены на .example.net; сама routing policy не менялась. Run #19 после расширения fixtures с перекрывающимися категориями и IPv6 завершился success. Затем Run #51 (https://github.com/ZelleoO/RouteWeaver/actions/runs/48318163394) прошёл с передачей route-checks файла непосредственно в apply-3xui: все 13 assertions были выполнены внутри guarded transaction до возврата успеха; отдельная CLI-проверка повторила все 13 маршрутов.
 
 Что ещё не подтверждено:
 - matrix нескольких версий 3x-ui/Xray и целевых ОС;
@@ -320,7 +320,7 @@ routeweaver apply-3xui --confirm https://panel.example.com/<panel-path> ./data .
 
 Формат файла показан в config/route-checks.example.json. Корневое поле checks содержит до 128 проверок. Каждая проверка задаёт ровно одно поле domain или ip, ожидаемый expectedOutboundTag, а также необязательные inboundTag/protocol и network/port (по умолчанию tcp/443).
 
-До backup и API write RouteWeaver проверяет структуру файла, отсутствие неизвестных JSON-полей, размер не более 1 MiB, корректность destination и наличие каждого ожидаемого outbound tag в preview. Route assertions требуют, чтобы Xray уже был running: если процесс остановлен, операция отклоняется до backup/write.
+До backup и API write RouteWeaver проверяет структуру файла, отсутствие неизвестных JSON-полей, размер не более 1 MiB, корректность destination и наличие каждого ожидаемого outbound tag в preview. Route assertions требуют, чтобы Xray уже был running: если процесс остановлен, операция отклоняется до backup/write. Run #51 подтвердил успешный путь на реальной панели с полным набором из 13 проверок.
 
 После API write, read-after-write и runtime state check RouteWeaver вызывает реальный 3x-ui routeTest для каждого destination. Успех требует explicit rule match и точного совпадения outbound tag. API error, отсутствие совпавшего правила или другой outbound запускают тот же rollback, что и ошибка read-after-write/runtime health. Без route-checks файла сохраняется прежнее поведение — template/readback/runtime проверки без активных route assertions.
 
