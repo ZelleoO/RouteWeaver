@@ -31,6 +31,10 @@ func main() {
 			Outbounds: config.Outbounds{Direct: "direct-out", VPN: "vpn-out", Block: "block-out"},
 			DefaultAction: "direct",
 		},
+		DNS: &config.DNSPolicy{
+			Route: "vpn", Tag: "routeweaver-dns", QueryStrategy: "UseIP",
+			Servers: []config.DNSServer{{Address: "https://1.1.1.1/dns-query", TimeoutMS: 4000}},
+		},
 	}
 	result := aggregate.Result{
 		Domains: map[string][]string{},

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
+	"github.com/ZelleoO/RouteWeaver/internal/xray"
 )
 
 // Prepare validates a release and atomically publishes a complete Xray staging
@@ -93,12 +94,7 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	if err != nil {
 		return fmt.Errorf("read generated Xray routing: %w", err)
 	}
-	var fragment struct {
-		Routing struct {
-			DomainStrategy string            `json:"domainStrategy"`
-			Rules          []json.RawMessage `json:"rules"`
-		} `json:"routing"`
-	}
+	var fragment xray.RoutingFragment
 	if err := json.Unmarshal(routingBytes, &fragment); err != nil {
 		return fmt.Errorf("decode generated routing: %w", err)
 	}
@@ -115,13 +111,7 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		}
 		available[outbound.Tag] = true
 	}
-	for _, ruleBytes := range fragment.Routing.Rules {
-		var rule struct {
-			OutboundTag string `json:"outboundTag"`
-		}
-		if err := json.Unmarshal(ruleBytes, &rule); err != nil {
-			return fmt.Errorf("decode generated routing rule: %w", err)
-		}
+	for _, rule := range fragment.Routing.Rules {
 		if rule.OutboundTag == "" || !available[rule.OutboundTag] {
 			return fmt.Errorf("generated routing references missing outbound tag %q", rule.OutboundTag)
 		}
@@ -129,6 +119,19 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	routing["domainStrategy"], _ = json.Marshal(fragment.Routing.DomainStrategy)
 	routing["rules"], _ = json.Marshal(fragment.Routing.Rules)
 	full["routing"], _ = json.Marshal(routing)
+	if fragment.DNS != nil {
+		existingDNS := strings.TrimSpace(string(full["dns"]))
+		if existingDNS != "" && existingDNS != "null" && !fragment.DNSReplaceExisting {
+			return fmt.Errorf("refusing to replace existing Xray DNS config; set dns.replace_existing: true only after reviewing the current DNS policy")
+		}
+		if fragment.DNS.Tag == "" || len(fragment.DNS.Servers) == 0 { return fmt.Errorf("generated DNS config must include a tag and at least one server") }
+		dnsRouted := false
+		for _, rule := range fragment.Routing.Rules { for _, tag := range rule.InboundTag { if tag == fragment.DNS.Tag { dnsRouted = true } } }
+		if !dnsRouted { return fmt.Errorf("generated DNS tag %q has no matching inboundTag routing rule", fragment.DNS.Tag) }
+		dnsBytes, err := json.Marshal(fragment.DNS)
+		if err != nil { return fmt.Errorf("encode generated DNS config: %w", err) }
+		full["dns"] = dnsBytes
+	}
 	stagedConfig, err := json.MarshalIndent(full, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode staged Xray config: %w", err)

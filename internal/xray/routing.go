@@ -14,6 +14,8 @@ import (
 
 type RoutingFragment struct {
 	Routing RoutingObject `json:"routing"`
+	DNS *DNSConfig `json:"dns,omitempty"`
+	DNSReplaceExisting bool `json:"dnsReplaceExisting,omitempty"`
 }
 
 type RoutingObject struct {
@@ -23,6 +25,7 @@ type RoutingObject struct {
 
 type RoutingRule struct {
 	RuleTag     string   `json:"ruleTag"`
+	InboundTag  []string `json:"inboundTag,omitempty"`
 	Domain      []string `json:"domain,omitempty"`
 	IP          []string `json:"ip,omitempty"`
 	Network     string   `json:"network,omitempty"`
@@ -50,6 +53,16 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	}
 
 	var rules []RoutingRule
+	var dnsConfig *DNSConfig
+	if policy.DNS != nil {
+		if err := policy.DNS.Validate(); err != nil { return nil, fmt.Errorf("validate DNS policy: %w", err) }
+		if policy.DNS.Tag == direct || policy.DNS.Tag == vpn || policy.DNS.Tag == block { return nil, fmt.Errorf("DNS tag must be distinct from outbound tags") }
+		dns := GenerateDNS(*policy.DNS)
+		dnsConfig = &dns
+		outbound := direct
+		if policy.DNS.Route == "vpn" { outbound = vpn }
+		rules = append(rules, RoutingRule{RuleTag: "rw-dns-upstream", InboundTag: []string{policy.DNS.Tag}, OutboundTag: outbound})
+	}
 	appendGeoSite := func(tag, outbound, category string, domains []string) {
 		if len(domains) == 0 { return }
 		rules = append(rules, RoutingRule{RuleTag: tag, Domain: []string{"geosite:" + category}, OutboundTag: outbound})
@@ -89,7 +102,8 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	fragment := RoutingFragment{Routing: RoutingObject{
 		DomainStrategy: "IPOnDemand",
 		Rules: rules,
-	}}
+	}, DNS: dnsConfig}
+	if policy.DNS != nil { fragment.DNSReplaceExisting = policy.DNS.ReplaceExisting }
 	var output bytes.Buffer
 	encoder := json.NewEncoder(&output)
 	encoder.SetIndent("", "  ")

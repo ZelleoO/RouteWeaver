@@ -13,6 +13,7 @@ type PolicyFile struct {
 	SchemaVersion string         `yaml:"schema_version"`
 	Policy        PolicySettings `yaml:"policy"`
 	Private       PrivateNetworks `yaml:"private_networks"`
+	DNS           *DNSPolicy      `yaml:"dns,omitempty"`
 }
 
 type PolicySettings struct {
@@ -126,6 +127,12 @@ func (p PolicyFile) Validate() error {
 		prefix, _ := netip.ParsePrefix(item)
 		if !prefix.Addr().Is6() {
 			return fmt.Errorf("private_networks.ipv6 contains non-IPv6 prefix %q", item)
+		}
+	}
+	if p.DNS != nil {
+		if err := p.DNS.Validate(); err != nil { return fmt.Errorf("dns policy: %w", err) }
+		if p.DNS.Tag == p.Policy.Outbounds.Direct || p.DNS.Tag == p.Policy.Outbounds.VPN || p.DNS.Tag == p.Policy.Outbounds.Block {
+			return fmt.Errorf("dns.tag must be distinct from all outbound tags")
 		}
 	}
 	return nil
