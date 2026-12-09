@@ -51,7 +51,6 @@ func HTTPSViaSOCKS(ctx context.Context, socksAddress string, probe HTTPSProbe) (
 	if err != nil {
 		return Result{}, err
 	}
-	var err error
 	socksAddress, err = normalizeSOCKSAddress(socksAddress)
 	if err != nil {
 		return Result{}, err
