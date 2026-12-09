@@ -45,7 +45,7 @@ API docs и реализация должны быть повторно пров
 3. Проверить envelope, разобрать `obj.xraySetting`, сохранить точную копию для backup.
 4. Загрузить проверенный RouteWeaver bundle и сформировать generated routing fragment.
 5. Сверить outbound tags с текущим template.
-6. Сравнить текущие routing rules с целевыми. При существующих пользовательских rules остановиться и запросить отдельную стратегию миграции; не перезаписывать их автоматически.
+6. Сравнить текущие routing rules с целевыми. Разрешить только единственное известное внутреннее API-rule; при любых других правилах остановиться и запросить отдельную стратегию миграции.
 7. Сформировать diff и preview. Без apply-флага завершить read-only.
 8. При явном apply-флаге сохранить backup с правами владельца-only.
 9. Отправить полный обновлённый JSON через `POST /panel/api/xray/update`, сохранив все прочие поля и `outboundTestUrl`.
@@ -108,7 +108,7 @@ OK: connected to 3x-ui. Inbounds: 2; outbounds: 3; existing routing rules: 5
 Outbound tags: direct, blocked, proxy
 ```
 
-Это read-only reconnaissance, а не применение политики. Следующий этап — построение diff с явным отказом при конфликтующих пользовательских rules, затем backup/apply/health-check/rollback. До реализации и тестирования rollback никакие write endpoint не вызываются RouteWeaver.
+Это read-only reconnaissance, а не применение политики. Следующий этап — локальный preview с сохранением системного API-rule и явным отказом при любых других правилах; затем guarded backup/apply/health-check/rollback.
 
 
 ## Второй этап: локальный routing preview
@@ -183,7 +183,7 @@ routeweaver apply-3xui --confirm \
 1. проверяет routing-data bundle и preview через переданный Xray binary;
 2. читает текущий template и проверяет, что preview основан именно на нём;
 3. разрешает менять только `routing.rules` и `routing.domainStrategy`; любые изменения inbounds, outbounds, DNS и других полей приводят к отказу;
-4. отказывается от применения при уже существующих пользовательских routing rules;
+4. сохраняет единственное известное системное API-rule и отказывается от применения при любых дополнительных пользовательских/неизвестных routing rules;
 5. проверяет, что каждый `outboundTag` существует;
 6. читает состояние Xray — допускаются только `running` или `stop`;
 7. сохраняет полный исходный template и `outboundTestUrl` в новый backup JSON, не перезаписывая существующий файл. На POSIX файл создаётся с правами `0600`; Windows ACL наследуется от каталога.
