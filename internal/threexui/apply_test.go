@@ -27,13 +27,16 @@ func applyPanel(t *testing.T, initial string, status string, update func(string,
 		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/update":
 			if err := r.ParseForm(); err != nil { http.Error(w,"bad form",400); return }
 			next := r.Form.Get("xraySetting")
-			if update != nil && update(next, func(state string) { runtime = state }) {
-				current = next
-				http.Error(w,"response lost after save",http.StatusBadGateway)
-				return
+			if update != nil {
+				if update(next, func(state string) { runtime = state }) {
+					current = next
+					http.Error(w,"response lost after save",http.StatusBadGateway)
+					return
+				}
+			} else {
+				runtime = "running"
 			}
 			current = next
-			if strings.Contains(next, "new-route") { runtime = "running" } else { runtime = "running" }
 			_ = json.NewEncoder(w).Encode(map[string]any{"success":true})
 		default:
 			http.NotFound(w,r)
