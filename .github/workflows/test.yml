@@ -76,6 +76,19 @@ jobs:
           XRAY_LOCATION_ASSET="$root/stage/assets" /tmp/routeweaver-xray/xray run -test -config "$root/stage/config.json"
       - name: Cross-build Windows amd64
         run: GOOS=windows GOARCH=amd64 go build -o /tmp/routeweaver.exe ./cmd/routeweaver
+      - name: Release packaging smoke tests
+        run: |
+          set -euo pipefail
+          version="v0.0.0-ci"
+          mkdir -p /tmp/routeweaver-release/linux /tmp/routeweaver-release/windows
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$version" -o /tmp/routeweaver-release/linux/routeweaver ./cmd/routeweaver
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$version" -o /tmp/routeweaver-release/windows/routeweaver.exe ./cmd/routeweaver
+          test "$(/tmp/routeweaver-release/linux/routeweaver version)" = "RouteWeaver $version"
+          file /tmp/routeweaver-release/windows/routeweaver.exe
+          tar -czf /tmp/routeweaver-release/linux.tar.gz -C /tmp/routeweaver-release linux
+          (cd /tmp/routeweaver-release && zip -qr windows.zip windows)
+          tar -tzf /tmp/routeweaver-release/linux.tar.gz | grep -q 'linux/routeweaver'
+          unzip -l /tmp/routeweaver-release/windows.zip | grep -q 'windows/routeweaver.exe'
 
   windows:
     name: Windows tests
