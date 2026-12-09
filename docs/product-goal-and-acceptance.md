@@ -131,7 +131,7 @@ RouteWeaver управляет политикой, списками, генер�
 
 - [x] Подготовка отдельного Xray staging и проверка его закреплённым Xray binary.
 - [ ] Backup, live apply, reload/restart, health checks и автоматический rollback для поддерживаемых способов установки Xray.
-- [x] Read-only API client для получения и проверки текущего Xray template 3x-ui; команды inspect-3xui и plan-3xui выполняют безопасное чтение и локальный preview с проверкой outbound tags и отказом при существующих пользовательских routing rules.\n- [ ] Полноценный write/deployment адаптер 3x-ui с проверкой поддерживаемых версий API/конфигурации, backup, apply, health checks и rollback.
+- [x] Read-only API client для получения и проверки текущего Xray template 3x-ui; команды inspect-3xui и plan-3xui выполняют безопасное чтение и локальный preview с проверкой outbound tags и отказом при существующих пользовательских routing rules.\n- [x] Offline-валидация полного 3x-ui preview через переданный Xray binary с GeoData из проверенного bundle; без live API write.\n- [ ] Полноценный write/deployment адаптер 3x-ui с проверкой поддерживаемых версий API/конфигурации, backup, apply, health checks и rollback.
 - [ ] Сохранение пользовательских inbounds/outbounds/DNS и неизвестных RouteWeaver настроек.
 - [ ] Тесты интеграции на изолированной тестовой Xray/3x-ui среде.
 
