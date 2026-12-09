@@ -50,7 +50,6 @@ func waitForReady(t *testing.T, helper *exec.Cmd, ready string) {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if data, err := os.ReadFile(ready); err == nil && string(data) == "ready\n" { return }
-		if helper.ProcessState != nil { t.Fatalf("helper exited before readiness: %v", helper.ProcessState) }
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("helper did not signal readiness")
