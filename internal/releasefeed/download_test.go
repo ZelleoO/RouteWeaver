@@ -1,0 +1,210 @@
+package releasefeed
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
+)
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return fn(request)
+}
+
+func TestDownloadLatestVerifiesAndPublishesBundle(t *testing.T) {
+	assets := makeTestAssets(t)
+	apiBody := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", assets)
+	client := testClient(apiBody, assets)
+	root := t.TempDir()
+
+	result, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, client)
+	if err != nil {
+		t.Fatalf("downloadLatest failed: %v", err)
+	}
+	if result.Tag != "routing-data-17" || result.Files != len(requiredAssets) {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	if err := aggregate.VerifyLatest(root); err != nil {
+		t.Fatalf("downloaded bundle did not pass verification: %v", err)
+	}
+	for _, name := range requiredAssets {
+		path := filepath.Join(root, "build", "releases", result.BundleSHA256, name)
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("asset %s was not published: %v", name, err)
+		}
+	}
+}
+
+func TestDownloadLatestDoesNotPublishTamperedBundle(t *testing.T) {
+	assets := makeTestAssets(t)
+	tampered := append([]byte(nil), assets["geoip.dat"]...)
+	tampered[len(tampered)-1] ^= 0xff
+	assets["geoip.dat"] = tampered
+	apiBody := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", assets)
+	root := t.TempDir()
+
+	_, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(apiBody, assets))
+	if err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+		t.Fatalf("expected checksum mismatch, got: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "build", "latest.json")); !os.IsNotExist(err) {
+		t.Fatalf("latest pointer must not be published after verification failure: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "build", "releases"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("unverified release directory was published: %v", entries)
+	}
+}
+
+func TestNewestDataReleaseSkipsCLIAndPrereleaseTags(t *testing.T) {
+	selected, err := newestDataRelease([]Release{
+		{TagName: "v1.0.0"},
+		{TagName: "routing-data-20", Prerelease: true},
+		{TagName: "routing-data-18"},
+		{TagName: "routing-data-19"},
+		{TagName: "routing-data-invalid"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected.TagName != "routing-data-19" {
+		t.Fatalf("selected %q, want routing-data-19", selected.TagName)
+	}
+}
+
+func TestValidateAssetsRejectsUntrustedURL(t *testing.T) {
+	assets := makeTestAssets(t)
+	release := releaseWithAssets("acme/RouteWeaver", "routing-data-17", assets)
+	for i := range release.Assets {
+		if release.Assets[i].Name == "geoip.dat" {
+			release.Assets[i].BrowserDownloadURL = "https://evil.example/geoip.dat"
+		}
+	}
+	if _, err := validateAssets("acme/RouteWeaver", release); err == nil {
+		t.Fatal("untrusted asset URL was accepted")
+	}
+}
+
+func TestDownloadLatestPreservesExistingLastKnownGood(t *testing.T) {
+	goodAssets := makeTestAssets(t)
+	goodAPI := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", goodAssets)
+	root := t.TempDir()
+	if _, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(goodAPI, goodAssets)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(filepath.Join(root, "build", "latest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	badAssets := makeTestAssets(t)
+	badAssets["manifest.json"] = []byte("{broken")
+	badAPI := makeReleaseList(t, "acme/RouteWeaver", "routing-data-18", badAssets)
+	if _, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(badAPI, badAssets)); err == nil {
+		t.Fatal("invalid manifest unexpectedly passed")
+	}
+	after, err := os.ReadFile(filepath.Join(root, "build", "latest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("failed update changed the last-known-good pointer")
+	}
+	if err := aggregate.VerifyLatest(root); err != nil {
+		t.Fatalf("last-known-good bundle was damaged: %v", err)
+	}
+}
+
+func makeTestAssets(t *testing.T) map[string][]byte {
+	t.Helper()
+	root := t.TempDir()
+	result := aggregate.Result{
+		Domains: map[string][]string{"blocked-domains": {"blocked.example"}},
+		Prefixes: map[string][]string{"blocked-ipv4": {"203.0.113.0/24"}},
+		CanPublish: true,
+	}
+	written, err := aggregate.WriteArtifactsWithAssets(root, result, []byte(`{"routing":{}}`), []byte("geosite-test"), []byte("geoip-test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string]string{
+		"aggregation.json": written.AggregationPath,
+		"conflicts.json": filepath.Join(filepath.Dir(written.ManifestPath), "conflicts.json"),
+		"manifest.json": written.ManifestPath,
+		"xray-routing.json": written.XrayRoutingPath,
+		"geosite.dat": written.GeoSitePath,
+		"geoip.dat": written.GeoIPPath,
+		"SHA256SUMS": written.ChecksumsPath,
+	}
+	assets := make(map[string][]byte, len(paths))
+	for name, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read fixture asset %s: %v", name, err)
+		}
+		assets[name] = data
+	}
+	return assets
+}
+
+func makeReleaseList(t *testing.T, repository, tag string, assets map[string][]byte) []byte {
+	t.Helper()
+	release := releaseWithAssets(repository, tag, assets)
+	encoded, err := json.Marshal([]Release{release, {TagName: "v1.0.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
+func releaseWithAssets(repository, tag string, assets map[string][]byte) Release {
+	release := Release{TagName: tag}
+	for _, name := range requiredAssets {
+		data := assets[name]
+		release.Assets = append(release.Assets, ReleaseAsset{
+			Name: name,
+			Size: int64(len(data)),
+			BrowserDownloadURL: "https://github.com/" + repository + "/releases/download/" + tag + "/" + name,
+		})
+	}
+	return release
+}
+
+func testClient(apiBody []byte, assets map[string][]byte) *http.Client {
+	return &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		var body []byte
+		switch {
+		case request.URL.Host == "api.github.com":
+			body = apiBody
+		case request.URL.Host == "github.com":
+			name := filepath.Base(request.URL.Path)
+			var ok bool
+			body, ok = assets[name]
+			if !ok {
+				return nil, io.EOF
+			}
+		default:
+			return nil, io.EOF
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status: "200 OK",
+			Header: make(http.Header),
+			Body: io.NopCloser(bytes.NewReader(body)),
+			ContentLength: int64(len(body)),
+			Request: request,
+		}, nil
+	})}
+}
