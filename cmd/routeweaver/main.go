@@ -249,6 +249,7 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 					return fmt.Errorf("update source %q: %w", source.ID, err)
 				}
 				if result.UsedPrevious {
+					fmt.Fprintf(os.Stderr, "ROUTEWEAVER_SOURCE_FALLBACK source=%s\n", source.ID)
 					fmt.Fprintf(os.Stderr, "WARNING: source %s failed; reusing previous successful data: %s\n", source.ID, result.LastError)
 				} else {
 					fmt.Printf("Updated source %s: %d unique entries; %d rejected\n", source.ID, result.Stats.UniqueEntries, result.Stats.RejectedEntries)
