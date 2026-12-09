@@ -77,7 +77,7 @@ func installWindowsTestClient(t *testing.T, tag string, archive []byte) *http.Cl
 	archiveURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", repo, tag, archiveName)
 	checksumURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/SHA256SUMS", repo, tag)
 	sum := sha256.Sum256(archive)
-	checksumData := []byte(fmt.Sprintf("%s  %s\\n", hex.EncodeToString(sum[:]), archiveName))
+	checksumData := []byte(fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), archiveName))
 	assets := []Asset{
 		{Name: archiveName, Size: int64(len(archive)), BrowserDownloadURL: archiveURL},
 		{Name: "SHA256SUMS", Size: int64(len(checksumData)), BrowserDownloadURL: checksumURL},
