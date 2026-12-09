@@ -40,8 +40,12 @@ jobs:
           cache: true
       - name: Lint GitHub Actions workflows
         run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-          "$(go env GOPATH)/bin/actionlint" .github/workflows/*.yml
+          curl --fail --silent --show-error --location \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            --output /tmp/actionlint.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz" | sha256sum --check
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          /tmp/actionlint .github/workflows/*.yml
       - name: Test routing-data Release publisher
         run: python3 -m unittest scripts.test_publish_routing_data_release -v
       - name: Resolve and verify Go dependencies
@@ -185,7 +189,7 @@ jobs:
 
   macos:
     name: macOS updater lifecycle tests
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: read
     steps:
