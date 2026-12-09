@@ -2,8 +2,10 @@ package sources
 
 import (
 	"os"
-	"strconv"
+	"strings"
 	"testing"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // TestAntifilterLiveFeedParser is enabled only in the dedicated read-only CI
@@ -51,7 +53,44 @@ func TestAntifilterLiveFeedParser(t *testing.T) {
 		t.Fatalf("inconsistent parser accounting: input=%d unique=%d duplicates=%d rejected=%d",
 			stats.InputEntries, stats.UniqueEntries, stats.Duplicates, stats.RejectedEntries)
 	}
-	t.Logf("Go parser live-feed audit passed: input=%s unique=%d duplicates=%d rejected=%d (%.4f%%); caps=%d/%.4f%%",
-		strconv.Itoa(stats.InputEntries), stats.UniqueEntries, stats.Duplicates,
-		stats.RejectedEntries, rejectedPercent, maxInvalidEntries, maxInvalidPercent)
+
+	singleLabel, publicSuffixRules, parentCovered := auditDomainCoverage(parsed.Domains)
+	t.Logf("Go parser live-feed audit passed: input=%d unique=%d duplicates=%d rejected=%d (%.4f%%); caps=%d/%.4f%%",
+		stats.InputEntries, stats.UniqueEntries, stats.Duplicates, stats.RejectedEntries,
+		rejectedPercent, maxInvalidEntries, maxInvalidPercent)
+	t.Logf("Domain-rule quality indicators: single-label=%d public-suffix=%d entries covered by a parent rule=%d",
+		singleLabel, publicSuffixRules, parentCovered)
+}
+
+// auditDomainCoverage reports entries that could create unusually broad Xray
+// domain matches, plus child entries already covered by an ancestor rule.
+// It deliberately reports rather than filters: the feed remains disabled until
+// the findings are reviewed and a source-specific policy is approved.
+func auditDomainCoverage(domains []string) (singleLabel, publicSuffixRules, parentCovered int) {
+	set := make(map[string]struct{}, len(domains))
+	for _, domain := range domains {
+		set[domain] = struct{}{}
+	}
+	for _, domain := range domains {
+		if !strings.Contains(domain, ".") {
+			singleLabel++
+		}
+		suffix, _ := publicsuffix.PublicSuffix(domain)
+		if domain == suffix {
+			publicSuffixRules++
+		}
+		for i := strings.IndexByte(domain, '.'); i >= 0; {
+			ancestor := domain[i+1:]
+			if _, exists := set[ancestor]; exists {
+				parentCovered++
+				break
+			}
+			next := strings.IndexByte(ancestor, '.')
+			if next < 0 {
+				break
+			}
+			i += next + 1
+		}
+	}
+	return singleLabel, publicSuffixRules, parentCovered
 }
