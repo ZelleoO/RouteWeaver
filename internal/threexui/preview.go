@@ -16,24 +16,22 @@ type routingFragment struct {
 }
 
 type Preview struct {
-	Config          []byte
-	AddedRules      int
-	OutboundTags    []string
+	Config       []byte
+	AddedRules   int
+	OutboundTags []string
 }
 
-// BuildRoutingPreview returns a full Xray config with RouteWeaver rules inserted.
-// It is strictly offline and never writes to the panel. Existing non-empty user
-// routing rules are rejected rather than overwritten or silently reordered.
+// BuildRoutingPreview preserves the single known 3x-ui internal API routing
+// rule and inserts RouteWeaver rules after it. Any other existing rule is
+// treated as unmanaged and blocks the operation.
 func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, error) {
-	if len(template.RawConfig) == 0 {
-		return Preview{}, errors.New("3x-ui template is empty")
-	}
+	if len(template.RawConfig) == 0 { return Preview{}, errors.New("3x-ui template is empty") }
 	var current map[string]json.RawMessage
-	if err := json.Unmarshal(template.RawConfig, &current); err != nil || current == nil {
-		return Preview{}, errors.New("3x-ui template is not a valid JSON object")
-	}
+	if err := json.Unmarshal(template.RawConfig, &current); err != nil || current == nil { return Preview{}, errors.New("3x-ui template is not a valid JSON object") }
+
 	var currentOutbounds []struct {
 		Tag string `json:"tag"`
+		Settings json.RawMessage `json:"settings"`
 	}
 	if raw, ok := current["outbounds"]; !ok || json.Unmarshal(raw, &currentOutbounds) != nil || currentOutbounds == nil {
 		return Preview{}, errors.New("3x-ui template has no valid outbounds array")
@@ -41,83 +39,66 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 	available := make(map[string]struct{}, len(currentOutbounds))
 	tags := make([]string, 0, len(currentOutbounds))
 	for _, outbound := range currentOutbounds {
-		if strings.TrimSpace(outbound.Tag) == "" {
-			return Preview{}, errors.New("3x-ui template contains an outbound without a tag")
-		}
-		if _, exists := available[outbound.Tag]; exists {
-			return Preview{}, fmt.Errorf("3x-ui template contains duplicate outbound tag %q", outbound.Tag)
-		}
+		if strings.TrimSpace(outbound.Tag) == "" { return Preview{}, errors.New("3x-ui template contains an outbound without a tag") }
+		if _, exists := available[outbound.Tag]; exists { return Preview{}, fmt.Errorf("3x-ui template contains duplicate outbound tag %q", outbound.Tag) }
 		available[outbound.Tag] = struct{}{}
 		tags = append(tags, outbound.Tag)
+		if hasPrivateFinalBlock(outbound.Settings) {
+			return Preview{}, fmt.Errorf("outbound %q blocks geoip:private in its finalRules; this conflicts with RouteWeaver private DIRECT policy", outbound.Tag)
+		}
 	}
 
 	var fragment routingFragment
-	if err := json.Unmarshal(generatedRouting, &fragment); err != nil {
-		return Preview{}, errors.New("generated RouteWeaver routing fragment is invalid JSON")
-	}
-	if len(fragment.Routing.Rules) == 0 {
-		return Preview{}, errors.New("generated RouteWeaver routing fragment contains no rules")
-	}
+	if err := json.Unmarshal(generatedRouting, &fragment); err != nil { return Preview{}, errors.New("generated RouteWeaver routing fragment is invalid JSON") }
+	if len(fragment.Routing.Rules) == 0 { return Preview{}, errors.New("generated RouteWeaver routing fragment contains no rules") }
 	for i, rawRule := range fragment.Routing.Rules {
-		var rule struct {
-			OutboundTag string `json:"outboundTag"`
-		}
-		if err := json.Unmarshal(rawRule, &rule); err != nil || strings.TrimSpace(rule.OutboundTag) == "" {
-			return Preview{}, fmt.Errorf("generated routing rule %d has no valid outboundTag", i)
-		}
-		if _, exists := available[rule.OutboundTag]; !exists {
-			return Preview{}, fmt.Errorf("generated routing rule %d references missing outbound tag %q", i, rule.OutboundTag)
-		}
+		var rule struct { OutboundTag string `json:"outboundTag"` }
+		if err := json.Unmarshal(rawRule, &rule); err != nil || strings.TrimSpace(rule.OutboundTag) == "" { return Preview{}, fmt.Errorf("generated routing rule %d has no valid outboundTag", i) }
+		if _, exists := available[rule.OutboundTag]; !exists { return Preview{}, fmt.Errorf("generated routing rule %d references missing outbound tag %q", i, rule.OutboundTag) }
 	}
 
 	routing := make(map[string]json.RawMessage)
 	if raw, exists := current["routing"]; exists && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &routing); err != nil || routing == nil {
-			return Preview{}, errors.New("existing Xray routing settings are invalid")
-		}
+		if err := json.Unmarshal(raw, &routing); err != nil || routing == nil { return Preview{}, errors.New("existing Xray routing settings are invalid") }
 	}
-	if rawRules, exists := routing["rules"]; exists {
-		var existing []json.RawMessage
-		if err := json.Unmarshal(rawRules, &existing); err != nil {
-			return Preview{}, errors.New("existing Xray routing.rules is invalid")
-		}
-		if len(existing) > 0 {
-			return Preview{}, errors.New("existing Xray routing rules are present; refusing to overwrite or reorder user rules")
-		}
+	var existing []json.RawMessage
+	if raw, exists := routing["rules"]; exists {
+		if err := json.Unmarshal(raw, &existing); err != nil { return Preview{}, errors.New("existing Xray routing.rules is invalid") }
 	}
-	rulesJSON, err := json.Marshal(fragment.Routing.Rules)
-	if err != nil {
-		return Preview{}, fmt.Errorf("encode generated routing rules: %w", err)
+	var apiRule json.RawMessage
+	switch len(existing) {
+	case 0:
+		apiRule = json.RawMessage(`{"type":"field","inboundTag":["api"],"outboundTag":"api"}`)
+	case 1:
+		if !isPanelAPIRule(existing[0]) { return Preview{}, errors.New("unmanaged 3x-ui routing rule is present; refusing to overwrite or reorder it") }
+		apiRule = existing[0]
+	default:
+		return Preview{}, errors.New("additional 3x-ui routing rules are present; safe precedence migration is not implemented")
 	}
+	mergedRules := make([]json.RawMessage, 0, 1+len(fragment.Routing.Rules))
+	mergedRules = append(mergedRules, apiRule)
+	mergedRules = append(mergedRules, fragment.Routing.Rules...)
+	rulesJSON, err := json.Marshal(mergedRules)
+	if err != nil { return Preview{}, fmt.Errorf("encode generated routing rules: %w", err) }
 	routing["rules"] = rulesJSON
 	if fragment.Routing.DomainStrategy != "" {
 		strategyJSON, err := json.Marshal(fragment.Routing.DomainStrategy)
-		if err != nil {
-			return Preview{}, fmt.Errorf("encode generated domain strategy: %w", err)
-		}
+		if err != nil { return Preview{}, fmt.Errorf("encode generated domain strategy: %w", err) }
 		routing["domainStrategy"] = strategyJSON
 	}
 	routingJSON, err := json.Marshal(routing)
-	if err != nil {
-		return Preview{}, fmt.Errorf("encode merged Xray routing settings: %w", err)
-	}
+	if err != nil { return Preview{}, fmt.Errorf("encode merged Xray routing settings: %w", err) }
 	current["routing"] = routingJSON
 	output, err := json.MarshalIndent(current, "", "  ")
-	if err != nil {
-		return Preview{}, fmt.Errorf("encode Xray preview: %w", err)
-	}
+	if err != nil { return Preview{}, fmt.Errorf("encode Xray preview: %w", err) }
 	output = append(output, '\n')
-	if !json.Valid(output) || bytes.TrimSpace(output)[0] != '{' {
-		return Preview{}, errors.New("generated Xray preview failed JSON validation")
-	}
+	if !json.Valid(output) || bytes.TrimSpace(output)[0] != '{' { return Preview{}, errors.New("generated Xray preview failed JSON validation") }
 	return Preview{Config: output, AddedRules: len(fragment.Routing.Rules), OutboundTags: tags}, nil
 }
 
-
-// ValidatePreviewForCurrent ensures a saved preview is still based on the
-// exact live template: only routing.rules and routing.domainStrategy may
-// differ. It also refuses existing user rules and validates every outbound
-// reference before any backup or remote write occurs.
+// ValidatePreviewForCurrent allows only RouteWeaver routing changes on top of
+// the exact live template and the single 3x-ui internal API rule. It rejects
+// stale previews, unmanaged settings, and unsupported default finalRules.
 func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 	var before, desired map[string]json.RawMessage
 	if err := json.Unmarshal(current.RawConfig, &before); err != nil || before == nil { return errors.New("current panel template is invalid") }
@@ -135,17 +116,22 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 	if raw := before["routing"]; len(raw) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &beforeRouting); err != nil || beforeRouting == nil { return errors.New("current panel routing settings are invalid") }
 	}
-	if raw := desired["routing"]; len(raw) == 0 || json.Unmarshal(raw, &desiredRouting) != nil || desiredRouting == nil {
-		return errors.New("preview has no valid routing object")
-	}
+	if raw := desired["routing"]; len(raw) == 0 || json.Unmarshal(raw, &desiredRouting) != nil || desiredRouting == nil { return errors.New("preview has no valid routing object") }
+	var oldRules, newRules []json.RawMessage
 	if raw := beforeRouting["rules"]; len(raw) > 0 {
-		var rules []json.RawMessage
-		if err := json.Unmarshal(raw, &rules); err != nil { return errors.New("current panel routing rules are invalid") }
-		if len(rules) > 0 { return errors.New("existing user routing rules are present; refusing to apply preview") }
+		if err := json.Unmarshal(raw, &oldRules); err != nil { return errors.New("current panel routing rules are invalid") }
 	}
-	var newRules []json.RawMessage
-	if raw := desiredRouting["rules"]; len(raw) == 0 || json.Unmarshal(raw, &newRules) != nil || len(newRules) == 0 {
-		return errors.New("preview must contain non-empty routing.rules")
+	if len(oldRules) > 1 || (len(oldRules) == 1 && !isPanelAPIRule(oldRules[0])) {
+		return errors.New("unmanaged 3x-ui routing rules are present; refusing to apply preview")
+	}
+	if raw := desiredRouting["rules"]; len(raw) == 0 || json.Unmarshal(raw, &newRules) != nil || len(newRules) < 2 {
+		return errors.New("preview must contain the internal API rule followed by non-empty RouteWeaver routing.rules")
+	}
+	if !isPanelAPIRule(newRules[0]) { return errors.New("preview does not preserve the 3x-ui internal API rule at the first position") }
+	if len(oldRules) == 1 && !sameJSON(oldRules[0], newRules[0]) { return errors.New("preview changes the existing 3x-ui internal API rule") }
+	if len(oldRules) == 0 {
+		canonical := json.RawMessage(`{"type":"field","inboundTag":["api"],"outboundTag":"api"}`)
+		if !sameJSON(canonical, newRules[0]) { return errors.New("preview must add the canonical 3x-ui internal API rule") }
 	}
 	for key, raw := range beforeRouting {
 		if key == "rules" || key == "domainStrategy" { continue }
@@ -156,11 +142,15 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 		if key == "rules" || key == "domainStrategy" { continue }
 		if _, ok := beforeRouting[key]; !ok { return fmt.Errorf("preview adds unmanaged routing setting %q", key) }
 	}
-	var outbounds []struct { Tag string `json:"tag"` }
+	var outbounds []struct { Tag string `json:"tag"`; Settings json.RawMessage `json:"settings"` }
 	if err := json.Unmarshal(before["outbounds"], &outbounds); err != nil || outbounds == nil { return errors.New("current panel outbounds are invalid") }
 	available := make(map[string]bool, len(outbounds))
-	for _, outbound := range outbounds { if outbound.Tag == "" || available[outbound.Tag] { return errors.New("current panel contains invalid or duplicate outbound tags") }; available[outbound.Tag] = true }
-	for i, raw := range newRules {
+	for _, outbound := range outbounds {
+		if outbound.Tag == "" || available[outbound.Tag] { return errors.New("current panel contains invalid or duplicate outbound tags") }
+		available[outbound.Tag] = true
+		if hasPrivateFinalBlock(outbound.Settings) { return fmt.Errorf("outbound %q blocks geoip:private in its finalRules; refusing to apply", outbound.Tag) }
+	}
+	for i, raw := range newRules[1:] {
 		var rule struct { OutboundTag string `json:"outboundTag"` }
 		if err := json.Unmarshal(raw, &rule); err != nil || rule.OutboundTag == "" || !available[rule.OutboundTag] {
 			return fmt.Errorf("preview rule %d references an invalid or unavailable outbound tag", i)
@@ -169,11 +159,50 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 	return nil
 }
 
+func isPanelAPIRule(raw json.RawMessage) bool {
+	var rule map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &rule); err != nil || rule == nil { return false }
+	var ruleType, outbound string
+	if json.Unmarshal(rule["type"], &ruleType) != nil || ruleType != "field" { return false }
+	if json.Unmarshal(rule["outboundTag"], &outbound) != nil || outbound != "api" { return false }
+	var inbound string
+	if json.Unmarshal(rule["inboundTag"], &inbound) == nil {
+		if inbound != "api" { return false }
+	} else {
+		var tags []string
+		if json.Unmarshal(rule["inboundTag"], &tags) != nil || len(tags) != 1 || tags[0] != "api" { return false }
+	}
+	for key, value := range rule {
+		switch key {
+		case "type", "outboundTag", "inboundTag":
+		case "enabled":
+			var enabled bool
+			if json.Unmarshal(value, &enabled) != nil || !enabled { return false }
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func hasPrivateFinalBlock(raw json.RawMessage) bool {
+	var settings struct { FinalRules []struct { Action string `json:"action"`; IP []string `json:"ip"` } `json:"finalRules"` }
+	if len(raw) == 0 || json.Unmarshal(raw, &settings) != nil { return false }
+	for _, rule := range settings.FinalRules {
+		if strings.EqualFold(rule.Action, "block") {
+			for _, ip := range rule.IP { if strings.EqualFold(ip, "geoip:private") { return true } }
+		}
+	}
+	return false
+}
+
 func sameJSON(a, b json.RawMessage) bool {
 	var left, right any
 	ld, rd := json.NewDecoder(bytes.NewReader(a)), json.NewDecoder(bytes.NewReader(b))
-	ld.UseNumber(); rd.UseNumber()
+	ld.UseNumber()
+	rd.UseNumber()
 	if ld.Decode(&left) != nil || rd.Decode(&right) != nil { return false }
-	lb, le := json.Marshal(left); rb, re := json.Marshal(right)
+	lb, le := json.Marshal(left)
+	rb, re := json.Marshal(right)
 	return le == nil && re == nil && bytes.Equal(lb, rb)
 }
