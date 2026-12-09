@@ -34,10 +34,10 @@ var requiredAssets = []string{
 	"conflicts.json",
 	"manifest.json",
 	"xray-routing.json",
-	"geosite.dat",
-	"geoip.dat",
 	"SHA256SUMS",
 }
+
+var optionalAssets = []string{"geosite.dat", "geoip.dat"}
 
 type Release struct {
 	TagName    string        `json:"tag_name"`
@@ -56,6 +56,8 @@ type manifest struct {
 	SchemaVersion string `json:"schema_version"`
 	CanPublish    bool   `json:"can_publish"`
 	BundleSHA256  string `json:"bundle_sha256"`
+	GeoSiteSHA256 string `json:"geosite_sha256"`
+	GeoIPSHA256   string `json:"geoip_sha256"`
 }
 
 type Result struct {
@@ -124,7 +126,7 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 		return Result{}, err
 	}
 
-	downloaded := make(map[string][]byte, len(requiredAssets))
+	downloaded := make(map[string][]byte, len(assets))
 	var total int64
 	for _, name := range requiredAssets {
 		asset := assets[name]
@@ -148,6 +150,38 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 	}
 	if _, err := hex.DecodeString(meta.BundleSHA256); err != nil {
 		return Result{}, fmt.Errorf("manifest bundle hash is invalid: %w", err)
+	}
+	optionalHashes := map[string]string{
+		"geosite.dat": meta.GeoSiteSHA256,
+		"geoip.dat": meta.GeoIPSHA256,
+	}
+	for _, name := range optionalAssets {
+		asset, exists := assets[name]
+		digest := optionalHashes[name]
+		if digest == "" && exists {
+			return Result{}, fmt.Errorf("routing-data release contains %s but manifest does not declare it", name)
+		}
+		if digest != "" && !exists {
+			return Result{}, fmt.Errorf("routing-data release is missing manifest-declared asset %s", name)
+		}
+		if !exists {
+			continue
+		}
+		if len(digest) != 64 {
+			return Result{}, fmt.Errorf("manifest contains an invalid %s digest", name)
+		}
+		if _, err := hex.DecodeString(digest); err != nil {
+			return Result{}, fmt.Errorf("manifest contains an invalid %s digest: %w", name, err)
+		}
+		data, err := downloadAsset(ctx, client, repository, asset)
+		if err != nil {
+			return Result{}, fmt.Errorf("download %s: %w", name, err)
+		}
+		total += int64(len(data))
+		if total > maxTotalSize {
+			return Result{}, fmt.Errorf("routing-data release exceeds total download limit")
+		}
+		downloaded[name] = data
 	}
 
 	absRoot, err := filepath.Abs(root)
@@ -178,8 +212,8 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 	if err := os.MkdirAll(stageRelease, 0o750); err != nil {
 		return Result{}, fmt.Errorf("create staged release directory: %w", err)
 	}
-	for _, name := range requiredAssets {
-		if err := writeNewFile(filepath.Join(stageRelease, name), downloaded[name]); err != nil {
+	for name, data := range downloaded {
+		if err := writeNewFile(filepath.Join(stageRelease, name), data); err != nil {
 			return Result{}, fmt.Errorf("write staged asset %s: %w", name, err)
 		}
 	}
@@ -205,7 +239,7 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 			var pointer aggregate.LatestArtifact
 			if json.Unmarshal(current, &pointer) == nil && pointer.SHA256 == meta.BundleSHA256 {
 				if verifyErr := aggregate.VerifyLatest(absRoot); verifyErr == nil {
-					return Result{Repository: repository, Tag: selected.TagName, BundleSHA256: meta.BundleSHA256, Files: len(requiredAssets), Bytes: total}, nil
+					return Result{Repository: repository, Tag: selected.TagName, BundleSHA256: meta.BundleSHA256, Files: len(downloaded), Bytes: total}, nil
 				}
 			}
 		}
@@ -247,11 +281,14 @@ func newestDataRelease(releases []Release) (Release, error) {
 }
 
 func validateAssets(repository string, release Release) (map[string]ReleaseAsset, error) {
-	expected := make(map[string]bool, len(requiredAssets))
+	expected := make(map[string]bool, len(requiredAssets)+len(optionalAssets))
 	for _, name := range requiredAssets {
 		expected[name] = true
 	}
-	result := make(map[string]ReleaseAsset, len(requiredAssets))
+	for _, name := range optionalAssets {
+		expected[name] = true
+	}
+	result := make(map[string]ReleaseAsset, len(expected))
 	for _, asset := range release.Assets {
 		if !expected[asset.Name] {
 			return nil, fmt.Errorf("release contains unexpected asset %q", asset.Name)
