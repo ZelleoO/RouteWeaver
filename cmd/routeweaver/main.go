@@ -20,6 +20,7 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 	"github.com/ZelleoO/RouteWeaver/internal/releasefeed"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
+	"github.com/ZelleoO/RouteWeaver/internal/trafficprobe"
 	"github.com/ZelleoO/RouteWeaver/internal/threexui"
 	"github.com/ZelleoO/RouteWeaver/internal/xray"
 )
@@ -141,6 +142,26 @@ func main() {
 			fmt.Printf("%s [%s] %s\n", finding.Level, finding.Code, finding.Message)
 		}
 		fmt.Println("No changes were sent to the panel. Resolve findings manually, then run diagnose-3xui again.")
+	case "probe-xray":
+		if len(os.Args) != 6 {
+			usage()
+			os.Exit(2)
+		}
+		expectedStatus, err := strconv.Atoi(os.Args[4])
+		if err != nil || expectedStatus < 200 || expectedStatus > 599 {
+			fail(errors.New("expected HTTP status must be between 200 and 599"))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		result, err := trafficprobe.HTTPSViaSOCKS(ctx, os.Args[2], trafficprobe.HTTPSProbe{
+			URL: os.Args[3], ExpectedStatus: expectedStatus,
+			ExpectedBodyContains: os.Args[5], Timeout: 10*time.Second,
+		})
+		if err != nil {
+			fail(err)
+		}
+		fmt.Printf("OK: HTTPS traffic delivered through Xray SOCKS5. HTTP %d; %s; %s.\n",
+			result.StatusCode, result.TLSVersion, result.Duration.Round(time.Millisecond))
 	case "route-test-3xui":
 		if len(os.Args) < 6 || len(os.Args) > 8 { usage(); os.Exit(2) }
 		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
