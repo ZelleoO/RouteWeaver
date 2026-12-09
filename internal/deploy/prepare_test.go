@@ -42,6 +42,28 @@ func fakeXrayWithAssets(t *testing.T, names ...string) string {
 	return path
 }
 
+
+func TestLatestReleaseDirectoryRejectsUnsafePaths(t *testing.T) {
+	hash := strings.Repeat("a", 64)
+	valid := aggregate.LatestArtifact{SchemaVersion: "1.0", SHA256: hash, ReleaseDir: "releases/" + hash}
+	got, err := latestReleaseDirectory(valid)
+	if err != nil || got != valid.ReleaseDir {
+		t.Fatalf("valid content-addressed path rejected: got %q, err %v", got, err)
+	}
+	for _, path := range []string{"../outside", "releases/../../outside", "releases/" + strings.Repeat("g", 64)} {
+		candidate := valid
+		candidate.ReleaseDir = path
+		if _, err := latestReleaseDirectory(candidate); err == nil {
+			t.Errorf("unsafe release path %q was accepted", path)
+		}
+	}
+	candidate := valid
+	candidate.SHA256 = "../" + strings.Repeat("a", 61)
+	if _, err := latestReleaseDirectory(candidate); err == nil {
+		t.Fatal("malformed bundle hash was accepted")
+	}
+}
+
 func TestPrepareStagesAndValidatesWithoutChangingSourceConfig(t *testing.T) {
 	root, config, _ := fixture(t, `{"routing":{"domainStrategy":"IPOnDemand","rules":[{"outboundTag":"vpn"}]}}`)
 	before, err := os.ReadFile(config); if err != nil { t.Fatal(err) }
