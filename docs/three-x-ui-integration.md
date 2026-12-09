@@ -251,3 +251,33 @@ routeweaver diagnose-3xui https://panel.example.com/<panel-path>
 
 
 См. также: [процедура ручной миграции и согласования stock template](three-x-ui-migration.md). Автоматическая миграция и merge дополнительных правил в v1 не поддерживаются.
+
+
+## Проверка реально работающего routing table
+
+В закреплённом 3x-ui commit `03f9c1d` endpoint `POST /panel/api/xray/routeTest` вызывает `XrayService.TestRoute`, который обращается к активному Xray RoutingService через gRPC. Это позволяет проверить не только сохранённый template, но и фактическое решение работающего router.
+
+RouteWeaver предоставляет read-only метод `Client.TestRoute` и CLI:
+
+```bash
+export ROUTEWEAVER_3XUI_TOKEN='...'
+routeweaver route-test-3xui https://panel.example.com/<panel-path> domain blocked.example vpn-exit tcp 443
+routeweaver route-test-3xui https://panel.example.com/<panel-path> ip 203.0.113.10 direct udp 443
+```
+
+Команда:
+- читает текущий template, чтобы определить default outbound (первый outbound);
+- спрашивает live router о маршруте домена или IP;
+- сравнивает фактический outbound с ожидаемым;
+- поддерживает TCP/UDP и порт;
+- не отправляет трафик на указанный destination и не изменяет настройки панели.
+
+Если ни одно правило не совпало, API возвращает `matched=false`; RouteWeaver трактует это как первый outbound по умолчанию. При совпадении правила команда сверяет фактический `outboundTag`. Ошибки API не выводят серверные сообщения, чтобы не раскрыть внутренние детали панели.
+
+**Важно:** `routeTest` подтверждает выбор outbound активным routing table, но не доказывает, что выбранный outbound способен установить соединение или что внешний IP/DNS/QUIC фактически соответствует ожиданиям. Для production E2E отдельно нужны контролируемые тестовые outbounds и наблюдение реального трафика.
+
+## Уточнение hot-apply в закреплённой версии
+
+Контроллер `updateSetting` вызывает `RestartXray(false)`, но это не означает обязательный перезапуск процесса. В закреплённой реализации `XrayService.RestartXray` сначала пытается применить поддерживаемые изменения через Xray gRPC API (hot-apply); полный restart используется, если hot-apply невозможен или запрошен принудительно. Поэтому одного HTTP success, неизменного PID или статуса `running` недостаточно для проверки новых routing rules.
+
+Проверка активного решения через `routeTest` является более сильным критерием: после применения и после rollback нужно повторно запросить несколько контрольных доменов/IP, соответствующих правилам тестового bundle, и сравнить ожидаемые outbounds. В текущем `Apply` это ещё не автоматизировано: команда `route-test-3xui` предоставляет оператору отдельную read-only проверку. Автоматический набор route assertions и real-panel E2E остаются следующей задачей.
