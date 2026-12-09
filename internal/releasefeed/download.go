@@ -259,23 +259,36 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 
 func newestDataRelease(releases []Release) (Release, error) {
 	var selected Release
-	var selectedNumber uint64
+	var selectedRunID, selectedAttempt uint64
 	found := false
 	for _, candidate := range releases {
 		if candidate.Draft || candidate.Prerelease || !strings.HasPrefix(candidate.TagName, "routing-data-") {
 			continue
 		}
 		suffix := strings.TrimPrefix(candidate.TagName, "routing-data-")
-		number, err := strconv.ParseUint(suffix, 10, 64)
+		parts := strings.Split(suffix, "-")
+		if len(parts) < 1 || len(parts) > 2 {
+			continue
+		}
+		runID, err := strconv.ParseUint(parts[0], 10, 64)
 		if err != nil {
 			continue
 		}
-		if !found || number > selectedNumber {
-			selected, selectedNumber, found = candidate, number, true
+		// Older releases used routing-data-<run-number>. Treat them as
+		// attempt 1 so existing published bundles remain discoverable.
+		attempt := uint64(1)
+		if len(parts) == 2 {
+			attempt, err = strconv.ParseUint(parts[1], 10, 64)
+			if err != nil || attempt == 0 {
+				continue
+			}
+		}
+		if !found || runID > selectedRunID || (runID == selectedRunID && attempt > selectedAttempt) {
+			selected, selectedRunID, selectedAttempt, found = candidate, runID, attempt, true
 		}
 	}
 	if !found {
-		return Release{}, fmt.Errorf("no published routing-data-N release was found")
+		return Release{}, fmt.Errorf("no published routing-data release was found")
 	}
 	return selected, nil
 }
