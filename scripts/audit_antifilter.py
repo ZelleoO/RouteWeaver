@@ -62,7 +62,7 @@ def analyze(data: bytes) -> Audit:
     if len(data) > MAX_BYTES:
         raise ValueError(f"feed exceeds {MAX_BYTES} byte limit")
     try:
-        decoded = data.decode("utf-8-sig")
+        decoded = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ValueError(f"feed is not valid UTF-8 (byte offset {exc.start})") from exc
 
@@ -74,6 +74,8 @@ def analyze(data: bytes) -> Audit:
 
     for line_no, raw in enumerate(decoded.splitlines(), 1):
         physical += 1
+        if len(raw.encode("utf-8")) > 1024 * 1024:
+            raise ValueError(f"line {line_no} exceeds the 1 MiB parser limit")
         value = raw.strip()
         if not value:
             blanks += 1
