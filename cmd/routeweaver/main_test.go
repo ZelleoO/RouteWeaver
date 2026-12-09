@@ -191,7 +191,7 @@ func contains(value, part string) bool {
 
 func TestSourceNeedsUpdateRespectsInterval(t *testing.T) {
 	root := t.TempDir()
-	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	now := time.Now().UTC()
 	source := config.Source{ID: "feed", Category: "blocked-domains", Format: "domain-list", UpdateInterval: "1h"}
 
 	due, err := sourceNeedsUpdate(root, source, now)
@@ -214,7 +214,7 @@ func TestSourceNeedsUpdateRespectsInterval(t *testing.T) {
 
 func TestSourceNeedsUpdateRefreshesChangedCategoryOrFormat(t *testing.T) {
 	root := t.TempDir()
-	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	now := time.Now().UTC()
 	writeTestSourceState(t, root, now.Add(-10*time.Minute), "blocked-domains", "domain-list")
 
 	source := config.Source{ID: "feed", Category: "blocked-ipv4", Format: "ip-list", UpdateInterval: "24h"}
