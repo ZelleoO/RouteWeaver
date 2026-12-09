@@ -145,3 +145,31 @@ func TestValidatePreviewForCurrentRejectsStaleOrUnsafePreview(t *testing.T) {
 		})
 	}
 }
+
+
+func TestBuildRoutingPreviewPreservesInternalAPIRule(t *testing.T) {
+	apiRule := map[string]any{"type":"field","inboundTag":[]string{"api"},"outboundTag":"api"}
+	template := Template{RawConfig: encodePreviewTestJSON(t, map[string]any{
+		"outbounds": []any{map[string]any{"tag":"direct"},map[string]any{"tag":"vpn"}},
+		"routing": map[string]any{"rules":[]any{apiRule}},
+	})}
+	generated := encodePreviewTestJSON(t, map[string]any{"routing":map[string]any{
+		"rules":[]any{map[string]any{"type":"field","outboundTag":"vpn","domain":[]string{"domain:example.com"}}},
+	}})
+	preview, err := BuildRoutingPreview(template, generated)
+	if err != nil { t.Fatal(err) }
+	var cfg struct { Routing struct { Rules []json.RawMessage `json:"rules"` } `json:"routing"` }
+	if err := json.Unmarshal(preview.Config,&cfg); err != nil { t.Fatal(err) }
+	if len(cfg.Routing.Rules)!=2 || !isPanelAPIRule(cfg.Routing.Rules[0]) { t.Fatalf("internal API rule was not preserved first: %s",preview.Config) }
+}
+
+func TestBuildRoutingPreviewRejectsPrivateFinalRuleConflict(t *testing.T) {
+	template := Template{RawConfig: encodePreviewTestJSON(t,map[string]any{
+		"outbounds":[]any{
+			map[string]any{"tag":"direct","settings":map[string]any{"finalRules":[]any{map[string]any{"action":"block","ip":[]string{"geoip:private"}}}}},
+			map[string]any{"tag":"vpn"},
+		},
+	})}
+	generated := encodePreviewTestJSON(t,map[string]any{"routing":map[string]any{"rules":[]any{map[string]any{"outboundTag":"direct"}}}})
+	if _,err:=BuildRoutingPreview(template,generated); err==nil || !strings.Contains(err.Error(),"private DIRECT policy") { t.Fatalf("expected private finalRules conflict, got %v",err) }
+}
