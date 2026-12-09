@@ -3,7 +3,6 @@ package threexui
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,7 +11,7 @@ import (
 	"testing"
 )
 
-func applyPanel(t *testing.T, initial string, status string, update func(*httptest.ResponseRecorder, string) bool) (*httptest.Server, *Client, *string, *string) {
+func applyPanel(t *testing.T, initial string, status string, update func(string, func(string)) bool) (*httptest.Server, *Client, *string, *string) {
 	t.Helper()
 	current := initial
 	runtime := status
@@ -28,7 +27,7 @@ func applyPanel(t *testing.T, initial string, status string, update func(*httpte
 		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/update":
 			if err := r.ParseForm(); err != nil { http.Error(w,"bad form",400); return }
 			next := r.Form.Get("xraySetting")
-			if update != nil && update(httptest.NewRecorder(), next) {
+			if update != nil && update(next, func(state string) { runtime = state }) {
 				current = next
 				http.Error(w,"response lost after save",http.StatusBadGateway)
 				return
@@ -81,18 +80,15 @@ func TestApplyRefusesToOverwriteExistingBackup(t *testing.T) {
 func TestApplyRollsBackWhenRuntimeHealthFails(t *testing.T) {
 	original := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[]}}`
 	desired := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"outboundTag":"direct","domain":["domain:new-route.example"]}]}}`
-	_, client, current, runtime := applyPanel(t, original, "running", nil)
-	// First status read is healthy; after applying the desired template the
-	// panel reports an Xray error. The rollback restores the original template.
-	statusCalls := 0
-	_ = statusCalls
-	// Use a wrapped test server with state transition on the first write.
-	// applyPanel's simple server keeps running, so simulate the failure via a
-	// dedicated client status response below.
-	_ = runtime
-	_ = current
-	_ = desired
-	_ = client
-	_ = fmt.Sprintf
-	t.Skip("runtime failure transition is covered by the dedicated panel state-machine test")
+	_, client, current, _ := applyPanel(t, original, "running", func(next string, setRuntime func(string)) bool {
+		if strings.Contains(next, "new-route") { setRuntime("error") } else { setRuntime("running") }
+		return false
+	})
+	backupPath := filepath.Join(t.TempDir(), "backup.json")
+	_, err := Apply(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath)
+	if err == nil || !strings.Contains(err.Error(), "restored and runtime state verified") {
+		t.Fatalf("expected verified rollback after failed health check, got %v", err)
+	}
+	if *current != original { t.Fatal("rollback did not restore original panel template") }
+	if _, err := os.Stat(backupPath); err != nil { t.Fatalf("backup missing after rollback: %v", err) }
 }
