@@ -428,7 +428,10 @@ func validateActivationInputs(journal activationJournal) error {
 	if !parentInfo.IsDir() || parentInfo.Mode()&os.ModeSymlink != 0 {
 		return errors.New("activation parent must be a real directory")
 	}
-	if parentInfo.Mode().Perm()&0o022 != 0 {
+	if err := validateActivationOwnership(filepath.Dir(journal.ActiveDir)); err != nil {
+		return err
+	}
+	if isGroupOrWorldWritable(parentInfo.Mode()) {
 		return errors.New("activation parent must not be group- or world-writable")
 	}
 	resolvedParent, err := filepath.EvalSymlinks(filepath.Dir(journal.ActiveDir))
