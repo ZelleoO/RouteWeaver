@@ -46,9 +46,12 @@ func Install(ctx context.Context, repository, currentVersion, executablePath, go
 	if int64(len(archive)) != release.AssetSize {
 		return fmt.Errorf("release archive size does not match GitHub release metadata")
 	}
-	checksums, err := downloadReleaseAsset(ctx, client, release.ChecksumsURL, 1<<20)
+	checksums, err := downloadReleaseAsset(ctx, client, release.ChecksumsURL, release.ChecksumsSize)
 	if err != nil {
 		return fmt.Errorf("download release checksums: %w", err)
+	}
+	if int64(len(checksums)) != release.ChecksumsSize {
+		return fmt.Errorf("SHA256SUMS size does not match GitHub release metadata")
 	}
 	expected, err := checksumForAsset(checksums, release.AssetName)
 	if err != nil {
