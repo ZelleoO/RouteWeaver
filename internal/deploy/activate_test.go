@@ -240,3 +240,46 @@ func TestRecoverActivationRejectsRollbackCollisionBeforeStoppingService(t *testi
 	if readErr != nil { t.Fatal(readErr) }
 	if string(got) != "new" { t.Fatalf("active config changed after rejected rollback: %q", got) }
 }
+
+
+func TestActivateWithVerifierRollsBackWhenTrafficProbeFails(t *testing.T) {
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "old")
+	makeActivationBundle(t, stage, "new")
+	service := &fakeService{}
+	verifierCalls := 0
+	err := ActivateWithVerifier(context.Background(), active, stage, backup, fakeXrayWithAssets(t), service, func(context.Context) error {
+		verifierCalls++
+		return errors.New("controlled HTTPS endpoint unavailable")
+	})
+	if err == nil || !strings.Contains(err.Error(), "post-activation traffic verification failed") {
+		t.Fatalf("expected traffic verification failure, got %v", err)
+	}
+	if verifierCalls != 1 { t.Fatalf("traffic verifier calls=%d, want 1", verifierCalls) }
+	got, readErr := os.ReadFile(filepath.Join(active, "config.json"))
+	if readErr != nil { t.Fatal(readErr) }
+	if string(got) != "old" { t.Fatalf("active config after traffic failure rollback=%q, want old", got) }
+	got, readErr = os.ReadFile(filepath.Join(stage, "config.json"))
+	if readErr != nil { t.Fatal(readErr) }
+	if string(got) != "new" { t.Fatalf("failed new config was not preserved: %q", got) }
+	if service.stops != 2 || service.starts != 2 || service.health != 2 {
+		t.Fatalf("traffic failure did not trigger a complete service rollback: %+v", service)
+	}
+}
+
+func TestActivateWithVerifierCommitsOnlyAfterTrafficPasses(t *testing.T) {
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "old")
+	makeActivationBundle(t, stage, "new")
+	service := &fakeService{}
+	verified := false
+	err := ActivateWithVerifier(context.Background(), active, stage, backup, fakeXrayWithAssets(t), service, func(context.Context) error {
+		verified = true
+		return nil
+	})
+	if err != nil { t.Fatal(err) }
+	if !verified { t.Fatal("traffic verifier was not called before commit") }
+	if _, err := os.Stat(filepath.Join(backup, "config.json")); err != nil { t.Fatalf("previous bundle backup missing: %v", err) }
+}
