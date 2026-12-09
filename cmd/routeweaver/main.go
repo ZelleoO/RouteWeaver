@@ -310,7 +310,7 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		if err := deploy.Activate(ctx, os.Args[3], os.Args[4], os.Args[5], service); err != nil { fail(err) }
-		fmt.Printf("OK: previous Xray bundle restored. The replaced bundle was retained at %s.\\n", os.Args[5])
+		fmt.Printf("OK: previous Xray bundle restored. The replaced bundle was retained at %s.\n", os.Args[5])
 	case "recover-xray":
 		if len(os.Args) != 5 || os.Args[2] != "--confirm" {
 			usage()
