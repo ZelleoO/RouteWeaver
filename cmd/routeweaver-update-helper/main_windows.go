@@ -25,7 +25,7 @@ type result struct {
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		if len(os.Args) == 7 {
+		if len(os.Args) == 8 {
 			_ = writeResult(os.Args[6], result{Status: "error", Action: os.Args[1], Error: err.Error()})
 		}
 		fmt.Fprintln(os.Stderr, err)
@@ -34,7 +34,7 @@ func main() {
 }
 
 func run(args []string) error {
-	if len(args) != 6 {
+	if len(args) != 7 {
 		return errors.New("usage: routeweaver-update-helper <install|rollback> <parent-pid> <target> <staged> <backup> <result>")
 	}
 	action := args[0]
@@ -49,8 +49,9 @@ func run(args []string) error {
 	staged, err := filepath.Abs(args[3]); if err != nil { return err }
 	backup, err := filepath.Abs(args[4]); if err != nil { return err }
 	resultPath, err := filepath.Abs(args[5]); if err != nil { return err }
+	readyPath, err := filepath.Abs(args[6]); if err != nil { return err }
 	dir := filepath.Dir(target)
-	if filepath.Dir(staged) != dir || filepath.Dir(backup) != dir || filepath.Dir(resultPath) != dir {
+	if filepath.Dir(staged) != dir || filepath.Dir(backup) != dir || filepath.Dir(resultPath) != dir || filepath.Dir(readyPath) != dir {
 		return errors.New("target, staged file, backup and result must be in the same directory")
 	}
 	if backup != target+".previous" {
@@ -59,7 +60,7 @@ func run(args []string) error {
 	if resultPath != target+".update-result.json" {
 		return errors.New("unexpected update result path")
 	}
-	if err := waitForParent(uint32(pid)); err != nil { return fmt.Errorf("wait for RouteWeaver process: %w", err) }
+	if err := waitForParent(uint32(pid), readyPath); err != nil { return fmt.Errorf("wait for RouteWeaver process: %w", err) }
 	if err := validateRegularFile(target, false); err != nil { return fmt.Errorf("validate current executable: %w", err) }
 	if err := validateRegularFile(staged, false); err != nil { return fmt.Errorf("validate staged executable: %w", err) }
 	if err := validateRegularFile(backup, action == "rollback"); err != nil { return fmt.Errorf("validate backup: %w", err) }
@@ -80,10 +81,16 @@ func run(args []string) error {
 	return writeResult(resultPath, result{Status:"success", Action:action})
 }
 
-func waitForParent(pid uint32) error {
+func waitForParent(pid uint32, readyPath string) error {
 	handle, err := syscall.OpenProcess(0x00100000, false, pid) // SYNCHRONIZE
 	if err != nil { return err }
 	defer syscall.CloseHandle(handle)
+	ready, err := os.OpenFile(readyPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil { return fmt.Errorf("create helper readiness marker: %w", err) }
+	if _, err := ready.WriteString("ready"); err != nil { _ = ready.Close(); _ = os.Remove(readyPath); return err }
+	if err := ready.Sync(); err != nil { _ = ready.Close(); _ = os.Remove(readyPath); return err }
+	if err := ready.Close(); err != nil { _ = os.Remove(readyPath); return err }
+	defer os.Remove(readyPath)
 	status, err := syscall.WaitForSingleObject(handle, 0xffffffff) // INFINITE
 	if err != nil { return err }
 	if status != 0 { return fmt.Errorf("unexpected process wait status 0x%x", status) }
