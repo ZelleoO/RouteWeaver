@@ -124,17 +124,17 @@ func TestBuildRoutingPreviewAllowsMissingRoutingAndAddsIt(t *testing.T) {
 
 func TestValidatePreviewForCurrentAcceptsOnlyRoutingChanges(t *testing.T) {
 	current := Template{RawConfig: []byte(`{"log":{"loglevel":"warning"},"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"domainStrategy":"AsIs","rules":[]},"dns":{"servers":["1.1.1.1"]}}`)}
-	desired := []byte(`{"log":{"loglevel":"warning"},"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"domainStrategy":"IPIfNonMatch","rules":[{"type":"field","outboundTag":"vpn","domain":["domain:example.com"]}]},"dns":{"servers":["1.1.1.1"]}}`)
+	desired := []byte(`{"log":{"loglevel":"warning"},"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"domainStrategy":"IPIfNonMatch","rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"type":"field","outboundTag":"vpn","domain":["domain:example.com"]}]},"dns":{"servers":["1.1.1.1"]}}`)
 	if err := ValidatePreviewForCurrent(current, desired); err != nil { t.Fatalf("valid routing-only preview rejected: %v", err) }
 }
 
 func TestValidatePreviewForCurrentRejectsStaleOrUnsafePreview(t *testing.T) {
 	current := Template{RawConfig: []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[]}}`)}
 	for _, test := range []struct{name, desired string}{
-		{"modified DNS", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"dns":{"servers":["8.8.8.8"]},"routing":{"rules":[{"outboundTag":"vpn"}]}}`},
-		{"missing outbound", `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"outboundTag":"vpn"}]}}`},
+		{"modified DNS", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"dns":{"servers":["8.8.8.8"]},"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"vpn"}]}}`},
+		{"missing outbound", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"missing"}]}}`},
 		{"empty rules", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[]}}`},
-		{"existing user rules", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"outboundTag":"direct"}]}}`},
+		{"existing user rules", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"direct"}]}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			base := current
