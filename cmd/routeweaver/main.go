@@ -211,17 +211,7 @@ func main() {
 		}
 		previewBytes, err := os.ReadFile(previewPath)
 		if err != nil { fail(fmt.Errorf("read preview: %w", err)) }
-		// Validate the exact bytes that will be sent, avoiding a path-based
-		// validation/read race if the preview file changes between operations.
-		validationFile, err := os.CreateTemp("", "routeweaver-3xui-preview-*.json")
-		if err != nil { fail(fmt.Errorf("create private validation copy: %w", err)) }
-		validationPath := validationFile.Name()
-		defer os.Remove(validationPath)
-		if err := validationFile.Chmod(0o600); err != nil { _ = validationFile.Close(); fail(errors.New("cannot protect temporary preview copy")) }
-		if _, err := validationFile.Write(previewBytes); err != nil { _ = validationFile.Close(); fail(errors.New("cannot write temporary preview copy")) }
-		if err := validationFile.Sync(); err != nil { _ = validationFile.Close(); fail(errors.New("cannot sync temporary preview copy")) }
-		if err := validationFile.Close(); err != nil { fail(errors.New("cannot close temporary preview copy")) }
-		if err := deploy.ValidateConfig(os.Args[4], validationPath, xrayBinary); err != nil {
+		if err := validatePreviewBytes(os.Args[4], previewBytes, xrayBinary); err != nil {
 			fail(fmt.Errorf("offline Xray validation failed; panel was not changed: %w", err))
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -442,6 +432,18 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 	fmt.Printf("OK: build completed. Sources: %d; resolved conflicts: %d\nAggregation: %s\nXray routing: %s\nGeoSite: %s\nGeoIP: %s\nManifest: %s\nChecksums: %s\n",
 		len(inputs), resolved, written.AggregationPath, written.XrayRoutingPath, written.GeoSitePath, written.GeoIPPath, written.ManifestPath, written.ChecksumsPath)
 	return nil
+}
+
+func validatePreviewBytes(dataRoot string, preview []byte, xrayBinary string) error {
+	file, err := os.CreateTemp("", "routeweaver-3xui-preview-*.json")
+	if err != nil { return fmt.Errorf("create private validation copy: %w", err) }
+	path := file.Name()
+	defer os.Remove(path)
+	if err := file.Chmod(0o600); err != nil { _ = file.Close(); return errors.New("cannot protect temporary preview copy") }
+	if _, err := file.Write(preview); err != nil { _ = file.Close(); return errors.New("cannot write temporary preview copy") }
+	if err := file.Sync(); err != nil { _ = file.Close(); return errors.New("cannot sync temporary preview copy") }
+	if err := file.Close(); err != nil { return errors.New("cannot close temporary preview copy") }
+	return deploy.ValidateConfig(dataRoot, path, xrayBinary)
 }
 
 func writePrivatePreview(path string, data []byte) (string, error) {
