@@ -34,6 +34,7 @@ var dnsTagPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 func (p DNSPolicy) Validate() error {
 	if p.Route != "vpn" && p.Route != "direct" { return fmt.Errorf("route must be vpn or direct") }
+	if p.Tag == "api" { return fmt.Errorf("tag api is reserved by the 3x-ui internal API inbound") }
 	if !dnsTagPattern.MatchString(p.Tag) { return fmt.Errorf("tag must be 1-64 characters using letters, digits, dot, underscore or hyphen") }
 	if p.QueryStrategy != "" && !validDNSQueryStrategy(p.QueryStrategy) { return fmt.Errorf("unsupported query_strategy %q", p.QueryStrategy) }
 	if len(p.Servers)==0 || len(p.Servers)>8 { return fmt.Errorf("servers must contain between 1 and 8 upstreams") }
@@ -62,13 +63,13 @@ func validateDNSAddress(address string, port int) error {
 	if address=="" { return fmt.Errorf("address is required") }
 	if port<0 || port>65535 { return fmt.Errorf("port must be between 1 and 65535 when set") }
 	if strings.HasPrefix(address,"quic://") || strings.HasPrefix(address,"quic+local://") {
-		return fmt.Errorf("DoQ is not supported in routed DNS policy: Xray quic+local mode bypasses the routing system; use DoH, DoT, TCP or UDP")
+		return fmt.Errorf("DoQ is not supported in routed DNS policy: Xray quic+local mode bypasses the routing system; use DoH, TCP or UDP")
 	}
 	if strings.Contains(address, "://") {
 		u,err:=url.Parse(address)
 		if err!=nil { return fmt.Errorf("invalid upstream URL: %w",err) }
 		switch u.Scheme {
-		case "tcp","tls":
+		case "tcp":
 			if u.User!=nil || u.Host=="" || u.Path!="" || u.RawQuery!="" || u.Fragment!="" || u.Port()=="" { return fmt.Errorf("%s upstream must contain an IP literal and explicit port",u.Scheme) }
 			if port!=0 { return fmt.Errorf("port must be encoded in the %s URL, not set separately",u.Scheme) }
 		case "https":
@@ -85,6 +86,6 @@ func validateDNSAddress(address string, port int) error {
 		}
 		return nil
 	}
-	if _,err:=netip.ParseAddr(address); err!=nil { return fmt.Errorf("UDP upstream must be an IP literal; use a supported scheme for TCP, DoT or DoH") }
+	if _,err:=netip.ParseAddr(address); err!=nil { return fmt.Errorf("UDP upstream must be an IP literal; use a supported scheme for TCP or DoH") }
 	return nil
 }

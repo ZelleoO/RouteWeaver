@@ -74,3 +74,18 @@ func TestDecodePolicyRejectsDoQThatBypassesRouting(t *testing.T) {
 		t.Fatalf("expected routed DoQ rejection, got %v", err)
 	}
 }
+
+ 
+func TestDecodePolicyRejectsDoTUnsupportedByXray(t *testing.T) {
+	input := validPolicy + "\ndns:\n  route: vpn\n  tag: routeweaver-dns\n  servers:\n    - address: \"tls://1.1.1.1:853\"\n"
+	if _, err := DecodePolicy(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "unsupported DNS upstream scheme") {
+		t.Fatalf("expected unsupported DoT scheme rejection, got %v", err)
+	}
+}
+
+func TestDecodePolicyRejectsReservedDNSAPITag(t *testing.T) {
+	input := validPolicy + "\ndns:\n  route: vpn\n  tag: api\n  servers:\n    - address: \"1.1.1.1\"\n"
+	if _, err := DecodePolicy(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("expected reserved DNS tag rejection, got %v", err)
+	}
+}

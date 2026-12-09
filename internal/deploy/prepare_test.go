@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"os"
+	"encoding/json"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -234,3 +235,36 @@ func TestValidateConfigRejectsMissingRelease(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "verify RouteWeaver release") { t.Fatalf("expected missing release rejection, got %v", err) }
 }
 
+
+ 
+func TestPrepareMergesGeneratedDNSConfig(t *testing.T) {
+	routing := `{"dns":{"tag":"routeweaver-dns","queryStrategy":"UseIP","servers":[{"address":"https://1.1.1.1/dns-query"}]},"routing":{"rules":[{"inboundTag":["routeweaver-dns"],"outboundTag":"vpn"}]}}`
+	root, config, _ := fixture(t, routing)
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := Prepare(root, config, fakeXray(t), stage); err != nil { t.Fatalf("Prepare rejected generated DNS config: %v", err) }
+	staged, err := os.ReadFile(filepath.Join(stage, "config.json"))
+	if err != nil { t.Fatal(err) }
+	var result struct { DNS struct { Tag string `json:"tag"` } `json:"dns"` }
+	if err := json.Unmarshal(staged, &result); err != nil { t.Fatal(err) }
+	if result.DNS.Tag != "routeweaver-dns" { t.Fatalf("staged DNS tag = %q", result.DNS.Tag) }
+}
+
+func TestPrepareRejectsGeneratedDNSTagCollisionWithInbound(t *testing.T) {
+	routing := `{"dns":{"tag":"routeweaver-dns","servers":["1.1.1.1"]},"routing":{"rules":[{"inboundTag":["routeweaver-dns"],"outboundTag":"vpn"}]}}`
+	root, config, _ := fixture(t, routing)
+	if err := os.WriteFile(config, []byte(`{"inbounds":[{"tag":"routeweaver-dns"}],"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}]}`), 0o640); err != nil { t.Fatal(err) }
+	err := Prepare(root, config, fakeXray(t), filepath.Join(t.TempDir(), "stage"))
+	if err == nil || !strings.Contains(err.Error(), "collides with an existing Xray inbound tag") {
+		t.Fatalf("expected DNS inbound tag collision rejection, got %v", err)
+	}
+}
+
+func TestPrepareRejectsExistingDNSWithoutExplicitReplacement(t *testing.T) {
+	routing := `{"dns":{"tag":"routeweaver-dns","servers":["1.1.1.1"]},"routing":{"rules":[{"inboundTag":["routeweaver-dns"],"outboundTag":"vpn"}]}}`
+	root, config, _ := fixture(t, routing)
+	if err := os.WriteFile(config, []byte(`{"dns":{"servers":["9.9.9.9"]},"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}]}`), 0o640); err != nil { t.Fatal(err) }
+	err := Prepare(root, config, fakeXray(t), filepath.Join(t.TempDir(), "stage"))
+	if err == nil || !strings.Contains(err.Error(), "refusing to replace existing Xray DNS config") {
+		t.Fatalf("expected existing DNS replacement refusal, got %v", err)
+	}
+}
