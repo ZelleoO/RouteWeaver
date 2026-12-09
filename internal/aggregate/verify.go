@@ -107,9 +107,14 @@ func VerifyLatest(root string) error {
 	routing, err := readOptional("xray-routing.json"); if err != nil { return err }
 	geoSite, err := readOptional("geosite.dat"); if err != nil { return err }
 	geoIP, err := readOptional("geoip.dat"); if err != nil { return err }
-	if (len(geoSite) == 0) != (len(geoIP) == 0) { return fmt.Errorf("release contains an incomplete GeoData pair") }
-	if len(routing) > 0 && (strings.Contains(string(routing), "geosite:") || strings.Contains(string(routing), "geoip:")) && len(geoSite) == 0 {
-		return fmt.Errorf("Xray routing references GeoData selectors but release assets are missing")
+	if len(routing) > 0 {
+		routingText := string(routing)
+		if strings.Contains(routingText, "geosite:") && len(geoSite) == 0 {
+			return fmt.Errorf("Xray routing references GeoSite selectors but geosite.dat is missing")
+		}
+		if strings.Contains(routingText, "geoip:") && len(geoIP) == 0 {
+			return fmt.Errorf("Xray routing references GeoIP selectors but geoip.dat is missing")
+		}
 	}
 	bundleHasher := sha256.New()
 	_, _ = bundleHasher.Write(aggregation)
