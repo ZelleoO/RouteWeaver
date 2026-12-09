@@ -250,7 +250,7 @@ func TestPrepareMergesGeneratedDNSConfig(t *testing.T) {
 }
 
 func TestPrepareRejectsGeneratedDNSTagCollisionWithInbound(t *testing.T) {
-	routing := `{"dns":{"tag":"routeweaver-dns","servers":["1.1.1.1"]},"routing":{"rules":[{"inboundTag":["routeweaver-dns"],"outboundTag":"vpn"}]}}`
+	routing := `{"dns":{"tag":"routeweaver-dns","servers":[{"address":"1.1.1.1"}]},"routing":{"rules":[{"inboundTag":["routeweaver-dns"],"outboundTag":"vpn"}]}}`
 	root, config, _ := fixture(t, routing)
 	if err := os.WriteFile(config, []byte(`{"inbounds":[{"tag":"routeweaver-dns"}],"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}]}`), 0o640); err != nil { t.Fatal(err) }
 	err := Prepare(root, config, fakeXray(t), filepath.Join(t.TempDir(), "stage"))
@@ -262,7 +262,7 @@ func TestPrepareRejectsGeneratedDNSTagCollisionWithInbound(t *testing.T) {
 func TestPrepareRejectsExistingDNSWithoutExplicitReplacement(t *testing.T) {
 	routing := `{"dns":{"tag":"routeweaver-dns","servers":["1.1.1.1"]},"routing":{"rules":[{"inboundTag":["routeweaver-dns"],"outboundTag":"vpn"}]}}`
 	root, config, _ := fixture(t, routing)
-	if err := os.WriteFile(config, []byte(`{"dns":{"servers":["9.9.9.9"]},"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}]}`), 0o640); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(config, []byte(`{"dns":{"servers":[{"address":"9.9.9.9"}]},"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}]}`), 0o640); err != nil { t.Fatal(err) }
 	err := Prepare(root, config, fakeXray(t), filepath.Join(t.TempDir(), "stage"))
 	if err == nil || !strings.Contains(err.Error(), "refusing to replace existing Xray DNS config") {
 		t.Fatalf("expected existing DNS replacement refusal, got %v", err)
