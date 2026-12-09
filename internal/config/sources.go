@@ -176,8 +176,11 @@ func (f SourceFile) Validate() error {
 			if _, err := time.Parse("2006-01-02", evidence.ReviewedAt); err != nil {
 				return fmt.Errorf("%s: license.evidence.reviewed_at must use YYYY-MM-DD", prefix)
 			}
-			if evidence.Type == "explicit-data-license" && strings.TrimSpace(source.License.URL) == "" {
-				return fmt.Errorf("%s: explicit-data-license evidence requires license.url", prefix)
+			if evidence.Type == "explicit-data-license" {
+				licenseURL, err := url.ParseRequestURI(source.License.URL)
+				if err != nil || licenseURL.Scheme != "https" || licenseURL.Hostname() == "" || licenseURL.User != nil || licenseURL.Fragment != "" {
+					return fmt.Errorf("%s: explicit-data-license evidence requires a valid HTTPS license.url", prefix)
+				}
 			}
 		}
 		if source.Enabled && !source.License.RedistributionAllowed {
