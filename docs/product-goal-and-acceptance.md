@@ -130,7 +130,8 @@ RouteWeaver управляет политикой, списками, генер�
 ### Этап D — Полная интеграция и deployment
 
 - [x] Подготовка отдельного Xray staging и проверка его закреплённым Xray binary.
-- [ ] Backup, live apply, reload/restart, health checks и автоматический rollback для поддерживаемых способов установки Xray.
+- [x] Экспериментальный Linux/systemd activation для обычного Xray: повторная проверка staging перед переключением, сохранение предыдущего каталога config+GeoData, остановка/запуск службы, systemd active-state check, transaction journal, explicit rollback и recovery незавершённого переключения.
+- [ ] Полный production deployment для поддерживаемых способов установки Xray: проверки реального трафика/DNS/IPv4/IPv6/QUIC, управляемые owner/group permissions, backup systemd unit и Xray binary, Windows service adapter и расширенная матрица совместимости.
 - [x] Read-only API client для получения и проверки текущего Xray template 3x-ui; команды inspect-3xui и plan-3xui выполняют безопасное чтение и локальный preview с проверкой outbound tags и отказом при существующих пользовательских routing rules.
 - [x] Offline-валидация полного 3x-ui preview через переданный Xray binary с GeoData из проверенного bundle; без live API write.
 - [x] Экспериментальный явный `apply-3xui`: preview повторно строится из проверенного routing-data bundle, защищённый backup, проверка актуальности template, read-after-write, проверка состояния процесса и попытка подтверждённого rollback.
@@ -151,7 +152,7 @@ RouteWeaver управляет политикой, списками, генер�
 
 ## 7. Статус текущей ветки
 
-Ветка `release/v1.0.0-prep` содержит значительный и успешно проверяемый Builder/CLI, data pipeline и staging. Но успешный CI подтверждает тесты кода и тестовых fixtures, а не наличие легально разрешённых production feeds, реального routing-data Release или автоматического управления работающим Xray/3x-ui.
+Ветка `release/v1.0.0-prep` содержит значительный и успешно проверяемый Builder/CLI, data pipeline и staging. Но успешный CI подтверждает тесты кода и тестовых fixtures, а не наличие легально разрешённых production feeds или реального routing-data Release. Linux/systemd guarded activation обычного Xray уже добавлен, но он пока проверяет только active state службы, не выполняет реальные traffic/DNS/QUIC probes и не закрывает Windows/другие init systems.
 
 Поэтому текущая ветка — важный инженерный checkpoint, но не завершённый конечный продукт. Нельзя объявлять проект полностью готовым или выпускать стабильный `v1.0.0`, пока обязательные критерии этапов B–E не закрыты либо владелец проекта явно не изменил целевое обещание продукта.
 
