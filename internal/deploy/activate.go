@@ -358,14 +358,30 @@ func validateBundleWithXray(parent context.Context, bundleDir, xrayBinary string
 	if err := validateBundleDirectory("Xray", bundleDir); err != nil {
 		return err
 	}
+	xrayBinary, err := filepath.Abs(xrayBinary)
+	if err != nil {
+		return fmt.Errorf("resolve Xray binary path: %w", err)
+	}
+	xrayBinary = filepath.Clean(xrayBinary)
 	binaryInfo, err := os.Lstat(xrayBinary)
 	if err != nil {
 		return fmt.Errorf("inspect Xray binary: %w", err)
 	}
-	if !binaryInfo.Mode().IsRegular() || binaryInfo.Mode()&os.ModeSymlink != 0 {
-		return errors.New("Xray binary must be a regular non-symlink file")
+	if !binaryInfo.Mode().IsRegular() || binaryInfo.Mode()&os.ModeSymlink != 0 || isGroupOrWorldWritable(binaryInfo.Mode()) {
+		return errors.New("Xray binary must be a protected regular non-symlink file")
 	}
 	if err := validateActivationOwnership(xrayBinary); err != nil {
+		return err
+	}
+	binaryDir := filepath.Dir(xrayBinary)
+	binaryDirInfo, err := os.Lstat(binaryDir)
+	if err != nil {
+		return fmt.Errorf("inspect Xray binary directory: %w", err)
+	}
+	if !binaryDirInfo.IsDir() || binaryDirInfo.Mode()&os.ModeSymlink != 0 || isGroupOrWorldWritable(binaryDirInfo.Mode()) {
+		return errors.New("Xray binary directory must be a protected real directory")
+	}
+	if err := validateActivationOwnership(binaryDir); err != nil {
 		return err
 	}
 	configPath := filepath.Join(bundleDir, "config.json")
