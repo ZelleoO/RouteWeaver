@@ -219,6 +219,10 @@ def main():
             # exercise the same API restoration path before stopping the panel.
             if ORIGINAL is not None and PROCESS.poll() is None:
                 try:
+                    asset_dir = pathlib.Path(os.environ["XUI_BIN_FOLDER"])
+                    original_assets = asset_dir.parent / "xray"
+                    for asset in ("geoip.dat", "geosite.dat"):
+                        shutil.copyfile(original_assets / asset, asset_dir / asset)
                     update_template(*ORIGINAL)
                 except Exception:
                     print("WARNING: isolated panel cleanup restore failed", file=sys.stderr)
