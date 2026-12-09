@@ -26,6 +26,7 @@ const (
 	maxAssetSize     = 128 << 20
 	maxTotalSize     = 300 << 20
 	maxRedirects     = 5
+	maxReleasePages  = 100
 )
 
 var repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
@@ -91,32 +92,48 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 	if err != nil || api.Scheme != "https" || api.Hostname() != "api.github.com" || api.User != nil {
 		return Result{}, fmt.Errorf("invalid GitHub API URL")
 	}
-	api.RawQuery = "per_page=100"
-
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, api.String(), nil)
-	if err != nil {
-		return Result{}, fmt.Errorf("create GitHub release request: %w", err)
-	}
-	request.Header.Set("Accept", "application/vnd.github+json")
-	request.Header.Set("User-Agent", "RouteWeaver-DataUpdater/1.0")
-	response, err := client.Do(request)
-	if err != nil {
-		return Result{}, fmt.Errorf("request GitHub releases: %w", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return Result{}, fmt.Errorf("GitHub releases API returned %s", response.Status)
-	}
-	releaseBytes, err := io.ReadAll(io.LimitReader(response.Body, maxAPIResponse+1))
-	if err != nil {
-		return Result{}, fmt.Errorf("read GitHub releases response: %w", err)
-	}
-	if int64(len(releaseBytes)) > maxAPIResponse {
-		return Result{}, fmt.Errorf("GitHub releases response exceeds size limit")
-	}
 	var releases []Release
-	if err := json.Unmarshal(releaseBytes, &releases); err != nil {
-		return Result{}, fmt.Errorf("decode GitHub releases response: %w", err)
+	for page := 1; page <= maxReleasePages; page++ {
+		query := url.Values{"per_page": []string{"100"}, "page": []string{strconv.Itoa(page)}}
+		pageURL := *api
+		pageURL.RawQuery = query.Encode()
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL.String(), nil)
+		if err != nil {
+			return Result{}, fmt.Errorf("create GitHub release request for page %d: %w", page, err)
+		}
+		request.Header.Set("Accept", "application/vnd.github+json")
+		request.Header.Set("User-Agent", "RouteWeaver-DataUpdater/1.0")
+		response, err := client.Do(request)
+		if err != nil {
+			return Result{}, fmt.Errorf("request GitHub releases page %d: %w", page, err)
+		}
+		if response.StatusCode != http.StatusOK {
+			status := response.Status
+			_ = response.Body.Close()
+			return Result{}, fmt.Errorf("GitHub releases API page %d returned %s", page, status)
+		}
+		releaseBytes, readErr := io.ReadAll(io.LimitReader(response.Body, maxAPIResponse+1))
+		closeErr := response.Body.Close()
+		if readErr != nil {
+			return Result{}, fmt.Errorf("read GitHub releases page %d: %w", page, readErr)
+		}
+		if closeErr != nil {
+			return Result{}, fmt.Errorf("close GitHub releases page %d: %w", page, closeErr)
+		}
+		if int64(len(releaseBytes)) > maxAPIResponse {
+			return Result{}, fmt.Errorf("GitHub releases page %d exceeds size limit", page)
+		}
+		var pageReleases []Release
+		if err := json.Unmarshal(releaseBytes, &pageReleases); err != nil {
+			return Result{}, fmt.Errorf("decode GitHub releases page %d: %w", page, err)
+		}
+		releases = append(releases, pageReleases...)
+		if len(pageReleases) < 100 {
+			break
+		}
+		if page == maxReleasePages {
+			return Result{}, fmt.Errorf("GitHub releases pagination exceeded %d pages", maxReleasePages)
+		}
 	}
 	selected, err := newestDataRelease(releases)
 	if err != nil {
