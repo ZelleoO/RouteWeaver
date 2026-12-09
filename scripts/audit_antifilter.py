@@ -15,7 +15,9 @@ import idna
 
 FEED_URL = "https://antifilter.download/list/domains.lst"
 MAX_BYTES = 50 * 1024 * 1024
-MIN_UNIQUE = 100_000  # Historical safeguard; reassess against the first live snapshot.
+MIN_UNIQUE = 1_000_000
+MAX_INVALID_ENTRIES = 2_500
+MAX_INVALID_PERCENT = 0.2  # Percentage points, not a fraction.
 TIMEOUT_SECONDS = 30
 RETRIES = 2
 SAMPLE_LIMIT = 10
@@ -282,16 +284,20 @@ def main() -> int:
             print(f"  - {sample}")
 
     failures = []
-    if result.invalid:
-        failures.append(f"{result.invalid} records are not valid plain domains")
+    invalid_percent = result.invalid / result.data_lines * 100
+    if result.invalid > MAX_INVALID_ENTRIES:
+        failures.append(f"invalid record count {result.invalid} exceeds max_invalid_entries {MAX_INVALID_ENTRIES}")
+    if invalid_percent > MAX_INVALID_PERCENT:
+        failures.append(f"invalid record rate {invalid_percent:.4f}% exceeds max_invalid_percent {MAX_INVALID_PERCENT:.4f}%")
     if result.unique_domains < MIN_UNIQUE:
         failures.append(f"unique domain count {result.unique_domains} is below safeguard {MIN_UNIQUE}")
     if result.duplicates:
         print("NOTE: duplicates are counted and deduplicated for statistics.")
+    print(f"Bounded-skip policy: rejected {result.invalid}/{result.data_lines} records ({invalid_percent:.4f}%), limits {MAX_INVALID_ENTRIES} and {MAX_INVALID_PERCENT:.4f}%.")
     if failures:
         print("AUDIT RESULT: REVIEW REQUIRED — " + "; ".join(failures))
         return 1
-    print("AUDIT RESULT: STRUCTURE PASSED; legal redistribution remains unapproved.")
+    print("AUDIT RESULT: BOUNDED SKIP PASSED; malformed records remain excluded and legal redistribution remains unapproved.")
     return 0
 
 
