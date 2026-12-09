@@ -27,11 +27,11 @@ Workflow `.github/workflows/update-sources.yml` запускается:
 8. Выполнить Go tests, vet и build.
 9. Опубликовать GitHub Release с aggregation, Xray routing JSON, manifest, SHA256SUMS и отчётом конфликтов; `geosite.dat` и `geoip.dat` прикладываются независимо, только если они созданы и требуются селекторами маршрутизации.
 
-Последний успешный routing-data Release не заменяется, пока новый цикл не завершился успешно. Data Releases создаются с `make_latest=false`, чтобы ежедневные обновления данных не перехватывали GitHub latest release, предназначенный для CLI `vX.Y.Z`.
+Перед публикацией workflow повторно запускает `routeweaver verify .` для локального bundle; Release создаётся только если bundle прошёл проверку целостности. Последний успешный routing-data Release не заменяется, пока новый цикл не завершился успешно. Data Releases создаются с `make_latest=false`, чтобы ежедневные обновления данных не перехватывали GitHub latest release, предназначенный для CLI `vX.Y.Z`.
 
 ## Получение данных конечным пользователем
 
-После успешной публикации routing-data Release пользователь запускает `routeweaver download-data [owner/repo] [data-root]`. По умолчанию используется `ZelleoO/RouteWeaver`. Команда выбирает самый новый опубликованный тег `routing-data-<run-id>-<attempt>` (старые числовые теги `routing-data-N` также поддерживаются), не путая его с CLI Release `vX.Y.Z`, скачивает фиксированный комплект, проверяет SHA256SUMS и manifest, а затем атомарно переключает локальный `build/latest.json`. При ошибке скачивания или проверки предыдущая локальная сборка сохраняется. `routeweaver verify [data-root]` можно запускать отдельно для повторной проверки.
+После успешной публикации routing-data Release пользователь запускает `routeweaver download-data [owner/repo] [data-root]`. По умолчанию используется `ZelleoO/RouteWeaver`. Команда постранично читает список GitHub Releases (до 100 записей на страницу), выбирает самый новый опубликованный тег `routing-data-<run-id>-<attempt>` (старые числовые теги `routing-data-N` также поддерживаются), не путая его с CLI Release `vX.Y.Z`, скачивает фиксированный комплект, проверяет SHA256SUMS, manifest и content-addressed hash, а затем атомарно переключает локальный `build/latest.json`. При ошибке скачивания или проверки предыдущая локальная сборка сохраняется. `routeweaver verify [data-root]` можно запускать отдельно для повторной проверки.
 
 Команда не изменяет live Xray и не перезапускает 3x-ui. Развёртывание остаётся отдельным staging/apply процессом.
 
