@@ -46,11 +46,13 @@ type Source struct {
 }
 
 type SourceLicense struct {
-	Name                 string                 `yaml:"name"`
-	URL                  string                 `yaml:"url"`
+	Name                  string                 `yaml:"name"`
+	URL                   string                 `yaml:"url"`
 	RedistributionAllowed bool                   `yaml:"redistribution_allowed"`
+	CommercialUseAllowed  *bool                  `yaml:"commercial_use_allowed"`
+	ShareAlike            *bool                  `yaml:"share_alike"`
 	Evidence              *SourceLicenseEvidence `yaml:"evidence"`
-	AttributionRequired  bool                   `yaml:"attribution_required"`
+	AttributionRequired   bool                   `yaml:"attribution_required"`
 	Attribution           string                 `yaml:"attribution"`
 }
 
@@ -211,6 +213,18 @@ func (f SourceFile) Validate() error {
 		}
 		if source.Enabled && !source.License.RedistributionAllowed {
 			return fmt.Errorf("%s: enabled source must explicitly allow redistribution", prefix)
+		}
+		if source.Enabled && source.License.CommercialUseAllowed == nil {
+			return fmt.Errorf("%s: enabled source must explicitly declare commercial_use_allowed", prefix)
+		}
+		if source.Enabled && !*source.License.CommercialUseAllowed {
+			return fmt.Errorf("%s: v1 public routing-data sources must allow commercial reuse", prefix)
+		}
+		if source.Enabled && source.License.ShareAlike == nil {
+			return fmt.Errorf("%s: enabled source must explicitly declare share_alike", prefix)
+		}
+		if source.Enabled && *source.License.ShareAlike {
+			return fmt.Errorf("%s: v1 public routing-data sources must not impose share-alike obligations", prefix)
 		}
 		if source.Enabled && source.License.AttributionRequired && strings.TrimSpace(source.License.Attribution) == "" {
 			return fmt.Errorf("%s: enabled source requires an attribution statement", prefix)
