@@ -27,9 +27,25 @@ func applyPanel(t *testing.T, initial string, status string, update func(string,
 			_ = json.NewEncoder(w).Encode(map[string]any{"success":true,"obj":map[string]any{"xray":map[string]any{"state":runtime}}})
 		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/routeTest":
 			if err := r.ParseForm(); err != nil { http.Error(w,"bad form",400); return }
-			outbound := "direct"
-			if r.Form.Get("domain") == "vpn.example" { outbound = "vpn" }
-			_ = json.NewEncoder(w).Encode(map[string]any{"success":true,"obj":map[string]any{"matched":true,"outboundTag":outbound}})
+			var config struct {
+				Routing struct {
+					Rules []struct {
+						OutboundTag string `json:"outboundTag"`
+						Domain []string `json:"domain"`
+					} `json:"rules"`
+				} `json:"routing"`
+			}
+			_ = json.Unmarshal([]byte(current), &config)
+			matched, outbound := false, ""
+			target := "domain:" + r.Form.Get("domain")
+			for _, rule := range config.Routing.Rules {
+				for _, domain := range rule.Domain {
+					if domain == target {
+						matched, outbound = true, rule.OutboundTag
+					}
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"success":true,"obj":map[string]any{"matched":matched,"outboundTag":outbound}})
 		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/update":
 			if err := r.ParseForm(); err != nil { http.Error(w,"bad form",400); return }
 			next := r.Form.Get("xraySetting")
@@ -96,7 +112,7 @@ func TestApplyRollsBackWhenRuntimeHealthFails(t *testing.T) {
 	})
 	backupPath := filepath.Join(t.TempDir(), "backup.json")
 	_, err := Apply(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath)
-	if err == nil || !strings.Contains(err.Error(), "restored and runtime state verified") {
+	if err == nil || !strings.Contains(err.Error(), "original template, runtime state and route baseline verified") {
 		t.Fatalf("expected verified rollback after failed health check, got %v", err)
 	}
 	if *current != original { t.Fatal("rollback did not restore original panel template") }
@@ -137,9 +153,9 @@ func TestApplyRollsBackWhenLiveRouteAssertionFails(t *testing.T) {
 	desired := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"vpn","domain":["domain:wrong.example"]}]}}`
 	_, client, current, _ := applyPanel(t, original, "running", nil)
 	backupPath := filepath.Join(t.TempDir(), "backup.json")
-	assertions := []RouteAssertion{{Domain:"wrong.example",Port:443,Network:"tcp",ExpectedOutboundTag:"vpn"}}
+	assertions := []RouteAssertion{{Domain:"wrong.example",Port:443,Network:"tcp",ExpectedOutboundTag:"direct"}}
 	_, err := ApplyWithRouteAssertions(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath, assertions)
-	if err == nil || !strings.Contains(err.Error(),"active Xray route assertion failed") || !strings.Contains(err.Error(),"original template restored and runtime state verified") {
+	if err == nil || !strings.Contains(err.Error(),"active Xray route assertion failed") || !strings.Contains(err.Error(),"original template, runtime state and route baseline verified") {
 		t.Fatalf("expected verified rollback after route assertion failure, got %v",err)
 	}
 	if *current != original { t.Fatal("route assertion failure did not restore original template") }
