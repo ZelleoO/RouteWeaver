@@ -144,9 +144,9 @@ jobs:
       - name: Windows CLI smoke tests
         run: |
           go build -trimpath -ldflags="-s -w -X main.version=v0.0.0-ci" -o routeweaver.exe ./cmd/routeweaver
-          if ((.\\routeweaver.exe version) -ne "RouteWeaver v0.0.0-ci") { throw "Windows CLI version smoke test failed" }
-          .\\routeweaver.exe validate-config
-          .\\routeweaver.exe validate-sources
-          .\\routeweaver.exe validate-lists
-          .\\routeweaver.exe explain domain example.org
-          .\\routeweaver.exe explain ip 8.8.8.8
+          if ((.\routeweaver.exe version) -ne "RouteWeaver v0.0.0-ci") { throw "Windows CLI version smoke test failed" }
+          .\routeweaver.exe validate-config
+          .\routeweaver.exe validate-sources
+          .\routeweaver.exe validate-lists
+          .\routeweaver.exe explain domain example.org
+          .\routeweaver.exe explain ip 8.8.8.8
