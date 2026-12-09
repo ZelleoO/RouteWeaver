@@ -129,10 +129,18 @@ func validateProbe(probe HTTPSProbe) (*url.URL, error) {
 		target.User != nil || target.Fragment != "" {
 		return nil, errors.New("probe URL must be an HTTPS URL without credentials or fragment")
 	}
-	if target.Port() != "" {
-		port, err := strconv.Atoi(target.Port())
-		if err != nil || port < 1 || port > 65535 {
-			return nil, errors.New("probe URL contains an invalid port")
+	portText := target.Port()
+	if portText == "" {
+		portText = "443"
+		target.Host = net.JoinHostPort(target.Hostname(), portText)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port < 1 || port > 65535 {
+		return nil, errors.New("probe URL contains an invalid port")
+	}
+	if net.ParseIP(target.Hostname()) == nil {
+		if _, err := idna.Lookup.ToASCII(target.Hostname()); err != nil {
+			return nil, errors.New("probe URL contains an invalid hostname")
 		}
 	}
 	if probe.ExpectedStatus < 200 || probe.ExpectedStatus > 599 {
@@ -140,10 +148,6 @@ func validateProbe(probe HTTPSProbe) (*url.URL, error) {
 	}
 	if len(probe.ExpectedBodyContains) > 4096 {
 		return nil, errors.New("expected response marker exceeds 4096 bytes")
-	}
-	if target.Hostname() != net.JoinHostPort(target.Hostname(), target.Port()) {
-		// Hostname is checked separately below; this branch intentionally does
-		// not rewrite the URL's authority or silently drop a custom port.
 	}
 	return target, nil
 }
