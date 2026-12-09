@@ -126,7 +126,7 @@
 
 Классификация 9,985 записей (значения доменов не выводились в CI log):
 
-- 8,125 — IDN/Unicode. Текущий NormalizeDomain принимает только ASCII; эти записи нельзя просто отбросить без потери международных доменов. Требуется корректная IDNA-to-ASCII нормализация и тесты.
+- 8,125 — IDN/Unicode. На момент первого снимка parser принимал только ASCII; эти записи нельзя было просто отбросить без потери международных доменов. После этого в RouteWeaver добавлена IDNA Lookup нормализация в punycode с тестами. Следующий CI снимок должен подтвердить, сколько IDN записей проходят новый Go parser.
 - 1,839 — содержат символ подчёркивания. Такие имена не являются обычными DNS hostname для routing domain rules; не следует автоматически удалять или переписывать подчёркивания.
 - 7 — прочие неподдерживаемые ASCII символы (кавычки, процент, запятая, обратный слеш).
 - 10 — встроенные пробелы.
@@ -135,6 +135,8 @@
 
 Пустых строк и комментариев в снимке нет. URL/wildcard/CIDR записей не обнаружено; два IP literal выделены отдельно. Число дубликатов мало относительно объёма. Уникальный ASCII subset составляет около 99.47% всех записей; это не означает, что оставшаяся часть безопасно отбрасывается.
 
-**Решение по качеству:** источник достаточно велик и укладывается в лимит 50 MiB, однако текущий domain parser не может без потерь обработать все IDN. До включения Antifilter необходимо добавить и протестировать IDNA нормализацию в RouteWeaver, затем повторно проверить feed. Записи с подчёркиванием, пробелами, некорректными labels и IP literals остаются отклонёнными, пока не будет доказано обратное. Ни одна запись из этого снимка не сохранялась в репозитории или routing-data Release.
+**Решение по качеству:** источник достаточно велик и укладывается в лимит 50 MiB. IDNA Lookup нормализация уже добавлена в RouteWeaver: Unicode domain names преобразуются в ASCII A-label (punycode), после чего проходят обычную DNS-label проверку. Записи с подчёркиванием, пробелами, некорректными labels и IP literals остаются отклонёнными, пока не будет доказано обратное. Требуется повторный feed audit после изменения parser. Ни одна запись из этого снимка не сохранялась в репозитории или routing-data Release.
 
 Read-only audit script: scripts/audit_antifilter.py; unit tests: scripts/test_audit_antifilter.py. CI job intentionally does not block unrelated Go/Windows checks on an upstream format/network failure; its failed audit is visible and means the source is not ready. The script uses TLS verification, fixed HTTPS URL, same-host HTTPS-only redirects, a 50 MiB cap, bounded retries, no raw output and no artifact upload.
+
+IDNA implementation: golang.org/x/net/idna Lookup profile (x/net v0.35.0), with golang.org/x/text v0.22.0. Dependency checksums are pinned in go.sum; BSD-3-Clause notices for both modules are included in NOTICE, which is packaged with CLI releases.
