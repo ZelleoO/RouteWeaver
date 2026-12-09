@@ -34,24 +34,24 @@ func TestDecideIPPrecedence(t *testing.T) {
 
 func TestDecideDomain(t *testing.T) {
 	p := Policy{
-		BlockedDomains: []string{"deny.example", "localhost"},
-		ForceVPNDomains: []string{"vpn.example", "router.local"},
-		ForceDirectDomains: []string{"direct.example"},
-		GeoBlockedDomains: []string{"geo.example", "xn--e1afmkfd.xn--p1ai"},
+		BlockedDomains: []string{"deny.example.net", "localhost"},
+		ForceVPNDomains: []string{"vpn.example.net", "router.local"},
+		ForceDirectDomains: []string{"direct.example.net"},
+		GeoBlockedDomains: []string{"geo.example.net", "xn--e1afmkfd.xn--p1ai"},
 	}
 	tests := []struct {
 		domain string
 		want Action
 		category Category
 	}{
-		{"deny.example", ActionBlock, CategoryBlocked},
-		{"sub.deny.example", ActionBlock, CategoryBlocked},
+		{"deny.example.net", ActionBlock, CategoryBlocked},
+		{"sub.deny.example.net", ActionBlock, CategoryBlocked},
 		{"localhost", ActionBlock, CategoryBlocked},
-		{"vpn.example", ActionVPN, CategoryForceVPN},
-		{"sub.vpn.example", ActionVPN, CategoryForceVPN},
-		{"direct.example", ActionDirect, CategoryForceDirect},
-		{"geo.example", ActionVPN, CategoryBlockedDomain},
-		{"sub.geo.example", ActionVPN, CategoryBlockedDomain},
+		{"vpn.example.net", ActionVPN, CategoryForceVPN},
+		{"sub.vpn.example.net", ActionVPN, CategoryForceVPN},
+		{"direct.example.net", ActionDirect, CategoryForceDirect},
+		{"geo.example.net", ActionVPN, CategoryBlockedDomain},
+		{"sub.geo.example.net", ActionVPN, CategoryBlockedDomain},
 		{"пример.рф", ActionVPN, CategoryBlockedDomain},
 	}
 	for _, tt := range tests {
@@ -60,7 +60,7 @@ func TestDecideDomain(t *testing.T) {
 			t.Fatalf("%s: got %+v, matched=%v; want action=%s category=%s", tt.domain, got, ok, tt.want, tt.category)
 		}
 	}
-	if got, ok := p.DecideDomain("unmatched.example"); !ok || got.Action != ActionDirect || got.Category != "" {
+	if got, ok := p.DecideDomain("unmatched.example.net"); !ok || got.Action != ActionDirect || got.Category != "" {
 		t.Fatalf("unmatched domain should default DIRECT: %+v, matched=%v", got, ok)
 	}
 }
@@ -69,7 +69,7 @@ func TestDecideDomainPrivatePrecedenceAndMatcherParity(t *testing.T) {
 	p := Policy{
 		ForceVPNDomains: []string{"router.local", "host.internal", "printer"},
 		ForceDirectDomains: []string{"nas.lan", "server"},
-		GeoBlockedDomains: []string{"blocked.example"},
+		GeoBlockedDomains: []string{"blocked.example.net"},
 	}
 	tests := []struct {
 		name string
@@ -97,7 +97,7 @@ func TestDecideDomainPrivatePrecedenceAndMatcherParity(t *testing.T) {
 		})
 	}
 
-	for _, domain := range []string{"notlocalhost", "notexample.com", "host.local.example.com", "bad_name", "192.0.2.1"} {
+	for _, domain := range []string{"notlocalhost.com", "notexample.com", "host.local.example.com", "bad_name", "192.0.2.1"} {
 		if IsPrivateDomain(domain) {
 			t.Errorf("%q must not match private-domain rules", domain)
 		}
