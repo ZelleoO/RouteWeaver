@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -105,6 +106,7 @@ func TestReplaceExecutableRejectsSymlinkTarget(t *testing.T) {
 }
 
 func TestInstallVerifiesArchiveAndKeepsPreviousBinaryForRollback(t *testing.T) {
+	if runtime.GOOS == "windows" { t.Skip("atomic executable replacement is tested on Unix") }
 	const tag = "v1.2.0"
 	oldBinary := []byte("old-routeweaver-binary")
 	newBinary := []byte("new-routeweaver-binary")
