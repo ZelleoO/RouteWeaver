@@ -32,6 +32,22 @@ func clientFor(body []byte) *http.Client {
 	})}
 }
 
+func TestHTTPClientRedirectPolicyAllowsGitHubAssetsAndBlocksUnknownHosts(t *testing.T) {
+	client := newHTTPClient()
+	for _, host := range []string{"api.github.com","github.com","release-assets.githubusercontent.com","objects.githubusercontent.com","github-releases.githubusercontent.com"} {
+		request, err := http.NewRequest(http.MethodGet,"https://"+host+"/asset",nil)
+		if err != nil { t.Fatal(err) }
+		if err := client.CheckRedirect(request, []*http.Request{{URL: request.URL}}); err != nil {
+			t.Errorf("trusted host %s was rejected: %v",host,err)
+		}
+	}
+	request, err := http.NewRequest(http.MethodGet,"https://evil.example/asset",nil)
+	if err != nil { t.Fatal(err) }
+	if err := client.CheckRedirect(request, []*http.Request{{URL: request.URL}}); err == nil {
+		t.Fatal("untrusted redirect host was accepted")
+	}
+}
+
 func TestCheckReportsNewerPlatformReleaseAndChecksumAsset(t *testing.T) {
 	body:=releaseJSON("v1.2.0",false,false,"acme/RouteWeaver")
 	result,err:=check(context.Background(),"acme/RouteWeaver","1.1.0","linux","amd64",clientFor(body))
