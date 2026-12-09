@@ -91,8 +91,8 @@ func TestGetXrayTemplateRejectsUnsuccessfulEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := panel.GetXrayTemplate(context.Background()); err == nil || !strings.Contains(err.Error(), "unauthorized") {
-		t.Fatalf("expected API rejection, got %v", err)
+	if _, err := panel.GetXrayTemplate(context.Background()); err == nil || !strings.Contains(err.Error(), "rejected") || strings.Contains(err.Error(), "unauthorized") {
+		t.Fatalf("expected generic API rejection without echoing panel text, got %v", err)
 	}
 }
 
