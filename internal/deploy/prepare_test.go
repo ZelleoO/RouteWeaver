@@ -54,6 +54,24 @@ func TestPrepareStagesAndValidatesWithoutChangingSourceConfig(t *testing.T) {
 	}
 }
 
+func TestPrepareHandlesNullRoutingObject(t *testing.T) {
+	root, config, _ := fixture(t, `{"routing":{"domainStrategy":"IPOnDemand","rules":[{"outboundTag":"vpn"}]}}`)
+	if err := os.WriteFile(config, []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}],"routing":null}`), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := Prepare(root, config, fakeXray(t), stage); err != nil {
+		t.Fatalf("Prepare should initialize a null routing object: %v", err)
+	}
+	staged, err := os.ReadFile(filepath.Join(stage, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(staged), `"rules"`) {
+		t.Fatal("generated routing rules were not added to staged config")
+	}
+}
+
 func TestPrepareRejectsMissingOutboundTag(t *testing.T) {
 	root, config, _ := fixture(t, `{"routing":{"domainStrategy":"IPOnDemand","rules":[{"outboundTag":"missing"}]}}`)
 	err := Prepare(root, config, fakeXray(t), filepath.Join(t.TempDir(), "stage"))
