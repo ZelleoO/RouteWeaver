@@ -123,6 +123,18 @@ func HTTPSViaSOCKS(ctx context.Context, socksAddress string, probe HTTPSProbe) (
 	}, nil
 }
 
+// ValidateHTTPSProbe checks probe input without opening a network connection.
+func ValidateHTTPSProbe(probe HTTPSProbe) error {
+	_, err := validateProbe(probe)
+	return err
+}
+
+// ValidateSOCKSAddress checks that the proxy is bound to a local loopback
+// address and has a valid TCP port. It performs no network connection.
+func ValidateSOCKSAddress(address string) error {
+	return validateSOCKSAddress(address)
+}
+
 func validateProbe(probe HTTPSProbe) (*url.URL, error) {
 	target, err := url.Parse(probe.URL)
 	if err != nil || target.Scheme != "https" || target.Hostname() == "" ||
