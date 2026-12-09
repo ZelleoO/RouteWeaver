@@ -76,7 +76,10 @@ go run ./cmd/routeweaver validate-lists
 go run ./cmd/routeweaver explain domain example.com
 go run ./cmd/routeweaver explain ip 1.1.1.1
 
-# Проверка последней опубликованной сборки
+# Скачать последний опубликованный routing-data bundle и проверить его
+ go run ./cmd/routeweaver download-data ZelleoO/RouteWeaver .
+
+# Проверка локальной сборки
 go run ./cmd/routeweaver verify .
 
 # Подготовка отдельной staging-конфигурации (исходный config не изменяется)
@@ -107,6 +110,7 @@ go run ./cmd/routeweaver update config/sources.yaml . config/policy.yaml
 ## Документация
 
 - [Реестр источников и лицензии](docs/sources.md)
+- [Аудит происхождения и прав на распространение данных](docs/source-audit.md)
 - [Загрузка источников и исходные снимки](docs/fetcher-and-snapshots.md)
 - [Конфликты и гибридная публикация](docs/conflicts-and-publication.md)
 - [Формат агрегированных артефактов](docs/build-artifacts.md)
