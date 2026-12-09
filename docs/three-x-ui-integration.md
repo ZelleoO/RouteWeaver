@@ -117,10 +117,10 @@ Outbound tags: direct, blocked, proxy
 
 ```bash
 export ROUTEWEAVER_3XUI_TOKEN='...'
-routeweaver plan-3xui https://panel.example.com/<panel-path> ./build/latest/xray-routing.json ./protected/routeweaver-preview.json
+routeweaver plan-3xui https://panel.example.com/<panel-path> /var/lib/routeweaver ./protected/routeweaver-preview.json
 ```
 
-Команда повторно читает текущий template панели, загружает сгенерированный RouteWeaver routing fragment и формирует полный локальный Xray config для предварительной проверки.
+Команда повторно читает текущий template панели, проверяет локальный bundle через aggregate.VerifyLatest, извлекает routing fragment из его content-addressed release directory и формирует полный локальный Xray config для предварительной проверки.
 
 Защитные условия:
 
