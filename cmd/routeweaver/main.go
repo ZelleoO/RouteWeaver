@@ -138,6 +138,10 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		if err := updater.Install(ctx, repository, version, executable, runtime.GOOS, runtime.GOARCH, nil); err != nil {
+			if errors.Is(err, updater.ErrAlreadyLatest) {
+				fmt.Printf("RouteWeaver %s is already up to date.\\n", version)
+				return
+			}
 			fail(err)
 		}
 		fmt.Printf("RouteWeaver updated to the latest stable release. Previous binary retained at %s.previous\n", executable)
