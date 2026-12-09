@@ -236,3 +236,44 @@ func TestDownloadLatestVerifiesRepeatedBundleBeforeReuse(t *testing.T) {
 		t.Fatal("invalid repeated bundle changed the last-known-good pointer")
 	}
 }
+
+
+func TestDownloadLatestFailsWhenNoRoutingDataReleaseExists(t *testing.T) {
+	apiBody, err := json.Marshal([]Release{{TagName: "v1.0.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	_, err = downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(apiBody, map[string][]byte{}))
+	if err == nil || !strings.Contains(err.Error(), "no published routing-data-N release") {
+		t.Fatalf("expected missing routing-data release error, got: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "build", "latest.json")); !os.IsNotExist(err) {
+		t.Fatalf("no release must not create a latest pointer: %v", err)
+	}
+}
+
+func TestHTTPClientRedirectPolicy(t *testing.T) {
+	client := newHTTPClient()
+	allowed, err := http.NewRequest(http.MethodGet, "https://release-assets.githubusercontent.com/asset", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CheckRedirect(allowed, nil); err != nil {
+		t.Fatalf("expected GitHub asset host to be allowed: %v", err)
+	}
+	blocked, err := http.NewRequest(http.MethodGet, "https://attacker.example/asset", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CheckRedirect(blocked, nil); err == nil {
+		t.Fatal("redirect to an untrusted host was accepted")
+	}
+	insecure, err := http.NewRequest(http.MethodGet, "http://github.com/asset", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CheckRedirect(insecure, nil); err == nil {
+		t.Fatal("insecure HTTP redirect was accepted")
+	}
+}
