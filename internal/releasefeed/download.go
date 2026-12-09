@@ -261,7 +261,7 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 		if !identical {
 			return Result{}, fmt.Errorf("content-addressed release directory already exists with different or unverified contents; refusing to overwrite it")
 		}
-		if err := replaceAtomic(filepath.Join(buildDir, "latest.json"), append(pointerBytes, '\\n')); err != nil {
+		if err := replaceAtomic(filepath.Join(buildDir, "latest.json"), append(pointerBytes, '\n')); err != nil {
 			return Result{}, fmt.Errorf("advance latest routing-data pointer to verified existing release: %w", err)
 		}
 		return Result{Repository: repository, Tag: selected.TagName, BundleSHA256: meta.BundleSHA256, Files: len(downloaded), Bytes: total}, nil
