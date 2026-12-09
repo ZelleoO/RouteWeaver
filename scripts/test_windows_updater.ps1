@@ -15,7 +15,7 @@ function Invoke-HelperAfterParentExit([string]$action, [string]$staged) {
     $workerArgs = @(
         "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $workerScript,
         "-HelperPath", $helper, "-Action", $action, "-Target", $target,
-        "-Staged", $staged, "-Backup", $backup, "-Result", $result,
+        "-Staged", $staged, "-Backup", $backup, "-Result", $result, "-Digest", (Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash.ToLowerInvariant(),
         "-HelperPidFile", $pidFile, "-ReadyPath", $ready
     )
     $quoted = ($workerArgs | ForEach-Object { '"' + $_.Replace('"','""') + '"' }) -join " "
