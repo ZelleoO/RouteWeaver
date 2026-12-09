@@ -29,6 +29,9 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%s must be a regular file, not a symlink or special file", label)
 		}
+		if label == "Xray config" && info.Size() > 32<<20 {
+			return fmt.Errorf("Xray config exceeds 32 MiB")
+		}
 	}
 	configBytes, err := os.ReadFile(configPath)
 	if err != nil {
