@@ -63,9 +63,14 @@ func scheduleWindowsReplacement(action, executablePath string, replacement []byt
 		return fmt.Errorf("Windows update helper must be a regular non-symlink executable")
 	}
 	resultPath := absolute + ".update-result.json"
-	if _, err := os.Lstat(resultPath); err == nil {
-		return fmt.Errorf("previous update result exists at %s; inspect or move it before continuing", resultPath)
-	} else if !os.IsNotExist(err) { return fmt.Errorf("inspect update result path: %w", err) }
+	if info, err := os.Lstat(resultPath); err == nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 1<<20 {
+			return fmt.Errorf("existing update result must be a regular non-symlink file no larger than 1 MiB")
+		}
+		if err := os.Remove(resultPath); err != nil { return fmt.Errorf("remove previous update result: %w", err) }
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("inspect update result path: %w", err)
+	}
 	stage, err := os.CreateTemp(parent, ".routeweaver-update-*.exe")
 	if err != nil { return fmt.Errorf("create staged executable: %w", err) }
 	stagePath := stage.Name()
