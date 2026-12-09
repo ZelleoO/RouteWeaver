@@ -215,3 +215,19 @@ func TestExtractWindowsBinaryRejectsTraversalAndDuplicateExecutable(t *testing.T
 		})
 	}
 }
+
+func TestExtractWindowsBinaryRejectsWindowsSpecificUnsafePaths(t *testing.T) {
+	for _, name := range []string{"C:/routeweaver.exe", "folder\\\\routeweaver.exe", "/routeweaver.exe"} {
+		t.Run(name, func(t *testing.T) {
+			var compressed bytes.Buffer
+			zw := zip.NewWriter(&compressed)
+			file, err := zw.Create(name)
+			if err != nil { t.Fatal(err) }
+			if _, err := file.Write([]byte("bad")); err != nil { t.Fatal(err) }
+			if err := zw.Close(); err != nil { t.Fatal(err) }
+			if _, err := extractWindowsBinary(compressed.Bytes(), "v1.2.0", "amd64"); err == nil {
+				t.Fatalf("expected unsafe path %q to be rejected", name)
+			}
+		})
+	}
+}
