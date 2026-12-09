@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,6 +55,7 @@ func VerifyLatest(root string) error {
 	if err != nil { return fmt.Errorf("open release checksums: %w", err) }
 	defer sumsFile.Close()
 	checked := make(map[string]bool)
+	checkedHashes := make(map[string]string)
 	scanner := bufio.NewScanner(sumsFile)
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
@@ -69,10 +71,13 @@ func VerifyLatest(root string) error {
 		if err := requireFileSize(filePath, maxVerifiedFileSize(fields[1])); err != nil {
 			return fmt.Errorf("release file %q: %w", fields[1], err)
 		}
-		data, err := os.ReadFile(filePath); if err != nil { return fmt.Errorf("read release file %q: %w", fields[1], err) }
-		actual := sha256.Sum256(data)
-		if !equalBytes(expected, actual[:]) { return fmt.Errorf("checksum mismatch for %q", fields[1]) }
+		actualHex, err := hashFile(filePath)
+		if err != nil { return fmt.Errorf("hash release file %q: %w", fields[1], err) }
+		actual, err := hex.DecodeString(actualHex)
+		if err != nil { return fmt.Errorf("encode actual checksum for %q: %w", fields[1], err) }
+		if !equalBytes(expected, actual) { return fmt.Errorf("checksum mismatch for %q", fields[1]) }
 		checked[fields[1]] = true
+		checkedHashes[fields[1]] = actualHex
 	}
 	if err := scanner.Err(); err != nil { return fmt.Errorf("read SHA256SUMS: %w", err) }
 	entries, err := os.ReadDir(releaseDir)
@@ -110,60 +115,52 @@ func VerifyLatest(root string) error {
 		return fmt.Errorf("required conflict report is not covered by SHA256SUMS")
 	}
 
-	readOptional := func(name string) ([]byte, error) {
-		if !checked[name] { return nil, nil }
-		path := filepath.Join(releaseDir, name)
-		if err := requireRegularFile(path); err != nil {
-			return nil, fmt.Errorf("release file %q: %w", name, err)
-		}
-		if err := requireFileSize(path, maxVerifiedFileSize(name)); err != nil {
-			return nil, fmt.Errorf("release file %q: %w", name, err)
-		}
-		return os.ReadFile(path)
-	}
-	aggregation, err := readOptional("aggregation.json"); if err != nil { return err }
-	routing, err := readOptional("xray-routing.json"); if err != nil { return err }
-	geoSite, err := readOptional("geosite.dat"); if err != nil { return err }
-	geoIP, err := readOptional("geoip.dat"); if err != nil { return err }
-	if len(routing) > 0 {
-		routingText := string(routing)
-		if strings.Contains(routingText, "geosite:") && len(geoSite) == 0 {
-			return fmt.Errorf("Xray routing references GeoSite selectors but geosite.dat is missing")
-		}
-		if strings.Contains(routingText, "geoip:") && len(geoIP) == 0 {
-			return fmt.Errorf("Xray routing references GeoIP selectors but geoip.dat is missing")
+	routing := []byte(nil)
+	if checked["xray-routing.json"] {
+		routing, err = os.ReadFile(filepath.Join(releaseDir, "xray-routing.json"))
+		if err != nil { return fmt.Errorf("read Xray routing for selector validation: %w", err) }
+		if len(routing) > 0 {
+			routingText := string(routing)
+			if strings.Contains(routingText, "geosite:") && !checked["geosite.dat"] {
+				return fmt.Errorf("Xray routing references GeoSite selectors but geosite.dat is missing")
+			}
+			if strings.Contains(routingText, "geoip:") && !checked["geoip.dat"] {
+				return fmt.Errorf("Xray routing references GeoIP selectors but geoip.dat is missing")
+			}
 		}
 	}
 	bundleHasher := sha256.New()
-	_, _ = bundleHasher.Write(aggregation)
-	_, _ = bundleHasher.Write([]byte{0})
-	_, _ = bundleHasher.Write(routing)
-	_, _ = bundleHasher.Write([]byte{0})
-	_, _ = bundleHasher.Write(geoSite)
-	_, _ = bundleHasher.Write([]byte{0})
-	_, _ = bundleHasher.Write(geoIP)
+	for _, name := range []string{"aggregation.json", "xray-routing.json", "geosite.dat", "geoip.dat"} {
+		if checked[name] {
+			file, err := os.Open(filepath.Join(releaseDir, name))
+			if err != nil { return fmt.Errorf("open %s for bundle hash: %w", name, err) }
+			_, copyErr := io.Copy(bundleHasher, file)
+			closeErr := file.Close()
+			if copyErr != nil { return fmt.Errorf("hash %s in bundle: %w", name, copyErr) }
+			if closeErr != nil { return fmt.Errorf("close %s after bundle hash: %w", name, closeErr) }
+		}
+		_, _ = bundleHasher.Write([]byte{0})
+	}
 	if hex.EncodeToString(bundleHasher.Sum(nil)) != latest.SHA256 { return fmt.Errorf("release bundle content hash mismatch") }
-	if digestHex(aggregation) != manifest.SHA256 {
+	if checkedHashes["aggregation.json"] != manifest.SHA256 {
 		return fmt.Errorf("aggregation digest does not match manifest")
 	}
-	conflicts, err := readOptional("conflicts.json")
-	if err != nil { return err }
-	if digestHex(conflicts) != manifest.ConflictReportSHA256 {
+	if checkedHashes["conflicts.json"] != manifest.ConflictReportSHA256 {
 		return fmt.Errorf("conflict report digest does not match manifest")
 	}
-	if (len(routing) > 0) != (manifest.XrayRoutingSHA256 != "") {
+	if checked["xray-routing.json"] != (manifest.XrayRoutingSHA256 != "") {
 		return fmt.Errorf("Xray routing presence does not match manifest")
 	}
-	if len(routing) > 0 && digestHex(routing) != manifest.XrayRoutingSHA256 {
+	if checked["xray-routing.json"] && checkedHashes["xray-routing.json"] != manifest.XrayRoutingSHA256 {
 		return fmt.Errorf("Xray routing digest does not match manifest")
 	}
-	if (len(geoSite) > 0) != (manifest.GeoSiteSHA256 != "") || (len(geoIP) > 0) != (manifest.GeoIPSHA256 != "") {
+	if checked["geosite.dat"] != (manifest.GeoSiteSHA256 != "") || checked["geoip.dat"] != (manifest.GeoIPSHA256 != "") {
 		return fmt.Errorf("GeoData presence does not match manifest")
 	}
-	if len(geoSite) > 0 && digestHex(geoSite) != manifest.GeoSiteSHA256 {
+	if checked["geosite.dat"] && checkedHashes["geosite.dat"] != manifest.GeoSiteSHA256 {
 		return fmt.Errorf("GeoSite digest does not match manifest")
 	}
-	if len(geoIP) > 0 && digestHex(geoIP) != manifest.GeoIPSHA256 {
+	if checked["geoip.dat"] && checkedHashes["geoip.dat"] != manifest.GeoIPSHA256 {
 		return fmt.Errorf("GeoIP digest does not match manifest")
 	}
 	return nil
@@ -222,4 +219,13 @@ func requireFileSize(path string, limit int64) error {
 		return fmt.Errorf("file exceeds %d MiB size limit", limit>>20)
 	}
 	return nil
+}
+
+func hashFile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil { return "", err }
+	defer file.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, file); err != nil { return "", err }
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
