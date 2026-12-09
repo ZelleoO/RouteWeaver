@@ -168,3 +168,29 @@ jobs:
           .\routeweaver.exe validate-lists
           .\routeweaver.exe explain domain example.org
           .\routeweaver.exe explain ip 8.8.8.8
+
+  antifilter-read-only-audit:
+    name: Antifilter read-only feed audit
+    runs-on: ubuntu-latest
+    # This is observational: an upstream outage must not block unrelated code tests.
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --location \\
+            -H "Authorization: Bearer $GH_TOKEN" \\
+            -H "Accept: application/vnd.github+json" \\
+            "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" \\
+            --output source.zip
+          mkdir source
+          unzip -q source.zip -d source
+          root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cp -a "$root"/. .
+      - name: Test audit parser without network access
+        run: python3 -m unittest scripts.test_audit_antifilter -v
+      - name: Fetch and inspect Antifilter domains feed (read-only)
+        run: python3 scripts/audit_antifilter.py
