@@ -2,6 +2,7 @@ package routing
 
 import (
 	"net/netip"
+	"regexp"
 	"strings"
 )
 
@@ -53,6 +54,8 @@ var privateDomainSuffixes = []string{
 
 const privateDotlessDomainPattern = "regexp:^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
 
+var privateDotlessDomainRE = regexp.MustCompile(strings.TrimPrefix(privateDotlessDomainPattern, "regexp:"))
+
 // PrivateDomainPatterns returns the Xray matchers used for local/private names.
 // Keep this list in the policy package so Explain and generated Xray rules agree.
 func PrivateDomainPatterns() []string {
@@ -70,7 +73,7 @@ func IsPrivateDomain(domain string) bool {
 	if err != nil {
 		return false
 	}
-	if !strings.Contains(name, ".") && matchesDotlessHostname(name) {
+	if !strings.Contains(name, ".") && privateDotlessDomainRE.MatchString(name) {
 		return true
 	}
 	for _, suffix := range privateDomainSuffixes {
@@ -81,24 +84,6 @@ func IsPrivateDomain(domain string) bool {
 	return false
 }
 
-func matchesDotlessHostname(name string) bool {
-	if len(name) < 1 || len(name) > 63 || name[0] < 'a' || name[0] > 'z' {
-		return false
-	}
-	last := name[len(name)-1]
-	if last < 'a' || last > 'z' {
-		if last < '0' || last > '9' {
-			return false
-		}
-	}
-	for i := 1; i < len(name)-1; i++ {
-		ch := name[i]
-		if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '-' {
-			return false
-		}
-	}
-	return true
-}
 
 func (p Policy) DecideDomain(domain string) (Decision, bool) {
 	name, err := NormalizeDomain(domain)
