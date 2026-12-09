@@ -99,7 +99,7 @@ func Start(helper, target, stage, backup string, parentPID int) error {
 	go func() { waitDone <- cmd.Wait() }()
 	deadline := time.Now().Add(10*time.Second)
 	for time.Now().Before(deadline) {
-		if data, err := os.ReadFile(ready); err == nil && string(data) == "ready\\n" { return nil }
+		if data, err := os.ReadFile(ready); err == nil && string(data) == "ready\n" { return nil }
 		select {
 		case waitErr := <-waitDone:
 			return fmt.Errorf("update helper exited before readiness: %w", waitErr)
