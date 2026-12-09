@@ -349,3 +349,44 @@ func TestLoadRouteAssertionsRejectsInvalidFiles(t *testing.T) {
 		})
 	}
 }
+
+
+func TestParsePolicyPath(t *testing.T) {
+	got, err := parsePolicyPath(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "config/policy.example.yaml" {
+		t.Fatalf("default policy path = %q", got)
+	}
+	got, err = parsePolicyPath([]string{"./config/policy.yaml"})
+	if err != nil || got != "./config/policy.yaml" {
+		t.Fatalf("custom policy path = %q, err = %v", got, err)
+	}
+	if _, err := parsePolicyPath([]string{"one.yaml", "two.yaml"}); err == nil {
+		t.Fatal("expected multiple policy paths to be rejected")
+	}
+}
+
+func TestParseExplainArgs(t *testing.T) {
+	kind, value, policy, err := parseExplainArgs([]string{"domain", "example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind != "domain" || value != "example.org" || policy != "config/policy.example.yaml" {
+		t.Fatalf("unexpected defaults: %q %q %q", kind, value, policy)
+	}
+	kind, value, policy, err = parseExplainArgs([]string{"ip", "2001:db8::1", "custom-policy.yaml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind != "ip" || value != "2001:db8::1" || policy != "custom-policy.yaml" {
+		t.Fatalf("unexpected custom args: %q %q %q", kind, value, policy)
+	}
+	if _, _, _, err := parseExplainArgs([]string{"domain"}); err == nil {
+		t.Fatal("expected incomplete explain arguments to be rejected")
+	}
+	if _, _, _, err := parseExplainArgs([]string{"domain", "example.org", "policy.yaml", "extra"}); err == nil {
+		t.Fatal("expected excess explain arguments to be rejected")
+	}
+}
