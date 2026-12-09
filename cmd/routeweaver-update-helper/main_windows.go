@@ -69,7 +69,7 @@ func run(args []string) error {
 	if err := waitForParent(uint32(pid), readyPath); err != nil { return fmt.Errorf("wait for RouteWeaver process: %w", err) }
 	if err := validateRegularFile(target, false); err != nil { return fmt.Errorf("validate current executable: %w", err) }
 	if err := validateRegularFile(staged, false); err != nil { return fmt.Errorf("validate staged executable: %w", err) }
-	if err := validateRegularFile(backup, action == "rollback"); err != nil { return fmt.Errorf("validate backup: %w", err) }
+	if err := validateRegularFile(backup, action == "install"); err != nil { return fmt.Errorf("validate backup: %w", err) }
 	expectedDigest := args[7]
 	if len(expectedDigest) != 64 { return errors.New("expected staged binary SHA-256 must contain 64 hexadecimal characters") }
 	if _, err := hex.DecodeString(expectedDigest); err != nil { return fmt.Errorf("invalid expected staged binary SHA-256: %w", err) }
