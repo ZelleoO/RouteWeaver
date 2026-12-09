@@ -25,10 +25,94 @@ def fail(message: str, process: subprocess.Popen[str] | None = None, logs: list[
     raise SystemExit(1)
 
 
+
+def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock]:
+    """Start deterministic local DNS-over-UDP and DNS-over-TCP responders."""
+    stop = threading.Event()
+    counts = {"udp": 0, "tcp": 0}
+    lock = threading.Lock()
+
+    def make_response(query: bytes) -> bytes:
+        if len(query) < 17:
+            return b""
+        offset = 12
+        while offset < len(query) and query[offset] != 0:
+            offset += query[offset] + 1
+        if offset + 5 > len(query):
+            return b""
+        qtype = int.from_bytes(query[offset + 1:offset + 3], "big")
+        question = query[12:offset + 5]
+        answers = 1 if qtype == 1 else 0
+        header = query[:2] + b"\x81\x80" + query[4:6] + answers.to_bytes(2, "big") + b"\x00\x00\x00\x00"
+        if not answers:
+            return header + question
+        answer = b"\xc0\x0c\x00\x01\x00\x01" + (60).to_bytes(4, "big") + b"\x00\x04" + socket.inet_aton("100.64.1.1")
+        return header + question + answer
+
+    def udp_worker() -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind(("127.0.0.1", 5353))
+            server.settimeout(0.2)
+            while not stop.is_set():
+                try:
+                    query, peer = server.recvfrom(4096)
+                except socket.timeout:
+                    continue
+                with lock:
+                    counts["udp"] += 1
+                response = make_response(query)
+                if response:
+                    server.sendto(response, peer)
+
+    def recv_exact(connection: socket.socket, size: int) -> bytes:
+        result = bytearray()
+        while len(result) < size:
+            chunk = connection.recv(size - len(result))
+            if not chunk:
+                return b""
+            result.extend(chunk)
+        return bytes(result)
+
+    def tcp_worker() -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind(("127.0.0.1", 5353))
+            server.listen(8)
+            server.settimeout(0.2)
+            while not stop.is_set():
+                try:
+                    connection, _ = server.accept()
+                except socket.timeout:
+                    continue
+                with connection:
+                    connection.settimeout(2)
+                    length = recv_exact(connection, 2)
+                    if len(length) != 2:
+                        continue
+                    query = recv_exact(connection, int.from_bytes(length, "big"))
+                    if not query:
+                        continue
+                    with lock:
+                        counts["tcp"] += 1
+                    response = make_response(query)
+                    if response:
+                        connection.sendall(len(response).to_bytes(2, "big") + response)
+
+    threads = [
+        threading.Thread(target=udp_worker, daemon=True),
+        threading.Thread(target=tcp_worker, daemon=True),
+    ]
+    for thread in threads:
+        thread.start()
+    time.sleep(0.15)
+    return stop, counts, lock
+
 def main() -> None:
     if len(sys.argv) != 4:
         fail("usage: test_xray_routing.py <xray-binary> <config.json> <asset-dir>")
     binary, config, assets = sys.argv[1:]
+    dns_stop, dns_counts, dns_lock = start_dns_servers()
     env = os.environ.copy()
     env["XRAY_LOCATION_ASSET"] = assets
     process = subprocess.Popen(
@@ -85,6 +169,8 @@ def main() -> None:
             ("100.64.1.1", "vpn-out", "raw blocked-ipv4 destination"),
             ("2001:db8::1", "vpn-out", "raw blocked-ipv6 destination"),
             ("unmatched.routeweaver.net", "direct-out", "unknown destination defaults DIRECT"),
+            ("dns-udp.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over UDP"),
+            ("dns-tcp.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over TCP"),
         ]
         for destination, expected, description in cases:
             before = len(all_logs)
@@ -128,6 +214,13 @@ def main() -> None:
                     all_logs,
                 )
             print(f"PASS: {description} -> {expected}")
+
+        with dns_lock:
+            if dns_counts["udp"] < 1:
+                fail("Xray did not query the configured DNS-over-UDP upstream", process, all_logs)
+            if dns_counts["tcp"] < 1:
+                fail("Xray did not query the configured DNS-over-TCP upstream", process, all_logs)
+        print(f"PASS: Xray DNS upstream transports -> UDP={dns_counts['udp']} TCP={dns_counts['tcp']}")
 
         udp_cases = [
             ("direct.routeweaver.net", "direct-out", "UDP/443 Force Direct beats blocked-ipv4 after DNS"),
@@ -199,6 +292,7 @@ def main() -> None:
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=5)
+        dns_stop.set()
 
 
 if __name__ == "__main__":
