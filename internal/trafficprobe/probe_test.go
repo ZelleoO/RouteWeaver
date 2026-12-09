@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-func startSOCKSFixture(t *testing.T, destination string) string {
+func startSOCKSFixture(t *testing.T, destination string, expectDomain ...bool) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil { t.Fatal(err) }
@@ -37,6 +37,9 @@ func startSOCKSFixture(t *testing.T, destination string) string {
 				var header [4]byte
 				if _,err:=io.ReadFull(client,header[:]);err!=nil{return}
 				var host string
+				if len(expectDomain) > 0 && expectDomain[0] && header[3] != 0x03 {
+					return
+				}
 				switch header[3] {
 				case 0x01:
 					var raw [4]byte
@@ -84,8 +87,8 @@ func TestHTTPSViaSOCKSCompletesVerifiedTLSAndHTTPExchange(t *testing.T) {
 		_,_=io.WriteString(w,"routeweaver-healthy")
 	}))
 	defer server.Close()
-	serverURL:=strings.Replace(server.URL,"127.0.0.1","127.0.0.1",1)
-	proxy:=startSOCKSFixture(t,"")
+	serverURL:=strings.Replace(server.URL,"127.0.0.1","localhost",1)
+	proxy:=startSOCKSFixture(t,"127.0.0.1",true)
 	rootPool:=server.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
 	result,err:=HTTPSViaSOCKS(context.Background(),proxy,HTTPSProbe{
 		URL:serverURL+"/health",ExpectedStatus:http.StatusOK,
