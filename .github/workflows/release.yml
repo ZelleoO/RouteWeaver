@@ -71,6 +71,7 @@ jobs:
             -ldflags="-s -w -X main.version=$VERSION" \
             -o "dist/$name/routeweaver" ./cmd/routeweaver
           if [ "$GOOS" = "windows" ]; then
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" -o "dist/$name/routeweaver-update-helper.exe" ./cmd/routeweaver-update-helper
             mv "dist/$name/routeweaver" "dist/$name/routeweaver.exe"
             cp README.md LICENSE NOTICE "dist/$name/"
             cp -R docs config "dist/$name/"
