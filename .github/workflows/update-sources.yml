@@ -90,14 +90,19 @@ jobs:
         run: |
           release_dir="$(jq -r '.release_dir' build/latest.json)"
           tag="routing-data-${{ github.run_number }}"
-          gh release create "$tag" \
-            "build/$release_dir/aggregation.json" \
-            "build/$release_dir/xray-routing.json" \
-            "build/$release_dir/manifest.json" \
-            "build/$release_dir/geosite.dat" \
-            "build/$release_dir/geoip.dat" \
-            "build/$release_dir/SHA256SUMS" \
-            "build/conflicts.json" \
+          assets=(
+            "build/$release_dir/aggregation.json"
+            "build/$release_dir/conflicts.json"
+            "build/$release_dir/xray-routing.json"
+            "build/$release_dir/manifest.json"
+            "build/$release_dir/SHA256SUMS"
+          )
+          for optional in geosite.dat geoip.dat; do
+            if [ -f "build/$release_dir/$optional" ]; then
+              assets+=("build/$release_dir/$optional")
+            fi
+          done
+          gh release create "$tag" "${assets[@]}" \
             --title "RouteWeaver routing data ${{ github.run_number }}" \
             --notes "Automated RouteWeaver build. Xray-core compatibility is checked in CI."
           release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .id)"
