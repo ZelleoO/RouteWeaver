@@ -25,7 +25,7 @@ Workflow `.github/workflows/update-sources.yml` запускается:
 6. Проверить конфликты.
 7. Сгенерировать агрегат, Xray routing JSON и GeoSite/GeoIP.
 8. Выполнить Go tests, vet и build.
-9. Опубликовать GitHub Release с aggregation, Xray routing JSON, GeoSite/GeoIP, manifest, SHA256SUMS и отчётом конфликтов.
+9. Опубликовать GitHub Release с aggregation, Xray routing JSON, manifest, SHA256SUMS и отчётом конфликтов; `geosite.dat` и `geoip.dat` прикладываются независимо, только если они созданы и требуются селекторами маршрутизации.
 
 Последний успешный routing-data Release не заменяется, пока новый цикл не завершился успешно. Data Releases создаются с `make_latest=false`, чтобы ежедневные обновления данных не перехватывали GitHub latest release, предназначенный для CLI `vX.Y.Z`.
 
