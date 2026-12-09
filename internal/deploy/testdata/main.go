@@ -42,10 +42,10 @@ func main() {
 	case "both":
 		policy.Private = config.PrivateNetworks{IPv4: []string{"10.0.0.0/8"}, IPv6: []string{"fc00::/7"}}
 		result.Domains = map[string][]string{
-			"blocked": {"deny.example"},
-			"force-vpn": {"vpn.example"},
-			"force-direct": {"direct.example"},
-			"blocked-domains": {"geo.example"},
+			"blocked": {"deny.example.net"},
+			"force-vpn": {"vpn.example.net"},
+			"force-direct": {"direct.example.net"},
+			"blocked-domains": {"geo.example.net"},
 		}
 		result.Prefixes = map[string][]string{
 			"blocked": {"198.51.100.0/24"},
@@ -63,7 +63,7 @@ func main() {
 		}
 		private = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fc00::/7")}
 	case "domain-only":
-		result.Domains = map[string][]string{"blocked-domains": {"geo.example"}}
+		result.Domains = map[string][]string{"blocked-domains": {"geo.example.net"}}
 	default:
 		fail("mode must be both, ip-only or domain-only")
 	}
