@@ -42,7 +42,6 @@ func main() {
 		Handler:           mux,
 		ReadHeaderTimeout: 3 * time.Second,
 	}
-	go serveDoT(os.Args[1], os.Args[2])
 	log.Fatal(server.ListenAndServeTLS(os.Args[1], os.Args[2]))
 }
 

@@ -124,8 +124,9 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         if doh_process.poll() is not None:
+            output = doh_process.stderr.read().decode("utf-8", errors="replace") if doh_process.stderr else ""
             cert_dir.cleanup()
-            raise RuntimeError("local DoH fixture server exited during startup")
+            raise RuntimeError(f"local DoH fixture server exited during startup: {output[-2000:]}")
         try:
             with socket.create_connection(("127.0.0.1", 8443), timeout=0.2):
                 break
