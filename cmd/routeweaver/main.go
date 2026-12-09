@@ -120,6 +120,26 @@ func main() {
 		if len(os.Args) == 3 { root = os.Args[2] } else if len(os.Args) > 3 { usage(); os.Exit(2) }
 		if err := aggregate.VerifyLatest(root); err != nil { fail(err) }
 		fmt.Printf("OK: latest artifact release in %s passed checksum and bundle verification.\n", root)
+	case "diagnose-3xui":
+		if len(os.Args) != 3 { usage(); os.Exit(2) }
+		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
+		client, err := threexui.NewClient(os.Args[2], token, nil)
+		if err != nil { fail(err) }
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		template, err := client.GetXrayTemplate(ctx)
+		if err != nil { fail(err) }
+		findings, err := threexui.DiagnoseTemplate(template)
+		if err != nil { fail(err) }
+		if len(findings) == 0 {
+			fmt.Println("OK: no known 3x-ui compatibility blockers detected. This is not a production E2E approval.")
+			return
+		}
+		fmt.Printf("3x-ui compatibility findings: %d\\n", len(findings))
+		for _, finding := range findings {
+			fmt.Printf("%s [%s] %s\\n", finding.Level, finding.Code, finding.Message)
+		}
+		fmt.Println("No changes were sent to the panel. Resolve findings manually, then run diagnose-3xui again.")
 	case "inspect-3xui":
 		if len(os.Args) != 3 {
 			usage()
@@ -542,6 +562,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-3xui-preview <data-root> <preview.json> <xray-binary>")
 	fmt.Fprintln(os.Stderr, "  routeweaver apply-3xui --confirm <panel-url> <data-root> <preview.json> <xray-binary> <new-backup.json>")
+	fmt.Fprintln(os.Stderr, "  routeweaver diagnose-3xui <https-panel-base-url> (read-only; token: ROUTEWEAVER_3XUI_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <https-panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <https-panel-base-url> <data-root> <new-preview.json> (read-only)")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
