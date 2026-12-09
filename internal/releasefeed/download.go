@@ -68,7 +68,7 @@ type Result struct {
 	Bytes       int64
 }
 
-// DownloadLatest fetches the newest published routing-data-N release, verifies
+// DownloadLatest fetches the newest published routing-data release, verifies
 // every artifact and the content-addressed bundle, then atomically advances
 // build/latest.json. Existing last-known-good data is not changed on failure.
 func DownloadLatest(ctx context.Context, repository, root string) (Result, error) {
