@@ -4,6 +4,8 @@ package updater
 
 import (
 	"fmt"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,7 +87,8 @@ func scheduleWindowsReplacement(action, executablePath string, replacement []byt
 		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return fmt.Errorf("existing update-ready marker is not a regular file") }
 		if err := os.Remove(readyPath); err != nil { return fmt.Errorf("remove stale update-ready marker: %w", err) }
 	} else if !os.IsNotExist(err) { return fmt.Errorf("inspect update-ready marker: %w", err) }
-	command := exec.Command(helperPath, action, strconv.Itoa(os.Getpid()), absolute, stagePath, backupPath, resultPath, readyPath)
+	digest := sha256.Sum256(replacement)
+	command := exec.Command(helperPath, action, strconv.Itoa(os.Getpid()), absolute, stagePath, backupPath, resultPath, readyPath, hex.EncodeToString(digest[:]))
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	if err := command.Start(); err != nil { return fmt.Errorf("start separate Windows update helper: %w", err) }
 	deadline := time.Now().Add(10 * time.Second)
