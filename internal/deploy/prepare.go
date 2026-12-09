@@ -126,7 +126,7 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		}
 		if fragment.DNS.Tag == "" || len(fragment.DNS.Servers) == 0 { return fmt.Errorf("generated DNS config must include a tag and at least one server") }
 		if fragment.DNS.Tag == "api" { return fmt.Errorf("generated DNS tag api is reserved for the 3x-ui internal API inbound") }
-		var inbounds []struct { Tag string `+"`json:"tag"`"+` }
+		var inbounds []struct { Tag string `json:"tag"` }
 		if raw := full["inbounds"]; len(raw) > 0 && strings.TrimSpace(string(raw)) != "null" {
 			if err := json.Unmarshal(raw, &inbounds); err != nil { return fmt.Errorf("decode existing Xray inbounds: %w", err) }
 			for _, inbound := range inbounds { if inbound.Tag == fragment.DNS.Tag { return fmt.Errorf("generated DNS tag %q collides with an existing Xray inbound tag", fragment.DNS.Tag) } }
