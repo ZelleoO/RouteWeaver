@@ -25,6 +25,16 @@ func TestRunHelperSubprocess(t *testing.T) {
 	os.Exit(0)
 }
 
+func TestRunRollbackHelperSubprocess(t *testing.T) {
+	raw := os.Getenv("ROUTEWEAVER_TEST_ROLLBACK_ARGS")
+	if raw == "" { return }
+	if err := RunRollback(strings.Split(raw, "\n")); err != nil {
+		fmt.Fprintln(os.Stderr, "helper subprocess RunRollback failed:", err)
+		os.Exit(2)
+	}
+	os.Exit(0)
+}
+
 func startHeldParent(t *testing.T) *exec.Cmd {
 	t.Helper()
 	// Use a separate OS process rather than another Go test process. The
@@ -46,6 +56,28 @@ func startHelperProcess(t *testing.T, parentPID int, target, stage, backup, read
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil { t.Fatalf("start helper subprocess: %v", err) }
 	return cmd
+}
+
+func TestHelperRollbackWaitsForParentAndRestoresBackup(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "routeweaver.exe")
+	backup := target + ".previous"
+	ready := filepath.Join(dir, ".routeweaver-update-ready-rollback-test")
+	if err := os.WriteFile(target, []byte("new-binary"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(backup, []byte("old-binary"), 0600); err != nil { t.Fatal(err) }
+	parent := startHeldParent(t)
+	args := []string{strconv.Itoa(parent.Process.Pid), target, backup, ready}
+	helper := exec.Command(os.Args[0], "-test.v", "-test.run=^TestRunRollbackHelperSubprocess$")
+	helper.Env = append(os.Environ(), "ROUTEWEAVER_TEST_ROLLBACK_ARGS="+strings.Join(args, "\n"))
+	helper.Stdout, helper.Stderr = os.Stdout, os.Stderr
+	if err := helper.Start(); err != nil { t.Fatalf("start rollback helper: %v", err) }
+	helperDone := waitForReady(t, helper, ready)
+	if got, _ := os.ReadFile(target); string(got) != "new-binary" { t.Fatalf("target changed before parent exit: %q", got) }
+	if err := parent.Process.Kill(); err != nil { t.Fatalf("stop parent: %v", err) }
+	_ = parent.Wait()
+	if err := <-helperDone; err != nil { t.Fatalf("rollback helper failed: %v", err) }
+	if got, err := os.ReadFile(target); err != nil || string(got) != "old-binary" { t.Fatalf("restored target = %q, err=%v", got, err) }
+	if _, err := os.Lstat(backup); !os.IsNotExist(err) { t.Fatalf("backup should be consumed, got %v", err) }
 }
 
 func waitForReady(t *testing.T, helper *exec.Cmd, ready string) <-chan error {
