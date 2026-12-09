@@ -48,6 +48,17 @@ func TestHTTPClientRedirectPolicyAllowsGitHubAssetsAndBlocksUnknownHosts(t *test
 	}
 }
 
+func TestParseVersionSupportsBuildMetadataAndRejectsInvalidIdentifiers(t *testing.T) {
+	if _, err := parseVersion("v1.2.3+build.42"); err != nil {
+		t.Fatalf("valid SemVer build metadata was rejected: %v",err)
+	}
+	for _, invalid := range []string{"1.2.3-alpha..1","1.2.3-01","1.2.3+meta..x"} {
+		if _, err := parseVersion(invalid); err == nil {
+			t.Errorf("invalid SemVer %q was accepted",invalid)
+		}
+	}
+}
+
 func TestCheckReportsNewerPlatformReleaseAndChecksumAsset(t *testing.T) {
 	body:=releaseJSON("v1.2.0",false,false,"acme/RouteWeaver")
 	result,err:=check(context.Background(),"acme/RouteWeaver","1.1.0","linux","amd64",clientFor(body))
