@@ -266,9 +266,9 @@ func validateAssets(repository string, release Release) (map[string]ReleaseAsset
 		if err != nil || parsed.Scheme != "https" || parsed.Hostname() != "github.com" || parsed.User != nil || parsed.Fragment != "" || parsed.RawQuery != "" {
 			return nil, fmt.Errorf("asset %q has an unsafe download URL", asset.Name)
 		}
-		prefix := "/" + repository + "/releases/download/" + release.TagName + "/"
-		if !strings.HasPrefix(parsed.EscapedPath(), prefix) {
-			return nil, fmt.Errorf("asset %q URL does not belong to the selected GitHub release", asset.Name)
+		expectedPath := "/" + repository + "/releases/download/" + release.TagName + "/" + asset.Name
+		if parsed.EscapedPath() != expectedPath || (parsed.Port() != "" && parsed.Port() != "443") {
+			return nil, fmt.Errorf("asset %q URL does not exactly match the selected GitHub release asset", asset.Name)
 		}
 		result[asset.Name] = asset
 	}
@@ -282,7 +282,9 @@ func validateAssets(repository string, release Release) (map[string]ReleaseAsset
 
 func downloadAsset(ctx context.Context, client *http.Client, repository string, asset ReleaseAsset) ([]byte, error) {
 	parsed, _ := url.Parse(asset.BrowserDownloadURL)
-	if parsed.Hostname() != "github.com" || !strings.HasPrefix(parsed.EscapedPath(), "/"+repository+"/releases/download/") {
+	if parsed.Scheme != "https" || parsed.Hostname() != "github.com" ||
+		(parsed.Port() != "" && parsed.Port() != "443") ||
+		!strings.HasPrefix(parsed.EscapedPath(), "/"+repository+"/releases/download/") {
 		return nil, fmt.Errorf("asset URL is outside the expected GitHub repository")
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
@@ -324,7 +326,8 @@ func newHTTPClient() *http.Client {
 			default:
 				return fmt.Errorf("redirect to untrusted host %q was blocked", host)
 			}
-			if request.URL.Scheme != "https" || request.URL.User != nil || request.URL.Fragment != "" {
+			if request.URL.Scheme != "https" || request.URL.User != nil ||
+				request.URL.Fragment != "" || (request.URL.Port() != "" && request.URL.Port() != "443") {
 				return fmt.Errorf("unsafe GitHub redirect URL")
 			}
 			return nil
