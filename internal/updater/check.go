@@ -175,7 +175,7 @@ func newHTTPClient() *http.Client {
 				return fmt.Errorf("unsafe redirect URL")
 			}
 			switch strings.ToLower(request.URL.Hostname()) {
-			case "api.github.com":
+			case "api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com":
 				return nil
 			default:
 				return fmt.Errorf("redirect to untrusted host %q was blocked", request.URL.Hostname())
