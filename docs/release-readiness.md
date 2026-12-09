@@ -22,6 +22,7 @@
 - [x] Добавлены read-only inspect/diagnose/plan команды; диагностика собирает все известные блокеры, preview сохраняет неизвестные поля и отказывается перезаписывать unmanaged rules.
 - [x] Добавлен экспериментальный guarded apply-3xui: backup, повторная проверка текущего template, offline Xray validation, read-after-write, runtime state check и попытка rollback.
 - [x] Изолированный real-panel E2E на 3x-ui 3.12.0 + Xray-core 26.11.9: реальный API write/read-back и 13 live route assertions на доменах, IPv4/IPv6, UDP/443 и пересечениях приоритетов.
+- [x] Опциональный route-checks.json встроен в Apply transaction: preflight проверяет destinations/outbound tags, active routeTest выполняется после write/read-back, mismatch вызывает rollback; mock tests покрывают rollback, Run #51 подтвердил успешный путь на реальной панели.
 - [x] Raw upstream snapshots не попадают в публичные workflow artifacts или Release; workflow сохраняет их только в локальном состоянии runner для обработки.
 - [x] Команда `update` соблюдает per-source `update_interval`; unit tests проверяют новый, просроченный, актуальный и повреждённый source state.
 - [x] CI cross-build для шести целей и smoke-проверка структуры архивов/NOTICE.
@@ -38,7 +39,7 @@
 - [ ] Проверить негативные сценарии обновления: недоступный источник, пустой/повреждённый список, превышение порога изменений, внешний конфликт и сохранение последнего успешного bundle.
 - [ ] Выпустить тестовый prerelease через tag-triggered Release workflow, скачать реальные архивы, проверить опубликованный `SHA256SUMS` и запустить готовые бинарные файлы на целевых ОС.
 - [x] Сверить README, документацию установки, ограничения DNS, источники данных и deployment safety с фактическим поведением CLI.
-- [ ] Закрыть production-интеграцию Xray/3x-ui: guarded 3x-ui apply существует и прошёл E2E на одной закреплённой версии, но нужны матрица версий, автоматические route assertions внутри транзакции с rollback при несовпадении, проверка реального трафика и отдельный live deployment path для обычного Xray.
+- [ ] Закрыть production-интеграцию Xray/3x-ui: нужны матрица версий, real-panel negative E2E с несовпадающим route assertion и проверенным rollback, проверка реального трафика/DNS/QUIC и отдельный live deployment path для обычного Xray.
 - [x] Реализован CLI-путь получения последнего опубликованного routing-data Release через `download-data` с повторной локальной проверкой через `verify`.
 - [ ] Проверить загрузку на реальном опубликованном routing-data Release после включения лицензированных источников.
 - [ ] Проверить публичные/боевые DNS upstream, DoQ, QUIC sniffing, DNS leaks и реальное поведение IPOnDemand с внешним DNS. Уже проверены DNS UDP/TCP через локальные upstream, TCP/UDP outbound selection, IPv4/IPv6, UDP/443 и отсутствие DIRECT fallback при недоступном VPN на локальном Xray harness; полноценный QUIC handshake и реальные DNS-сценарии остаются открытыми.
@@ -53,7 +54,7 @@
 - `download-data` реализован и проверен на синтетических bundle в unit tests, но пока не прошёл проверку против реального опубликованного data Release: такого Release ещё нет, поскольку источники не активированы.
 - DNS-политика документирована, но RouteWeaver не генерирует полный DNS-блок Xray и не заменяет DNS-сервер.
 - `prepare-xray` для обычного Xray создаёт и проверяет staging, но сам не делает backup, live switch, reload/restart или автоматический rollback. Отдельный 3x-ui apply prototype ограничен совместимыми template и не считается production-ready.
-- 3x-ui stock template с дополнительными routing rules или private finalRules намеренно отклоняется; ручная миграция и согласование защиты обязательны. API не предоставляет compare-and-swap; routeTest проверяет выбор outbound, но не внешний трафик/IP/DNS/QUIC.
+- 3x-ui stock template с дополнительными routing rules или private finalRules намеренно отклоняется; ручная миграция и согласование защиты обязательны. API не предоставляет compare-and-swap; rollback после route assertion failure проверен mock API, но ещё не проверен negative E2E на реальной панели. routeTest проверяет выбор outbound, но не внешний трафик/IP/DNS/QUIC.
 - SHA256SUMS защищает от незаметного повреждения, но не заменяет подпись релиза и provenance/SBOM.
 
 ## Решение о выпуске
