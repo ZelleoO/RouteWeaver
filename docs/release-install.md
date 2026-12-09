@@ -66,7 +66,7 @@ routeweaver download-data ZelleoO/RouteWeaver .
 routeweaver verify .
 ```
 
-Команда выбирает последний опубликованный тег `routing-data-N`, а не последний Release вообще (поэтому публикация CLI `vX.Y.Z` не мешает обновлению данных). Она загружает только ожидаемые bundle-файлы с GitHub Releases, проверяет URL, размеры, `SHA256SUMS`, manifest и content-addressed hash. Сначала все файлы попадают во временный staging; `build/latest.json` переключается атомарно только после успешной проверки. При ошибке предыдущая успешная сборка остаётся активной. По умолчанию используется репозиторий `ZelleoO/RouteWeaver`; для форка можно указать `owner/repo` и отдельный каталог данных:
+Команда выбирает последний опубликованный тег `routing-data-N`, а не последний Release вообще (поэтому публикация CLI `vX.Y.Z` не мешает обновлению данных). Она загружает обязательные файлы bundle и только те GeoData assets, которые объявлены в manifest. Domain-only и IP-only наборы поддерживаются без фиктивного второго файла. Команда проверяет URL, размеры, `SHA256SUMS`, manifest и content-addressed hash. Сначала все файлы попадают во временный staging; `build/latest.json` переключается атомарно только после успешной проверки. При ошибке предыдущая успешная сборка остаётся активной. По умолчанию используется репозиторий `ZelleoO/RouteWeaver`; для форка можно указать `owner/repo` и отдельный каталог данных:
 
 ```bash
 routeweaver download-data owner/repo /var/lib/routeweaver
