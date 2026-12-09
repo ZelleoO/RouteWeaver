@@ -161,6 +161,55 @@ def run_cli(*args: str):
     return result.stdout.strip()
 
 
+def run_cli_expect_failure(*args: str):
+    env = os.environ.copy()
+    env["ROUTEWEAVER_3XUI_TOKEN"] = TOKEN
+    result = subprocess.run(
+        [str(ROUTEWEAVER), *args],
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=120,
+    )
+    if result.returncode == 0:
+        raise RuntimeError(f"RouteWeaver command unexpectedly succeeded ({args[0]})")
+    return result.stderr.strip() or result.stdout.strip()
+
+
+def route_test_snapshot(domain: str) -> dict:
+    obj = request("POST", "/panel/api/xray/routeTest", {
+        "inboundTag": "",
+        "domain": domain,
+        "ip": "",
+        "port": "443",
+        "network": "tcp",
+        "protocol": "",
+        "email": "",
+    })
+    if isinstance(obj, str):
+        obj = json.loads(obj)
+    if not isinstance(obj, dict) or not isinstance(obj.get("matched"), bool):
+        raise RuntimeError("3x-ui returned an invalid route baseline")
+    return {
+        "matched": obj["matched"],
+        "outboundTag": obj.get("outboundTag") or "",
+        "groupTags": obj.get("groupTags") or [],
+    }
+
+
+def verify_rollback_baseline(expected_template: tuple[dict, str], expected_route: dict):
+    observed_template = get_template()
+    if observed_template != expected_template:
+        raise RuntimeError("3x-ui template differs from the pre-apply backup after rollback")
+    status = request("GET", "/panel/api/server/status")
+    if status.get("xray", {}).get("state") != "running":
+        raise RuntimeError("Xray did not return to running state after route assertion rollback")
+    observed_route = route_test_snapshot("deny.example.net")
+    if observed_route != expected_route:
+        raise RuntimeError("active route decision differs from the pre-apply baseline after rollback")
+    print("PASS real-panel negative E2E: original template, runtime state and route baseline restored")
+
+
 def live_route_checks():
     # Overlaps deliberately verify precedence, not just category presence.
     return [
@@ -209,6 +258,8 @@ def main():
             wait_for_panel()
             ORIGINAL = get_template()
             prepare_compatible_test_template()
+            pre_apply_template = get_template()
+            rollback_route_baseline = route_test_snapshot("deny.example.net")
             run_cli(
                 "plan-3xui", BASE_URL, str(DATA_ROOT), str(PREVIEW)
             )
@@ -219,6 +270,25 @@ def main():
                 check[kind] = destination
                 checks.append(check)
             checks_path.write_text(json.dumps({"checks": checks}, indent=2), encoding="utf-8")
+
+            # Force an intentional live route mismatch on the disposable panel.
+            # The expected tag exists, so preflight passes and the transaction
+            # must reach active Xray routeTest, then restore the saved template.
+            bad_checks = json.loads(checks_path.read_text(encoding="utf-8"))
+            bad_checks["checks"][0]["expectedOutboundTag"] = "vpn-out"
+            bad_checks_path = pathlib.Path("/tmp/routeweaver-3xui-route-checks-negative.json")
+            bad_checks_path.write_text(json.dumps(bad_checks, indent=2), encoding="utf-8")
+            negative_output = run_cli_expect_failure(
+                "apply-3xui", "--confirm", BASE_URL, str(DATA_ROOT),
+                str(PREVIEW), str(XRAY_BINARY),
+                "/tmp/3x-ui-e2e/rollback-backup.json", str(bad_checks_path),
+            )
+            if "active Xray route assertion failed" not in negative_output:
+                raise RuntimeError("negative apply failed before the active route assertion stage")
+            if "original template restored and runtime state verified" not in negative_output:
+                raise RuntimeError("negative apply did not report a verified rollback")
+            verify_rollback_baseline(pre_apply_template, rollback_route_baseline)
+
             run_cli(
                 "apply-3xui", "--confirm", BASE_URL, str(DATA_ROOT),
                 str(PREVIEW), str(XRAY_BINARY), str(BACKUP), str(checks_path),
