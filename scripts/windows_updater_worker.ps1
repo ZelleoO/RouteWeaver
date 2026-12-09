@@ -5,9 +5,13 @@ param(
     [Parameter(Mandatory=$true)][string]$Staged,
     [Parameter(Mandatory=$true)][string]$Backup,
     [Parameter(Mandatory=$true)][string]$Result,
-    [Parameter(Mandatory=$true)][string]$HelperPidFile
+    [Parameter(Mandatory=$true)][string]$HelperPidFile,
+    [Parameter(Mandatory=$true)][string]$ReadyPath
 )
 $helper = Start-Process -FilePath $HelperPath -ArgumentList @(
-    $Action, [string]$PID, $Target, $Staged, $Backup, $Result
+    $Action, [string]$PID, $Target, $Staged, $Backup, $Result, $ReadyPath
 ) -PassThru -WindowStyle Hidden
 [System.IO.File]::WriteAllText($HelperPidFile, [string]$helper.Id)
+$deadline = (Get-Date).AddSeconds(10)
+while (!(Test-Path -LiteralPath $ReadyPath) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 50 }
+if (!(Test-Path -LiteralPath $ReadyPath)) { throw "Helper did not acquire the parent process handle" }
