@@ -230,6 +230,32 @@ func TestWriteArtifactsAllowsGeoIPOnlyWhenReferenced(t *testing.T) {
 	}
 }
 
+
+func TestVerifyLatestRejectsOversizedGeoDataBeforeReading(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true}
+	written, err := WriteArtifactsWithAssets(root, result, []byte(`{"routing":{}}`), []byte("site"), []byte("ip"))
+	if err != nil { t.Fatal(err) }
+	if err := os.Truncate(written.GeoSitePath, (512<<20)+1); err != nil { t.Fatal(err) }
+	sums, err := os.ReadFile(written.ChecksumsPath)
+	if err != nil { t.Fatal(err) }
+	lines := strings.Split(strings.TrimSpace(string(sums)), "\n")
+	found := false
+	for i, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[1] == "geosite.dat" {
+			lines[i] = strings.Repeat("0", 64) + "  geosite.dat"
+			found = true
+		}
+	}
+	if !found { t.Fatal("GeoSite checksum entry missing") }
+	if err := os.WriteFile(written.ChecksumsPath, []byte(strings.Join(lines, "\n")+"\n"), 0o640); err != nil { t.Fatal(err) }
+	err = VerifyLatest(root)
+	if err == nil || !strings.Contains(err.Error(), "exceeds 512 MiB size limit") {
+		t.Fatalf("expected oversized GeoData rejection before checksum read, got %v", err)
+	}
+}
+
 func TestVerifyLatestAcceptsAndDetectsTamperedRelease(t *testing.T) {
 	root := t.TempDir()
 	result := Result{Domains: map[string][]string{"blocked-domains": {"example.org"}}, Prefixes: map[string][]string{"blocked-ipv4": {"203.0.113.0/24"}}, CanPublish: true}
