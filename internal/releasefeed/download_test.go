@@ -203,6 +203,58 @@ func TestDownloadLatestRecoversAfterPointerPublicationFailure(t *testing.T) {
 	}
 }
 
+func TestDownloadLatestPreservesLKGWhenOptionalAssetDownloadFails(t *testing.T) {
+	goodAssets := makeTestAssets(t)
+	goodAPI := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", goodAssets)
+	root := t.TempDir()
+	if _, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(goodAPI, goodAssets)); err != nil {
+		t.Fatalf("install initial LKG: %v", err)
+	}
+	latestPath := filepath.Join(root, "build", "latest.json")
+	before, err := os.ReadFile(latestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newAssets := makeTestAssets(t)
+	newAPI := makeReleaseList(t, "acme/RouteWeaver", "routing-data-18", newAssets)
+	base := testClient(newAPI, newAssets)
+	failingClient := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Host == "github.com" && strings.HasSuffix(request.URL.Path, "/geoip.dat") {
+			return &http.Response{
+				StatusCode: http.StatusServiceUnavailable,
+				Status: "503 Service Unavailable",
+				Header: make(http.Header),
+				Body: io.NopCloser(strings.NewReader("temporarily unavailable")),
+				ContentLength: int64(len("temporarily unavailable")),
+				Request: request,
+			}, nil
+		}
+		return base.Transport.RoundTrip(request)
+	})}
+
+	if _, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, failingClient); err == nil || !strings.Contains(err.Error(), "download geoip.dat") {
+		t.Fatalf("expected optional GeoIP download failure, got: %v", err)
+	}
+	after, err := os.ReadFile(latestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("failed optional asset download changed the last-known-good pointer")
+	}
+	if err := aggregate.VerifyLatest(root); err != nil {
+		t.Fatalf("last-known-good bundle was damaged after optional asset failure: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "build", "releases"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("failed download left a partial release directory: got %d directories, want 1", len(entries))
+	}
+}
+
 func TestDownloadLatestPreservesExistingLastKnownGood(t *testing.T) {
 	goodAssets := makeTestAssets(t)
 	goodAPI := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", goodAssets)
