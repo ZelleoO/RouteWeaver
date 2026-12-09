@@ -8,6 +8,7 @@ as internal/routing.NormalizeDomain.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import re
 import sys
 import time
@@ -49,164 +50,14 @@ def is_domain(value: str) -> bool:
     value = value.lower().removesuffix(".")
     if not value or len(value) > 253 or "://" in value or any(c in value for c in "/*:@[]"):
         return False
-    if IPV4_RE.fullmatch(value):
-        return False
-    if not DOMAIN_RE.fullmatch(value):
-        return False
-    return all(len(label) <= 63 for label in value.split("."))
-
-
-def analyze(data: bytes) -> Audit:
-    if not data:
-        raise ValueError("feed is empty")
-    if len(data) > MAX_BYTES:
-        raise ValueError(f"feed exceeds {MAX_BYTES} byte limit")
     try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ValueError(f"feed is not valid UTF-8 (byte offset {exc.start})") from exc
-
-    seen: set[str] = set()
-    physical = data_lines = comments = blanks = duplicates = invalid = 0
-    ip_like = url_like = wildcard_like = 0
-    samples: list[str] = []
-    first_len = last_len = 0
-
-    for line_no, raw in enumerate(text.splitlines(), 1):
-        physical += 1
-        value = raw.strip()
-        if not value:
-            blanks += 1
-            continue
-        if value.startswith("#"):
-            comments += 1
-            continue
-        data_lines += 1
-        if data_lines == 1:
-            first_len = len(value)
-        last_len = len(value)
-        normalized = value.lower().removesuffix(".")
-        if "://" in value:
-            url_like += 1
-        elif "*" in value or "/" in value:
-            wildcard_like += 1
-        elif IPV4_RE.fullmatch(value) or ":" in value:
-            ip_like += 1
-
-        if any(ch.isspace() for ch in value) or not is_domain(value):
-            invalid += 1
-            if len(samples) < SAMPLE_LIMIT:
-                reason = "whitespace" if any(ch.isspace() for ch in value) else "not-plain-domain"
-                samples.append(f"line {line_no}: {reason} (length={len(value)})")
-            continue
-        if normalized in seen:
-            duplicates += 1
-        else:
-            seen.add(normalized)
-
-    if data_lines == 0:
-        raise ValueError("feed has no data records")
-    return Audit(
-        byte_count=len(data),
-        sha256=hashlib.sha256(data).hexdigest(),
-        physical_lines=physical,
-        data_lines=data_lines,
-        comments=comments,
-        blank_lines=blanks,
-        unique_domains=len(seen),
-        duplicates=duplicates,
-        invalid=invalid,
-        ip_like=ip_like,
-        url_like=url_like,
-        wildcard_like=wildcard_like,
-        first_record_length=first_len,
-        last_record_length=last_len,
-        invalid_samples=samples,
-    )
-
-
-class SameHostHTTPSRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        from urllib.parse import urlsplit
-        old = urlsplit(req.full_url)
-        new = urlsplit(newurl)
-        if (new.scheme != "https" or new.hostname != old.hostname
-                or new.username is not None or new.password is not None
-                or new.port not in (None, 443) or new.fragment):
-            raise urllib.error.HTTPError(newurl, code, "unsafe redirect rejected", headers, fp)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def fetch() -> tuple[bytes, str]:
-    opener = urllib.request.build_opener(SameHostHTTPSRedirect())
-    request = urllib.request.Request(
-        FEED_URL,
-        headers={"User-Agent": "RouteWeaver-read-only-source-audit/1.0", "Accept": "text/plain"},
-    )
-    last_error: Exception | None = None
-    for attempt in range(RETRIES + 1):
-        try:
-            with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
-                if response.geturl().startswith("https://") is False:
-                    raise ValueError("final response URL is not HTTPS")
-                length = response.headers.get("Content-Length")
-                if length and int(length) > MAX_BYTES:
-                    raise ValueError(f"Content-Length exceeds {MAX_BYTES} byte limit")
-                chunks = bytearray()
-                while True:
-                    chunk = response.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    chunks.extend(chunk)
-                    if len(chunks) > MAX_BYTES:
-                        raise ValueError(f"feed exceeds {MAX_BYTES} byte limit")
-                return bytes(chunks), response.headers.get("Content-Type", "unspecified")
-        except Exception as exc:  # noqa: BLE001 - report bounded network diagnostics.
-            last_error = exc
-            if attempt < RETRIES:
-                time.sleep(2 ** attempt)
-    raise RuntimeError(f"unable to fetch {FEED_URL} after {RETRIES + 1} attempts: {last_error}")
-
-
-def main() -> int:
-    try:
-        body, content_type = fetch()
-        result = analyze(body)
-    except Exception as exc:  # noqa: BLE001
-        print(f"ANTIFILTER AUDIT: FETCH/VALIDATION ERROR: {exc}", file=sys.stderr)
-        return 2
-
-    print("Antifilter domains.lst — read-only audit")
-    print(f"URL: {FEED_URL}")
-    print(f"Content-Type: {content_type}")
-    print(f"Bytes: {result.byte_count}")
-    print(f"SHA256: {result.sha256}")
-    print(f"Physical lines: {result.physical_lines}")
-    print(f"Data records: {result.data_lines}")
-    print(f"Unique valid domains: {result.unique_domains}")
-    print(f"Duplicates: {result.duplicates}")
-    print(f"Invalid records: {result.invalid}")
-    print(f"Blank/comment lines: {result.blank_lines}/{result.comments}")
-    print(f"IP-like/URL-like/wildcard-like records: {result.ip_like}/{result.url_like}/{result.wildcard_like}")
-    print(f"First/last record lengths: {result.first_record_length}/{result.last_record_length}")
-    if result.invalid_samples:
-        print("Invalid samples (values intentionally redacted):")
-        for sample in result.invalid_samples:
-            print(f"  - {sample}")
-
-    failures = []
-    if result.invalid:
-        failures.append(f"{result.invalid} records are not valid plain domains")
-    if result.unique_domains < MIN_UNIQUE:
-        failures.append(f"unique domain count {result.unique_domains} is below safeguard {MIN_UNIQUE}")
-    if result.duplicates:
-        print("NOTE: duplicates are counted and deduplicated for statistics.")
-    if failures:
-        print("AUDIT RESULT: REVIEW REQUIRED — " + "; ".join(failures))
-        return 1
-    print("AUDIT RESULT: STRUCTURE PASSED; legal redistribution remains unapproved.")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+        ipaddress.ip_address(value)
+        return False
+    except ValueError:
+        pass
+    for label in value.split("."):
+        if not label or len(label) > 63 or label.startswith("-") or label.endswith("-"):
+            return False
+        if not all(("a" <= ch <= "z") or ("0" <= ch <= "9") or ch == "-" for ch in label):
+            return False
+    return True
