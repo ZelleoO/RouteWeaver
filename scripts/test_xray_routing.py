@@ -186,7 +186,7 @@ def main() -> None:
     if len(sys.argv) != 4:
         fail("usage: test_xray_routing.py <xray-binary> <config.json> <asset-dir>")
     binary, config, assets = sys.argv[1:]
-    dns_stop, dns_counts, dns_lock, doh_cert, doh_process, doh_cert_dir = start_dns_servers()
+    dns_stop, dns_counts, dns_lock, doh_cert, doh_process, doh_cert_dir, doh_log = start_dns_servers()
     env = os.environ.copy()
     env["XRAY_LOCATION_ASSET"] = assets
     env["SSL_CERT_FILE"] = doh_cert
