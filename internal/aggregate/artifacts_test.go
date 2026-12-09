@@ -358,3 +358,67 @@ func TestWriteArtifactsDoesNotAdvanceLatestForCorruptExistingReleaseDirectory(t 
 		t.Fatalf("last-known-good release was not preserved: %v", err)
 	}
 }
+
+
+func TestWriteArtifactsRejectsSymlinkedReleaseDirectoryBeforeWriting(t *testing.T) {
+	root := t.TempDir()
+	first := Result{
+		Domains: map[string][]string{"force-vpn": {"first.example"}},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+	}
+	if _, err := WriteArtifacts(root, first); err != nil {
+		t.Fatalf("write initial last-known-good release: %v", err)
+	}
+	latestPath := filepath.Join(root, "build", "latest.json")
+	lastKnownGood, err := os.ReadFile(latestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := Result{
+		Domains: map[string][]string{"force-vpn": {"second.example"}},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+	}
+	secondArtifacts, err := WriteArtifacts(root, second)
+	if err != nil {
+		t.Fatalf("prepare second release fixture: %v", err)
+	}
+	if err := os.WriteFile(latestPath, lastKnownGood, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	releaseDir := filepath.Dir(secondArtifacts.ManifestPath)
+	outsideDir := filepath.Join(t.TempDir(), "outside-release")
+	if err := os.Rename(releaseDir, outsideDir); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(outsideDir, "sentinel.txt")
+	if err := os.WriteFile(sentinel, []byte("must remain untouched"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideDir, releaseDir); err != nil {
+		t.Skipf("symlink creation is unavailable on this platform: %v", err)
+	}
+
+	if _, err := WriteArtifacts(root, second); err == nil || !strings.Contains(err.Error(), "symlinks are not allowed") {
+		t.Fatalf("expected symlinked release directory to be rejected, got: %v", err)
+	}
+	got, err := os.ReadFile(sentinel)
+	if err != nil {
+		t.Fatalf("external sentinel was affected by publisher: %v", err)
+	}
+	if string(got) != "must remain untouched" {
+		t.Fatalf("external release directory was modified: %q", got)
+	}
+	after, err := os.ReadFile(latestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(lastKnownGood) {
+		t.Fatal("symlink rejection changed the last-known-good pointer")
+	}
+	if err := VerifyLatest(root); err != nil {
+		t.Fatalf("last-known-good release was not preserved: %v", err)
+	}
+}
