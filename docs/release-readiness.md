@@ -11,7 +11,8 @@
 - [x] End-to-end проверка `prepare-xray` на тестовой конфигурации и GeoData.
 - [x] Реальная проверка через закреплённый Xray-core для bundle с обоими GeoData-файлами, IP-only и domain-only; staging копирует только присутствующие файлы.
 - [x] Live routing integration через SOCKS5 на Xray-core v26.11.9: фактический выбор outbound для BLOCK, PRIVATE, Force VPN, Force Direct/domain-vs-IP, blocked domains, IPv4 и IPv6.
-- [x] TCP и UDP/443 routing assertions; недоступный VPN SOCKS endpoint не должен приводить к DIRECT fallback (см. `scripts/test_xray_routing.py` и `docs/xray-routing.md`).
+- [x] TCP и UDP/443 routing assertions; недоступный VPN SOCKS endpoint не должен приводить к DIRECT fallback.
+- [x] DNS UDP и DNS TCP через локальные контролируемые upstream: Xray IPOnDemand получает A-запись из blocked-ipv4 и выбирает VPN outbound.
 - [x] Сборка CLI для Windows amd64 в CI.
 - [x] Проверки качества источников: минимальный размер, резкое изменение, некорректные записи и last-known-good.
 - [x] Staging не изменяет live-конфигурацию Xray.
@@ -33,7 +34,7 @@
 - [ ] Закрыть требование интеграции с Xray/3x-ui: сейчас есть генерация Xray routing fragment и проверенный staging, но нет прямого API-адаптера 3x-ui и автоматического переключения production-конфигурации.
 - [x] Реализован CLI-путь получения последнего опубликованного routing-data Release через `download-data` с повторной локальной проверкой через `verify`.
 - [ ] Проверить загрузку на реальном опубликованном routing-data Release после включения лицензированных источников.
-- [ ] Проверить DNS UDP/TCP и внешние DNS upstream, DoH/DoT/DoQ, sniffing, DNS leaks и реальное поведение IPOnDemand с сетевым DNS. Уже проверены TCP/UDP outbound selection, IPv4/IPv6, UDP/443 и отсутствие DIRECT fallback при недоступном VPN на локальном Xray harness; полноценный QUIC handshake и реальные DNS-сценарии остаются открытыми.
+- [ ] Проверить публичные/боевые DNS upstream, DoH/DoT/DoQ, sniffing, DNS leaks и реальное поведение IPOnDemand с внешним DNS. Уже проверены DNS UDP/TCP через локальные upstream, TCP/UDP outbound selection, IPv4/IPv6, UDP/443 и отсутствие DIRECT fallback при недоступном VPN на локальном Xray harness; полноценный QUIC handshake и реальные DNS-сценарии остаются открытыми.
 - [ ] Убедиться, что в Release нет секретов, непроверенных сторонних данных или файлов рабочего состояния.
 - [ ] Только после прохождения проверок создать стабильный тег `v1.0.0`.
 
