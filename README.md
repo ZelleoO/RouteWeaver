@@ -109,6 +109,7 @@ go run ./cmd/routeweaver update config/sources.yaml . config/policy.yaml
 
 ## Документация
 
+- [Цель конечного продукта и критерии завершения](docs/product-goal-and-acceptance.md)
 - [Реестр источников и лицензии](docs/sources.md)
 - [Аудит происхождения и прав на распространение данных](docs/source-audit.md)
 - [Загрузка источников и исходные снимки](docs/fetcher-and-snapshots.md)
