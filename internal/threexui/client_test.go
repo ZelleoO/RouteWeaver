@@ -112,8 +112,6 @@ func TestGetXrayTemplateRejectsInvalidConfig(t *testing.T) {
 		{name: "invalid JSON", config: "{broken"},
 		{name: "array instead of object", config: "[]"},
 		{name: "missing outbounds", config: `{"inbounds":[]}`},
-		{name: "empty outbound tag", config: `{"outbounds":[{"tag":""}]}`},
-		{name: "duplicate outbound tag", config: `{"outbounds":[{"tag":"direct"},{"tag":"direct"}]}`},
 		{name: "invalid routing", config: `{"outbounds":[{"tag":"direct"}],"routing":[]}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -129,6 +127,27 @@ func TestGetXrayTemplateRejectsInvalidConfig(t *testing.T) {
 				t.Fatal("invalid panel config was accepted")
 			}
 		})
+	}
+}
+
+func TestGetXrayTemplatePreservesInvalidOutboundTagsForDiagnostics(t *testing.T) {
+	config := `{"outbounds":[{"tag":""},{"tag":"direct"},{"tag":"direct"}]}`
+	server, httpClient := newPanelServer(t, http.StatusOK, map[string]any{
+		"success": true, "obj": map[string]any{"xraySetting": config},
+	}, nil)
+	panel, err := NewClient(server.URL, "test-token", httpClient)
+	if err != nil { t.Fatal(err) }
+	template, err := panel.GetXrayTemplate(context.Background())
+	if err != nil { t.Fatalf("read-only diagnostics should receive structurally valid template: %v", err) }
+	findings, err := DiagnoseTemplate(template)
+	if err != nil { t.Fatal(err) }
+	codes := map[string]bool{}
+	for _, finding := range findings { codes[finding.Code] = true }
+	if !codes["OUTBOUND_TAG_MISSING"] || !codes["OUTBOUND_TAG_DUPLICATE"] {
+		t.Fatalf("missing outbound diagnostics: %#v", findings)
+	}
+	if _, err := BuildRoutingPreview(template, []byte(`{"routing":{"rules":[{"outboundTag":"direct"}]}}`)); err == nil {
+		t.Fatal("preview accepted invalid outbound tags")
 	}
 }
 
