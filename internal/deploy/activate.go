@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 const activationJournalName = ".routeweaver-activation.json"
@@ -65,8 +64,14 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir string, servic
 		return err
 	}
 	if err := service.Stop(ctx); err != nil {
-		_ = service.Start(ctx)
-		return fmt.Errorf("stop Xray service: %w", err)
+		startErr := service.Start(ctx)
+		if startErr == nil {
+			startErr = service.Health(ctx)
+		}
+		if startErr == nil {
+			_ = os.Remove(journalPath)
+		}
+		return errors.Join(fmt.Errorf("stop Xray service: %w", err), startErr)
 	}
 	if err := setPhase("stopped"); err != nil {
 		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("record stopped state: %w", err))
@@ -159,7 +164,9 @@ func restoreActivation(ctx context.Context, journalPath string, journal activati
 func rollbackActivation(ctx context.Context, journalPath string, journal activationJournal, service ServiceController) error {
 	var failures []error
 	if err := service.Stop(ctx); err != nil {
-		failures = append(failures, fmt.Errorf("stop Xray before rollback: %w", err))
+		journal.Phase = "rollback_failed"
+		_ = writeActivationJournal(journalPath, journal)
+		return fmt.Errorf("stop Xray before rollback; filesystem was left unchanged: %w", err)
 	}
 	activeExists := pathExists(journal.ActiveDir)
 	backupExists := pathExists(journal.BackupDir)
@@ -306,4 +313,3 @@ func pathExists(path string) bool {
 	return err == nil
 }
 
-var _ = strings.TrimSpace
