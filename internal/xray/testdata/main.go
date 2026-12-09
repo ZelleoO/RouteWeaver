@@ -76,7 +76,7 @@ func main() {
 		Inbounds: []map[string]any{
 			{"tag": "smoke-in", "listen": "127.0.0.1", "port": 10808, "protocol": "socks", "settings": map[string]any{"auth": "noauth", "udp": true}},
 		},
-		DNS: map[string]any{"hosts": map[string]string{"direct.routeweaver.net": "100.64.1.1", "geo.routeweaver.net": "100.64.1.1", "unmatched.routeweaver.net": "1.1.1.1"}},
+		DNS: map[string]any{"queryStrategy": "UseIPv4", "servers": []map[string]any{{"address": "127.0.0.1", "port": 5353, "domains": []string{"dns-udp.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}, {"address": "tcp://127.0.0.1:5353", "domains": []string{"dns-tcp.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}}, "hosts": map[string]string{"direct.routeweaver.net": "100.64.1.1", "geo.routeweaver.net": "100.64.1.1", "unmatched.routeweaver.net": "1.1.1.1"}},
 		Outbounds: []map[string]any{
 			{"tag": "direct-out", "protocol": "freedom", "settings": map[string]any{}},
 			{"tag": "vpn-out", "protocol": "socks", "settings": map[string]any{"servers": []map[string]any{{"address": "127.0.0.1", "port": 1}}}},
