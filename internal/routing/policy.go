@@ -46,6 +46,60 @@ type Policy struct {
 	GeoBlockedPrefixes  []netip.Prefix
 }
 
+var privateDomainSuffixes = []string{
+	"lan", "localdomain", "example", "invalid", "localhost",
+	"test", "local", "home.arpa", "internal",
+}
+
+const privateDotlessDomainPattern = "regexp:^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+
+// PrivateDomainPatterns returns the Xray matchers used for local/private names.
+// Keep this list in the policy package so Explain and generated Xray rules agree.
+func PrivateDomainPatterns() []string {
+	patterns := make([]string, 0, len(privateDomainSuffixes)+1)
+	for _, suffix := range privateDomainSuffixes {
+		patterns = append(patterns, "domain:"+suffix)
+	}
+	return append(patterns, privateDotlessDomainPattern)
+}
+
+// IsPrivateDomain reports whether a normalized DNS name matches the local/private
+// domain rules emitted by the Xray generator.
+func IsPrivateDomain(domain string) bool {
+	name, err := NormalizeDomain(domain)
+	if err != nil {
+		return false
+	}
+	if !strings.Contains(name, ".") && matchesDotlessHostname(name) {
+		return true
+	}
+	for _, suffix := range privateDomainSuffixes {
+		if name == suffix || strings.HasSuffix(name, "."+suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesDotlessHostname(name string) bool {
+	if len(name) < 1 || len(name) > 63 || name[0] < 'a' || name[0] > 'z' {
+		return false
+	}
+	last := name[len(name)-1]
+	if last < 'a' || last > 'z' {
+		if last < '0' || last > '9' {
+			return false
+		}
+	}
+	for i := 1; i < len(name)-1; i++ {
+		ch := name[i]
+		if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '-' {
+			return false
+		}
+	}
+	return true
+}
+
 func (p Policy) DecideDomain(domain string) (Decision, bool) {
 	name, err := NormalizeDomain(domain)
 	if err != nil {
@@ -53,6 +107,9 @@ func (p Policy) DecideDomain(domain string) (Decision, bool) {
 	}
 	if matched, ok := matchDomain(p.BlockedDomains, name); ok {
 		return Decision{Action: ActionBlock, Category: CategoryBlocked, Matched: matched, Reason: "user deny rule has highest priority"}, true
+	}
+	if IsPrivateDomain(name) {
+		return Decision{Action: ActionDirect, Category: CategoryPrivate, Matched: name, Reason: "local or special-use domain is kept DIRECT"}, true
 	}
 	if matched, ok := matchDomain(p.ForceVPNDomains, name); ok {
 		return Decision{Action: ActionVPN, Category: CategoryForceVPN, Matched: matched, Reason: "explicit Force VPN rule"}, true
