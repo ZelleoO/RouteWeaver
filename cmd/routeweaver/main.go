@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
-	"strings"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
