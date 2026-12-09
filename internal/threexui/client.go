@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"net/url"
 	"path"
 	"strings"
 	"time"
@@ -16,9 +15,9 @@ import (
 
 const maxResponseBytes = 4 << 20
 
-// Client reads the Xray template from a 3x-ui panel. The first adapter
-// milestone is deliberately read-only; no method in this package writes
-// configuration or restarts Xray.
+// Client communicates with the documented 3x-ui Xray settings API. Mutating
+// methods are low-level primitives; Apply wraps them in backup, verification,
+// runtime health checks, and rollback.
 type Client struct {
 	baseURL *url.URL
 	token   string
