@@ -148,7 +148,7 @@ func main() {
 		if err != nil { fail(err) }
 		destination := os.Args[4]
 		request := threexui.RouteTestRequest{Port:443,Network:"tcp"}
-		if os.Args[3] == "domain" { request.Domain = destination } else if os.Args[3] == "ip" { request.IP = destination } else { fail(errors.New("destination type must be domain or ip")) }
+		if os.Args[3] == "domain" { request.Domain = destination } else if os.Args[3] == "ip" { if _, parseErr := netip.ParseAddr(destination); parseErr != nil { fail(errors.New("destination is not a valid IP address")) }; request.IP = destination } else { fail(errors.New("destination type must be domain or ip")) }
 		if len(os.Args) >= 7 { request.Network = os.Args[6] }
 		if len(os.Args) == 8 {
 			port, parseErr := strconv.Atoi(os.Args[7])
@@ -166,7 +166,7 @@ func main() {
 			if len(template.OutboundTags) == 0 { fail(errors.New("panel template has no default outbound")) }
 			selected = template.OutboundTags[0]
 		}
-		fmt.Printf("Live Xray decision: %s; matched rule: %t; balancers: %s\\n", selected, result.Matched, strings.Join(result.GroupTags, ", "))
+		fmt.Printf("Live Xray decision: %s; matched rule: %t; balancers: %s\n", selected, result.Matched, strings.Join(result.GroupTags, ", "))
 		if selected != os.Args[5] { fail(fmt.Errorf("expected outbound %q, got %q", os.Args[5], selected)) }
 		fmt.Println("OK: active Xray router selected the expected outbound. No traffic was sent to the destination.")
 	case "inspect-3xui":
