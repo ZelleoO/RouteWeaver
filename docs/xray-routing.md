@@ -76,13 +76,15 @@ CI скачивает официальный архив Xray-core v26.11.9, пр
 CI дополнительно запускает закреплённый Xray-core как реальный локальный SOCKS5 proxy и отправляет через него TCP- и UDP-запросы. Тест проверяет выбранный outbound по фактическим debug-логам Xray, а не только по порядку JSON-правил.
 
 Проверяемые сценарии:
-- blocked домен → BLOCK;
+- blocked домен, пересекающийся с Force VPN, → BLOCK;
+- blocked IPv4 и IPv6, в том числе пересекающиеся с географическим IPv6-списком, → BLOCK;
 - PRIVATE hostname, даже если он одновременно включён в Force VPN → DIRECT;
-- Force VPN домен → VPN;
+- Force VPN домен, пересекающийся с Force Direct, → VPN;
 - Force Direct домен, DNS host которого входит в blocked-ipv4, → DIRECT;
 - географически заблокированный домен → VPN;
 - сырой IPv4 из blocked-ipv4 → VPN;
 - сырой IPv6 из blocked-ipv6 → VPN;
+- неизвестный домен с разрешённым DNS-ответом вне списков → DIRECT по умолчанию;
 - UDP/443: Force Direct против IP-списка, географический домен и сырой IPv4;
 - VPN outbound намеренно настроен на недоступный локальный SOCKS endpoint: выбранный маршрут остаётся VPN, автоматического перехода на DIRECT нет.
 
