@@ -124,7 +124,7 @@ def main() -> None:
                     process,
                     all_logs,
                 )
-            print(f"PASS: {description} -> {expected} (no DIRECT fallback)")
+            print(f"PASS: {description} -> {expected}")
 
         udp_cases = [
             ("direct.routeweaver.net", "direct-out", "UDP/443 Force Direct beats blocked-ipv4 after DNS"),
@@ -179,6 +179,12 @@ def main() -> None:
                 fail(
                     f"{description}: expected UDP outbound {expected!r} for {destination}, "
                     "but Xray did not log the expected UDP detour",
+                    process,
+                    all_logs,
+                )
+            if expected == "vpn-out" and any("taking detour [direct-out]" in line and "udp:" in line.lower() for line in new_logs):
+                fail(
+                    f"{description}: unavailable VPN must not fall back to DIRECT for UDP",
                     process,
                     all_logs,
                 )
