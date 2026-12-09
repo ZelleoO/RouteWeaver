@@ -84,6 +84,23 @@ func TestNewestDataReleaseSkipsCLIAndPrereleaseTags(t *testing.T) {
 	}
 }
 
+func TestNewestDataReleaseOrdersWorkflowAttempts(t *testing.T) {
+	selected, err := newestDataRelease([]Release{
+		{TagName: "routing-data-48250608406-1"},
+		{TagName: "routing-data-48250608406-2"},
+		{TagName: "routing-data-48250608405-9"},
+		{TagName: "routing-data-48250608407-1"},
+		{TagName: "routing-data-48250608408-0"},
+		{TagName: "routing-data-invalid-3"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selected.TagName != "routing-data-48250608407-1" {
+		t.Fatalf("selected %q, want latest valid workflow run", selected.TagName)
+	}
+}
+
 func TestValidateAssetsRejectsUntrustedURL(t *testing.T) {
 	tests := []struct {
 		name string
