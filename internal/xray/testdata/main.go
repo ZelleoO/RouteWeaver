@@ -75,7 +75,7 @@ func main() {
 	}{
 		Inbounds: []map[string]any{
 			{"tag": "smoke-in", "listen": "127.0.0.1", "port": 10808, "protocol": "socks", "settings": map[string]any{"auth": "noauth", "udp": true}},
-			{"tag": "sniff-in", "listen": "127.0.0.1", "port": 10809, "protocol": "dokodemo-door", "settings": map[string]any{"network": "tcp", "address": "1.1.1.1", "port": 443}, "sniffing": map[string]any{"enabled": true, "destOverride": []string{"tls"}, "routeOnly": true}},
+			{"tag": "sniff-in", "listen": "127.0.0.1", "port": 10809, "protocol": "dokodemo-door", "settings": map[string]any{"network": "tcp", "address": "1.1.1.1", "port": 443}, "sniffing": map[string]any{"enabled": true, "destOverride": []string{"tls", "http"}, "routeOnly": true}},
 		},
 		DNS: map[string]any{"queryStrategy": "UseIPv4", "servers": []map[string]any{{"address": "127.0.0.1", "port": 5353, "domains": []string{"dns-udp.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}, {"address": "tcp://127.0.0.1:5353", "domains": []string{"dns-tcp.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}, {"address": "https://localhost:8443/dns-query", "domains": []string{"dns-doh.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}, {"address": "tls://localhost:8853", "domains": []string{"dns-dot.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}}, "hosts": map[string]string{"direct.routeweaver.net": "100.64.1.1", "geo.routeweaver.net": "100.64.1.1", "unmatched.routeweaver.net": "1.1.1.1"}},
 		Outbounds: []map[string]any{
