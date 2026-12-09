@@ -30,13 +30,13 @@ func TestDownloadLatestVerifiesAndPublishesBundle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("downloadLatest failed: %v", err)
 	}
-	if result.Tag != "routing-data-17" || result.Files != len(requiredAssets) {
+	if result.Tag != "routing-data-17" || result.Files != len(assets) {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 	if err := aggregate.VerifyLatest(root); err != nil {
 		t.Fatalf("downloaded bundle did not pass verification: %v", err)
 	}
-	for _, name := range requiredAssets {
+	for name := range assets {
 		path := filepath.Join(root, "build", "releases", result.BundleSHA256, name)
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("asset %s was not published: %v", name, err)
@@ -183,8 +183,12 @@ func makeReleaseList(t *testing.T, repository, tag string, assets map[string][]b
 
 func releaseWithAssets(repository, tag string, assets map[string][]byte) Release {
 	release := Release{TagName: tag}
-	for _, name := range requiredAssets {
-		data := assets[name]
+	names := append(append([]string(nil), requiredAssets...), optionalAssets...)
+	for _, name := range names {
+		data, exists := assets[name]
+		if !exists {
+			continue
+		}
 		release.Assets = append(release.Assets, ReleaseAsset{
 			Name: name,
 			Size: int64(len(data)),
@@ -294,5 +298,60 @@ func TestHTTPClientRedirectPolicy(t *testing.T) {
 	}
 	if err := client.CheckRedirect(nonstandardPort, nil); err == nil {
 		t.Fatal("redirect to a nonstandard HTTPS port was accepted")
+	}
+}
+
+
+func makeIPOnlyTestAssets(t *testing.T) map[string][]byte {
+	t.Helper()
+	root := t.TempDir()
+	result := aggregate.Result{
+		Prefixes: map[string][]string{"blocked-ipv4": {"203.0.113.0/24"}},
+		CanPublish: true,
+	}
+	routing := []byte(`{"routing":{"rules":[{"ip":["geoip:ROUTEWEAVER_BLOCKED_IPV4"]}]}}`)
+	written, err := aggregate.WriteArtifactsWithAssets(root, result, routing, nil, []byte("geoip-test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string]string{
+		"aggregation.json": written.AggregationPath,
+		"conflicts.json": filepath.Join(filepath.Dir(written.ManifestPath), "conflicts.json"),
+		"manifest.json": written.ManifestPath,
+		"xray-routing.json": written.XrayRoutingPath,
+		"geoip.dat": written.GeoIPPath,
+		"SHA256SUMS": written.ChecksumsPath,
+	}
+	assets := make(map[string][]byte, len(paths))
+	for name, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read fixture asset %s: %v", name, err)
+		}
+		assets[name] = data
+	}
+	return assets
+}
+
+func TestDownloadLatestSupportsIPOnlyBundle(t *testing.T) {
+	assets := makeIPOnlyTestAssets(t)
+	apiBody := makeReleaseList(t, "acme/RouteWeaver", "routing-data-21", assets)
+	root := t.TempDir()
+	result, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(apiBody, assets))
+	if err != nil {
+		t.Fatalf("IP-only bundle download failed: %v", err)
+	}
+	if result.Files != len(assets) {
+		t.Fatalf("downloaded %d files, want %d", result.Files, len(assets))
+	}
+	releaseDir := filepath.Join(root, "build", "releases", result.BundleSHA256)
+	if _, err := os.Stat(filepath.Join(releaseDir, "geoip.dat")); err != nil {
+		t.Fatalf("GeoIP asset was not downloaded: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(releaseDir, "geosite.dat")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected GeoSite asset in IP-only bundle: %v", err)
+	}
+	if err := aggregate.VerifyLatest(root); err != nil {
+		t.Fatalf("IP-only bundle failed verification: %v", err)
 	}
 }
