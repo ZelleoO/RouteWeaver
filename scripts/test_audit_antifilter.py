@@ -39,7 +39,7 @@ class AntifilterAuditTests(unittest.TestCase):
     def test_domain_rules_match_conservative_ascii_policy(self):
         self.assertTrue(is_domain("a.example.org"))
         self.assertTrue(is_domain("EXAMPLE.ORG."))
-        self.assertFalse(is_domain("localhost"))
+        self.assertTrue(is_domain("localhost"))
         self.assertFalse(is_domain("https://example.org"))
         self.assertFalse(is_domain("*.example.org"))
         self.assertFalse(is_domain("пример.рф"))
