@@ -67,6 +67,10 @@ func ApplyWithRouteAssertions(ctx context.Context, client *Client, desired Templ
 	if len(assertions) > 0 && initialState != "running" {
 		return ApplyResult{}, errors.New("live route assertions require Xray to be running before apply")
 	}
+	baseline, err := CaptureRouteBaseline(ctx, client, assertions)
+	if err != nil {
+		return ApplyResult{}, fmt.Errorf("route baseline preflight: %w", err)
+	}
 
 	backup, err := makeBackup(before)
 	if err != nil { return ApplyResult{}, err }
@@ -92,20 +96,20 @@ func ApplyWithRouteAssertions(ctx context.Context, client *Client, desired Templ
 		// Even if the target template is visible, a failed API response may
 		// mean the panel could not restart/reconcile Xray. Prefer restoring
 		// the known-good template over claiming a successful deployment.
-		return result, rollback(ctx, client, before, initialState, absoluteBackup, "3x-ui update API reported failure or an uncertain outcome")
+		return result, rollback(ctx, client, before, initialState, absoluteBackup, "3x-ui update API reported failure or an uncertain outcome", baseline)
 	}
 	observed, err := waitForTemplate(ctx, client, desired, before)
 	if err != nil {
-		return result, rollback(ctx, client, before, initialState, absoluteBackup, "cannot verify the applied template")
+		return result, rollback(ctx, client, before, initialState, absoluteBackup, "cannot verify the applied template", baseline)
 	}
 	if observed != "desired" {
-		return result, rollback(ctx, client, before, initialState, absoluteBackup, "panel did not retain the requested template")
+		return result, rollback(ctx, client, before, initialState, absoluteBackup, "panel did not retain the requested template", baseline)
 	}
 	if err := waitForRuntimeState(ctx, client, initialState); err != nil {
-		return result, rollback(ctx, client, before, initialState, absoluteBackup, "Xray runtime health check failed")
+		return result, rollback(ctx, client, before, initialState, absoluteBackup, "Xray runtime health check failed", baseline)
 	}
 	if err := VerifyRouteAssertions(ctx, client, assertions); err != nil {
-		return result, rollback(ctx, client, before, initialState, absoluteBackup, "active Xray route assertion failed: "+err.Error())
+		return result, rollback(ctx, client, before, initialState, absoluteBackup, "active Xray route assertion failed: "+err.Error(), baseline)
 	}
 	result.RuntimeState = initialState
 	return result, nil
@@ -203,7 +207,7 @@ func waitForRuntimeState(ctx context.Context, client *Client, expected string) e
 	}
 }
 
-func rollback(ctx context.Context, client *Client, original Template, expectedState, backupPath, reason string) error {
+func rollback(ctx context.Context, client *Client, original Template, expectedState, backupPath, reason string, baseline []RouteBaseline) error {
 	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyTimeout)
 	defer cancel()
 	// The write may have succeeded despite a lost response. Verify state
@@ -216,5 +220,8 @@ func rollback(ctx context.Context, client *Client, original Template, expectedSt
 	if healthErr := waitForRuntimeState(rollbackCtx, client, expectedState); healthErr != nil {
 		return fmt.Errorf("%s; original template restored but Xray health could not be confirmed; backup at %s", reason, backupPath)
 	}
-	return fmt.Errorf("%s; original template restored and runtime state verified; backup retained at %s", reason, backupPath)
+	if routeErr := VerifyRouteBaseline(rollbackCtx, client, baseline); routeErr != nil {
+		return fmt.Errorf("%s; original template and runtime restored but route baseline could not be verified: %v; backup at %s", reason, routeErr, backupPath)
+	}
+	return fmt.Errorf("%s; original template, runtime state and route baseline verified; backup retained at %s", reason, backupPath)
 }
