@@ -92,3 +92,39 @@ func TestRecoverActivationRejectsJournalPathEscape(t *testing.T) {
 	if err := writeActivationJournal(filepath.Join(parent, activationJournalName), journal); err != nil { t.Fatal(err) }
 	if err := RecoverActivation(context.Background(), parent, &fakeService{}); err == nil { t.Fatal("journal path escape was accepted") }
 }
+
+
+func TestActivateDoesNotSwitchFilesWhenServiceCannotStop(t *testing.T) {
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "old")
+	makeActivationBundle(t, stage, "new")
+	service := &fakeService{stopErr: errors.New("stop refused")}
+	if err := Activate(context.Background(), active, stage, backup, service); err == nil {
+		t.Fatal("expected service stop failure")
+	}
+	got, err := os.ReadFile(filepath.Join(active, "config.json"))
+	if err != nil { t.Fatal(err) }
+	if string(got) != "old" { t.Fatalf("active config changed while service could not stop: %q", got) }
+	if _, err := os.Stat(backup); !os.IsNotExist(err) { t.Fatalf("backup should not have been created: %v", err) }
+	if service.starts != 1 || service.health != 1 { t.Fatalf("service was not restored after stop refusal: %+v", service) }
+	if _, err := os.Lstat(filepath.Join(parent, activationJournalName)); !os.IsNotExist(err) {
+		t.Fatalf("journal should be removed after successful service recovery: %v", err)
+	}
+}
+
+func TestActivateRejectsSymlinkedGeoDataAsset(t *testing.T) {
+	if os.PathSeparator == '\\\\' { t.Skip("symlink creation may require elevated privileges on Windows") }
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "old")
+	makeActivationBundle(t, stage, "new")
+	outside := filepath.Join(parent, "outside.dat")
+	if err := os.WriteFile(outside, []byte("external"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.Symlink(outside, filepath.Join(stage, "assets", "geoip.dat")); err != nil { t.Fatal(err) }
+	service := &fakeService{}
+	if err := Activate(context.Background(), active, stage, backup, service); err == nil {
+		t.Fatal("symlinked GeoData asset was accepted")
+	}
+	if service.stops != 0 { t.Fatal("service was stopped despite unsafe staging bundle") }
+}
