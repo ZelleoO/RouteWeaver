@@ -142,32 +142,3 @@ func TestGenerateRoutingCanRouteDNSDirect(t *testing.T) {
 	if err := json.Unmarshal(encoded, &fragment); err != nil { t.Fatal(err) }
 	if fragment.Routing.Rules[0].OutboundTag != "direct-out" { t.Fatalf("DNS route = %q, want direct-out", fragment.Routing.Rules[0].OutboundTag) }
 }
-
-func TestGenerateRoutingAddsDNSConfigAndHighestPriorityRoute(t *testing.T) {
-	policy := testPolicy()
-	policy.DNS = &config.DNSPolicy{
-		Route: "vpn", Tag: "routeweaver-dns", QueryStrategy: "UseIP",
-		Servers: []config.DNSServer{{Address: "https://1.1.1.1/dns-query", TimeoutMS: 4000}},
-	}
-	encoded, err := GenerateRouting(policy, aggregate.Result{CanPublish: true})
-	if err != nil { t.Fatal(err) }
-	var fragment RoutingFragment
-	if err := json.Unmarshal(encoded, &fragment); err != nil { t.Fatal(err) }
-	if fragment.DNS == nil || fragment.DNS.Tag != "routeweaver-dns" || len(fragment.DNS.Servers) != 1 { t.Fatalf("unexpected DNS config: %+v", fragment.DNS) }
-	if len(fragment.Routing.Rules) == 0 { t.Fatal("DNS routing rule is missing") }
-	first := fragment.Routing.Rules[0]
-	if first.RuleTag != "rw-dns-upstream" || len(first.InboundTag) != 1 || first.InboundTag[0] != "routeweaver-dns" || first.OutboundTag != "exit-out" {
-		t.Fatalf("DNS upstream must be routed through VPN before user rules: %+v", first)
-	}
-	if fragment.DNSReplaceExisting { t.Fatal("DNS replacement must default to false") }
-}
-
-func TestGenerateRoutingCanRouteDNSDirect(t *testing.T) {
-	policy := testPolicy()
-	policy.DNS = &config.DNSPolicy{Route: "direct", Tag: "rw-dns", Servers: []config.DNSServer{{Address: "1.1.1.1"}}}
-	encoded, err := GenerateRouting(policy, aggregate.Result{CanPublish: true})
-	if err != nil { t.Fatal(err) }
-	var fragment RoutingFragment
-	if err := json.Unmarshal(encoded, &fragment); err != nil { t.Fatal(err) }
-	if fragment.Routing.Rules[0].OutboundTag != "direct-out" { t.Fatalf("DNS route = %q, want direct-out", fragment.Routing.Rules[0].OutboundTag) }
-}

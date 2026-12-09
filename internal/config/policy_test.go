@@ -74,17 +74,3 @@ func TestDecodePolicyRejectsDoQThatBypassesRouting(t *testing.T) {
 		t.Fatalf("expected routed DoQ rejection, got %v", err)
 	}
 }
-
-func TestDecodePolicyDNSPolicy(t *testing.T) {
-	input := validPolicy + "\ndns:\n  route: vpn\n  tag: routeweaver-dns\n  query_strategy: UseIP\n  servers:\n    - address: \"https://1.1.1.1/dns-query\"\n      timeout_ms: 4000\n"
-	got, err := DecodePolicy(strings.NewReader(input))
-	if err != nil { t.Fatalf("valid DNS policy rejected: %v", err) }
-	if got.DNS == nil || got.DNS.Route != "vpn" || got.DNS.Tag != "routeweaver-dns" { t.Fatalf("unexpected DNS policy: %+v", got.DNS) }
-}
-
-func TestDecodePolicyRejectsDoQThatBypassesRouting(t *testing.T) {
-	input := validPolicy + "\ndns:\n  route: vpn\n  tag: routeweaver-dns\n  servers:\n    - address: \"quic+local://dns.example\"\n"
-	if _, err := DecodePolicy(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "DoQ is not supported") {
-		t.Fatalf("expected routed DoQ rejection, got %v", err)
-	}
-}
