@@ -124,7 +124,7 @@ RouteWeaver управляет политикой, списками, генер�
 - [ ] Тестовый prerelease с реальными архивами и проверкой контрольных сумм.
 - [ ] Установка/первый запуск с минимальным числом ручных шагов.
 - [x] Команда `update-check`: проверка последнего стабильного Release, SemVer и наличия platform archive + SHA256SUMS.
-- [ ] Безопасный self-update с проверкой целостности, атомарной заменой и восстановлением.
+- [ ] Безопасный self-update с проверкой целостности, атомарной заменой и восстановлением. Реализована первая часть для Linux/macOS (`self-update`, SHA256SUMS verification, atomic replace, `.previous`, `rollback-self-update`); Windows helper, prerelease smoke и целевая OS matrix ещё не закрыты.
 - [ ] Проверка установщика/обновления на Windows 10/11 и поддерживаемых Linux-системах.
 
 ### Этап D — Полная интеграция и deployment
