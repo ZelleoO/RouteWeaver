@@ -13,27 +13,14 @@ import (
 	"time"
 )
 
-func TestParentProcessHold(t *testing.T) {
-	if os.Getenv("ROUTEWEAVER_TEST_PARENT") != "1" { return }
-	select {}
-}
-
-func TestRunHelperSubprocess(t *testing.T) {
-	raw := os.Getenv("ROUTEWEAVER_TEST_HELPER_ARGS")
-	if raw == "" { return }
-	fmt.Fprintln(os.Stderr, "helper subprocess: entering Run")
-	if err := Run(strings.Split(raw, "\n")); err != nil {
-		fmt.Fprintln(os.Stderr, "helper subprocess Run failed:", err)
-		os.Exit(2)
-	}
-	fmt.Fprintln(os.Stderr, "helper subprocess: Run completed")
-	os.Exit(0)
-}
-
 func startHeldParent(t *testing.T) *exec.Cmd {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestParentProcessHold$")
-	cmd.Env = append(os.Environ(), "ROUTEWEAVER_TEST_PARENT=1")
+	// Use a separate OS process rather than another Go test process. The
+	// helper must observe a process handle that remains signaled only after
+	// this process is explicitly terminated by the test.
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 120")
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil { t.Fatalf("start held parent: %v", err) }
 	return cmd
 }
