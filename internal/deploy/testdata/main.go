@@ -43,16 +43,16 @@ func main() {
 		policy.Private = config.PrivateNetworks{IPv4: []string{"10.0.0.0/8"}, IPv6: []string{"fc00::/7"}}
 		result.Domains = map[string][]string{
 			"blocked": {"deny.example.net"},
-			"force-vpn": {"vpn.example.net"},
-			"force-direct": {"direct.example.net"},
-			"blocked-domains": {"geo.example.net"},
+			"force-vpn": {"deny.example.net", "vpn.example.net"},
+			"force-direct": {"deny.example.net", "vpn.example.net", "direct.example.net"},
+			"blocked-domains": {"deny.example.net", "vpn.example.net", "direct.example.net", "geo.example.net"},
 		}
 		result.Prefixes = map[string][]string{
-			"blocked": {"198.51.100.0/24"},
-			"force-vpn": {"203.0.113.0/24"},
-			"force-direct": {"192.0.2.0/24"},
-			"blocked-ipv4": {"100.64.0.0/10"},
-			"blocked-ipv6": {"2001:db8::/32"},
+			"blocked": {"198.51.100.0/24", "10.42.0.0/16"},
+			"force-vpn": {"198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32", "fc00::/7"},
+			"force-direct": {"203.0.113.0/24", "192.0.2.0/24"},
+			"blocked-ipv4": {"100.64.0.0/10", "192.0.2.0/24"},
+			"blocked-ipv6": {"2001:db8::/32", "fc00::/7"},
 		}
 		private = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fc00::/7")}
 	case "ip-only":
