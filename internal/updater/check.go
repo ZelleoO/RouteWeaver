@@ -166,7 +166,7 @@ func validateAssetURL(repository, tag string, asset Asset) (string, error) {
 
 func newHTTPClient() *http.Client {
 	return &http.Client{
-		Timeout: 20 * time.Second,
+		Timeout: 2 * time.Minute,
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if len(via) > 5 {
 				return fmt.Errorf("GitHub API exceeded redirect limit")
