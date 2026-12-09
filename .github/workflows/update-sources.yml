@@ -77,7 +77,7 @@ jobs:
           if [ "$status" -ne 0 ]; then
             exit "$status"
           fi
-          if grep -q '^WARNING: source .*reusing previous successful data:' /tmp/routeweaver-update.log; then
+          if grep -q '^ROUTEWEAVER_SOURCE_FALLBACK source=' /tmp/routeweaver-update.log; then
             echo "stale=true" >> "$GITHUB_OUTPUT"
             echo "At least one source reused Last Known Good data; no new routing-data release will be published."
             exit 0
