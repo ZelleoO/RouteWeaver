@@ -134,3 +134,32 @@ routeweaver plan-3xui https://panel.example.com/<panel-path> /var/lib/routeweave
 **Внимание:** preview содержит полный Xray config и потенциально чувствительные данные клиентов. На Linux сохраняйте его в каталоге с ограниченным доступом. На Windows ACL файла наследуется от родительского каталога — используйте каталог с заранее ограниченными ACL. Не прикладывайте preview к issue, PR или публичным artifacts.
 
 Следующий этап — независимая проверка preview тем же Xray binary/версией панели, затем разработка backup/apply/health-check/rollback. До завершения этого этапа интеграция остаётся read-only.
+
+
+## Третий этап: offline validation полного preview через Xray-core
+
+Добавлена команда:
+
+```bash
+routeweaver validate-3xui-preview /var/lib/routeweaver ./protected/routeweaver-preview.json /usr/local/bin/xray
+```
+
+Команда:
+- проверяет целостность последнего локального routing-data bundle;
+- читает полный preview как JSON object и ограничивает размер файла 32 MiB;
+- использует GeoSite/GeoIP только из проверенного content-addressed release;
+- запускает переданный Xray binary с `run -test -config` и временным `XRAY_LOCATION_ASSET`;
+- ограничивает выполнение 30 секундами;
+- не изменяет preview и файлы bundle, не создаёт staging и не вызывает API 3x-ui;
+- подавляет stdout/stderr Xray, поскольку диагностический вывод может содержать значения из полного конфига и секреты клиентов.
+
+Пример последовательности:
+
+```bash
+routeweaver plan-3xui https://panel.example.com/<panel-path> /var/lib/routeweaver ./protected/routeweaver-preview.json
+routeweaver validate-3xui-preview /var/lib/routeweaver ./protected/routeweaver-preview.json /usr/local/bin/xray
+```
+
+Используйте Xray binary той же версии, что и на целевой панели. Успешная проверка означает, что Xray принимает синтаксис и структуру конфига с доступными GeoData; она **не** доказывает runtime-доступность outbounds, DNS upstream, сетевых маршрутов или успешный запуск production Xray в конкретной панели.
+
+CI проверяет команду на закреплённом Xray-core v26.11.9 в full, IP-only и domain-only сценариях. Тесты также проверяют, что preview не изменяется и ошибки Xray не раскрывают содержимое stderr. Это всё ещё read-only этап: live apply/backup/health-check/rollback не реализованы.
