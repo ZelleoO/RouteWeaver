@@ -27,7 +27,28 @@
 При повторной проверке upstream README уточнены два важных момента:
 
 - [RussiaFancyLists README](https://github.com/Noktomezo/RussiaFancyLists#sources) прямо перечисляет независимые входные наборы, включая Antifilter Domain List, Antifilter Community, Re:filter, CDN IP ranges и другие. Следовательно, MIT-файл в корне агрегатора сам по себе не доказывает, что лицензия охватывает все upstream-записи и разрешает их повторное распространение. До проверки происхождения каждого включённого набора RussiaFancyLists остаётся выключенным.
-- [Re:filter README](https://github.com/1andrevich/Re-filter-lists#readme) различает отфильтрованные домены/IP и отдельный `community.lst`: последний описан как список доменов, не заблокированных РКН, но ограничивающих доступ с российских IP. Это полезный отдельный geoblock-кандидат, однако README не является явным подтверждением лицензии именно на повторную публикацию содержимого списка. Наличие MIT LICENSE в репозитории требует отдельной проверки области действия лицензии на данные.
+- [Re:filter README](https://github.com/1andrevich/Re-filter-lists#readme) различает отфильтрованные домены/IP и отдельный `community.lst`: последний описан как список доменов, не заблокированных РКН, но ограничивающих доступ с адресов РФ. Это полезный отдельный geoblock-кандидат, однако README не является явным подтверждением лицензии именно на повторную публикацию содержимого списка. Наличие MIT LICENSE в репозитории требует отдельной проверки области действия лицензии на данные.
+
+### Трассировка upstream-входов (проверка 2026-12-09)
+
+Чтобы не полагаться только на сводный README, проверены конфигурации загрузки и workflows двух кандидатов. Для воспроизводимости ниже зафиксированы commit SHA upstream-репозиториев, по которым читались файлы: RussiaFancyLists `c1022381b91b566f07354aee974d120639bd676c`; Re:filter `b58e0732d19807b8341a4aa6c3ac48f1b14b5735`. Ссылки на ветку `main` в таблицах выше являются адресами текущих feeds, а не неизменяемыми юридическими доказательствами.
+
+**RussiaFancyLists.** Файл [`providers.py` на проверенном commit](https://github.com/Noktomezo/RussiaFancyLists/blob/c1022381b91b566f07354aee974d120639bd676c/src/russiafancylists/config/providers.py) задаёт прямые входы агрегатора. В частности:
+
+- доменный blacklist получает Antifilter Domain List, Antifilter Community Domain List и Re:filter `domains_all.lst`;
+- IP-наборы получают Antifilter IPSet, Antifilter Community IPSet, Antifilter Extra IPSet и Re:filter `ipsum.lst`;
+- geoblock/hosts-ветка получает itdoginfo `geoblock.lst`, dartraiden `hosts.txt`, Zapret-Manager shell script, а также отдельные provider/custom inputs;
+- CDN ranges поступают из двух самостоятельных репозиториев.
+
+[Pipeline](https://github.com/Noktomezo/RussiaFancyLists/blob/c1022381b91b566f07354aee974d120639bd676c/src/russiafancylists/pipeline.py) объединяет скачанные домены и геоблок-листы в выходные файлы. Поэтому `blacklist/domains/full.lst` и `geoblock/full.lst` — производные агрегаты с несколькими upstream, а не два независимых авторских списка. Для подтверждения права зеркалировать каждый из них недостаточно разрешения только от владельца RussiaFancyLists: требуется установить лицензионный статус всех включённых компонентов и самого производного набора.
+
+Дополнительный технический риск: [downloader.py](https://github.com/Noktomezo/RussiaFancyLists/blob/c1022381b91b566f07354aee974d120639bd676c/src/russiafancylists/downloader.py) создаёт HTTP-клиент с `verify=False`. Это отключает проверку TLS-сертификатов при загрузке upstream-данных самим агрегатором. Это не лицензионный вывод и не означает, что RouteWeaver отключает TLS-проверку у себя; это отдельный риск целостности цепочки поставки данных и ещё одна причина не считать агрегированный feed автоматически доверенным.
+
+**Re:filter.** Проверенный [README](https://github.com/1andrevich/Re-filter-lists/blob/b58e0732d19807b8341a4aa6c3ac48f1b14b5735/README.md) различает `community.lst` и `domains_all.lst`. [Workflow формирования основного списка](https://github.com/1andrevich/Re-filter-lists/blob/b58e0732d19807b8341a4aa6c3ac48f1b14b5735/.github/workflows/main.yml) показывает, что доменный pipeline скачивает Antifilter Domain List, затем выполняет фильтрацию по эвристикам, DNS/HTTPS availability checks и content checks. Отдельный [build workflow](https://github.com/1andrevich/Re-filter-lists/blob/b58e0732d19807b8341a4aa6c3ac48f1b14b5735/.github/workflows/build.yml) объединяет OONI-данные и community input для производных наборов.
+
+Сам кандидат RouteWeaver — именно корневой `community.lst`, а не `domains_all.lst`. README описывает его назначение как домены, не заблокированные РКН, но ограничивающие доступ с российских адресов. В проверенном tree этот файл существует отдельно (11,362 байта); в нём нет построчной информации об авторе записи или лицензии записи. Корневой MIT LICENSE содержит стандартную формулировку о «Software and associated documentation files», но проверенные LICENSE/README не дают однозначного отдельного определения, что эта лицензия прямо распространяется на все записи `community.lst` и разрешает их перепубликацию в стороннем публичном Release. Это неопределённость области действия, а не утверждение, что MIT заведомо неприменима.
+
+**Вывод по правам:** ни один из двух кандидатов пока не получил достаточного подтверждения для `redistribution_allowed: true`. RussiaFancyLists имеет более сложную цепочку сторонних источников; Re:filter community — более узкий файл, но права на сами записи также явно не описаны. Оба остаются выключенными. Внешние владельцы не контактировались.
 
 ### Технический барьер в конфигурации
 
@@ -71,4 +92,4 @@
 
 ## Следующий шаг
 
-Запросить у владельцев Re:filter и RussiaFancyLists подтверждение, что лицензия MIT явно распространяется на опубликованные списки данных и разрешает их зеркалирование в производных routing-data Releases. Параллельно можно проверить Antifilter и Re:filter feeds локально для оценки качества, но не публиковать загруженные данные до подтверждения условий.
+Продолжить поиск опубликованных владельцами условий распространения данных, issue/commit-обсуждений и отдельных лицензий upstream. Если достаточного публичного доказательства не обнаружится, владельцев можно будет запросить о разрешении только после отдельного согласования; без такого подтверждения RouteWeaver не зеркалирует эти feeds. Параллельно можно проводить локальную оценку качества источников, не публикуя полученные данные.
