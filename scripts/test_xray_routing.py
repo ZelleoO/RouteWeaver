@@ -119,6 +119,64 @@ def main() -> None:
                     all_logs,
                 )
             print(f"PASS: {description} -> {expected}")
+
+        udp_cases = [
+            ("direct.routeweaver.net", "direct-out", "UDP/443 Force Direct beats blocked-ipv4 after DNS"),
+            ("geo.routeweaver.net", "vpn-out", "UDP/443 geographically blocked domain"),
+            ("100.64.1.1", "vpn-out", "UDP/443 raw blocked-ipv4 destination"),
+        ]
+        for destination, expected, description in udp_cases:
+            before = len(all_logs)
+            with socket.create_connection(("127.0.0.1", 10808), timeout=2) as control:
+                control.settimeout(1.0)
+                control.sendall(b"\x05\x01\x00")
+                if control.recv(2) != b"\x05\x00":
+                    fail(f"SOCKS UDP greeting failed for {destination}", process, all_logs)
+                control.sendall(b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
+                reply = control.recv(32)
+                if len(reply) < 10 or reply[1] != 0:
+                    fail(f"SOCKS UDP ASSOCIATE failed for {destination}: {reply!r}", process, all_logs)
+                atyp = reply[3]
+                if atyp == 1:
+                    relay_host = socket.inet_ntop(socket.AF_INET, reply[4:8])
+                    relay_port = int.from_bytes(reply[8:10], "big")
+                elif atyp == 4:
+                    relay_host = socket.inet_ntop(socket.AF_INET6, reply[4:20])
+                    relay_port = int.from_bytes(reply[20:22], "big")
+                elif atyp == 3:
+                    length = reply[4]
+                    relay_host = reply[5:5 + length].decode("ascii")
+                    relay_port = int.from_bytes(reply[5 + length:7 + length], "big")
+                else:
+                    fail(f"Unsupported SOCKS UDP relay address type: {atyp}", process, all_logs)
+                if relay_host in ("0.0.0.0", "::"):
+                    relay_host = "127.0.0.1"
+                if ":" in destination:
+                    address = b"\x04" + socket.inet_pton(socket.AF_INET6, destination)
+                elif destination.count(".") == 3 and all(part.isdigit() for part in destination.split(".")):
+                    address = b"\x01" + socket.inet_aton(destination)
+                else:
+                    encoded = destination.encode("ascii")
+                    address = b"\x03" + bytes([len(encoded)]) + encoded
+                packet = b"\x00\x00\x00" + address + (443).to_bytes(2, "big") + b"routeweaver"
+                with socket.socket(socket.AF_INET6 if ":" in relay_host else socket.AF_INET, socket.SOCK_DGRAM) as udp:
+                    udp.settimeout(0.5)
+                    udp.sendto(packet, (relay_host, relay_port))
+                    try:
+                        udp.recvfrom(2048)
+                    except (TimeoutError, OSError):
+                        pass
+                collect(1.0)
+            new_logs = all_logs[before:]
+            marker = f"taking detour [{expected}]"
+            if not any(marker in line and "udp:" in line.lower() for line in new_logs):
+                fail(
+                    f"{description}: expected UDP outbound {expected!r} for {destination}, "
+                    "but Xray did not log the expected UDP detour",
+                    process,
+                    all_logs,
+                )
+            print(f"PASS: {description} -> {expected}")
     finally:
         process.terminate()
         try:
