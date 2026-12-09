@@ -111,11 +111,80 @@ func requireRegular(path string) error {
 	return nil
 }
 
+
+// RunRollback waits for the current RouteWeaver process to exit, then restores
+// the retained previous executable without attempting to replace a running EXE.
+func RunRollback(args []string) error {
+	if len(args) != 4 {
+		return errors.New("usage: routeweaver-update-helper rollback <parent-pid> <target.exe> <target.exe.previous> <ready-file>")
+	}
+	pid, err := strconv.ParseUint(args[0], 10, 32)
+	if err != nil || pid == 0 { return errors.New("invalid parent process ID") }
+	target, err := filepath.Abs(args[1]); if err != nil { return err }
+	backup, err := filepath.Abs(args[2]); if err != nil { return err }
+	ready, err := filepath.Abs(args[3]); if err != nil { return err }
+	dir := filepath.Dir(target)
+	dirInfo, err := os.Lstat(dir)
+	if err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 { return errors.New("update directory must be a real directory") }
+	if err := rejectReparsePoint(dir); err != nil { return fmt.Errorf("update directory: %w", err) }
+	if filepath.Dir(backup) != dir || filepath.Dir(ready) != dir ||
+		filepath.Base(target) != "routeweaver.exe" || filepath.Base(backup) != "routeweaver.exe.previous" ||
+		!strings.HasPrefix(filepath.Base(ready), ".routeweaver-update-ready-") {
+		return errors.New("unexpected rollback file names or locations")
+	}
+	if err := requireRegular(target); err != nil { return fmt.Errorf("target: %w", err) }
+	if err := requireRegular(backup); err != nil { return fmt.Errorf("backup: %w", err) }
+	for _, path := range []string{target, backup} {
+		if err := rejectReparsePoint(path); err != nil { return fmt.Errorf("%s: %w", filepath.Base(path), err) }
+	}
+	handle, _, callErr := openProcess.Call(0x00100000, 0, uintptr(pid))
+	if handle == 0 { return fmt.Errorf("open parent process: %w", callErr) }
+	defer closeHandle.Call(handle)
+	readyFile, err := os.OpenFile(ready, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil { return fmt.Errorf("create readiness signal: %w", err) }
+	defer os.Remove(ready)
+	if _, err := readyFile.WriteString("ready\n"); err != nil { readyFile.Close(); return err }
+	if err := readyFile.Sync(); err != nil { readyFile.Close(); return err }
+	if err := readyFile.Close(); err != nil { return err }
+	result, _, waitErr := waitForSingleObject.Call(handle, infinite)
+	if result != waitObject0 { return fmt.Errorf("wait for parent process: %w", waitErr) }
+	if err := requireRegular(target); err != nil { return fmt.Errorf("target changed while waiting: %w", err) }
+	if err := requireRegular(backup); err != nil { return fmt.Errorf("backup changed while waiting: %w", err) }
+	for _, path := range []string{target, backup} {
+		if err := rejectReparsePoint(path); err != nil { return fmt.Errorf("%s changed while waiting: %w", filepath.Base(path), err) }
+	}
+	displaced := filepath.Join(dir, fmt.Sprintf(".routeweaver-rollback-current-%d.exe", pid))
+	if _, err := os.Lstat(displaced); err == nil { return errors.New("rollback temporary file already exists") } else if !os.IsNotExist(err) { return err }
+	if err := os.Rename(target, displaced); err != nil { return fmt.Errorf("move current executable aside: %w", err) }
+	if err := os.Rename(backup, target); err != nil {
+		restoreErr := os.Rename(displaced, target)
+		return fmt.Errorf("restore previous executable: %w (restore current executable error: %v)", err, restoreErr)
+	}
+	if err := requireRegular(target); err != nil {
+		_ = os.Remove(target)
+		restoreErr := os.Rename(displaced, target)
+		return fmt.Errorf("restored executable failed post-check: %w (restore current executable error: %v)", err, restoreErr)
+	}
+	if err := os.Remove(displaced); err != nil { return fmt.Errorf("previous executable restored but old executable cleanup failed: %w", err) }
+	return nil
+}
+
 // Start launches the sidecar helper and waits until it has acquired a process handle.
 func Start(helper, target, stage, backup string, parentPID int) error {
-	dir := filepath.Dir(target)
-	ready := filepath.Join(dir, fmt.Sprintf(".routeweaver-update-ready-%d", time.Now().UnixNano()))
-	cmd := exec.Command(helper, strconv.Itoa(parentPID), target, stage, backup, ready)
+	return startWithArgs(helper, filepath.Dir(target), []string{strconv.Itoa(parentPID), target, stage, backup, readinessPath(target)})
+}
+
+func StartRollback(helper, target, backup string, parentPID int) error {
+	return startWithArgs(helper, filepath.Dir(target), []string{"rollback", strconv.Itoa(parentPID), target, backup, readinessPath(target)})
+}
+
+func readinessPath(target string) string {
+	return filepath.Join(filepath.Dir(target), fmt.Sprintf(".routeweaver-update-ready-%d", time.Now().UnixNano()))
+}
+
+func startWithArgs(helper, dir string, args []string) error {
+	ready := args[len(args)-1]
+	cmd := exec.Command(helper, args...)
 	cmd.Dir = dir
 	if err := cmd.Start(); err != nil { return fmt.Errorf("start update helper: %w", err) }
 	waitDone := make(chan error, 1)
