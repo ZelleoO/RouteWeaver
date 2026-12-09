@@ -161,24 +161,27 @@ def run_cli(*args: str):
     return result.stdout.strip()
 
 
-def verify_live_routes():
-    checks = [
-        # Overlaps deliberately verify precedence, not just category presence.
-        ("domain", "deny.example.net", "block-out", "tcp", "443"),
-        ("domain", "vpn.example.net", "vpn-out", "tcp", "443"),
-        ("domain", "direct.example.net", "direct-out", "tcp", "443"),
-        ("domain", "geo.example.net", "vpn-out", "tcp", "443"),
-        ("ip", "198.51.100.1", "block-out", "tcp", "443"),
-        ("ip", "10.42.1.1", "block-out", "tcp", "443"),
-        ("ip", "203.0.113.1", "vpn-out", "tcp", "443"),
-        ("ip", "192.0.2.1", "direct-out", "tcp", "443"),
-        ("ip", "100.64.0.1", "vpn-out", "udp", "443"),
-        ("ip", "2001:db8::1", "vpn-out", "tcp", "443"),
-        ("ip", "fc00::1", "direct-out", "tcp", "443"),
-        ("ip", "10.1.2.3", "direct-out", "tcp", "443"),
-        ("domain", "example.org", "direct-out", "tcp", "443"),
+def live_route_checks():
+    # Overlaps deliberately verify precedence, not just category presence.
+    return [
+        ("domain", "deny.example.net", "block-out", "tcp", 443),
+        ("domain", "vpn.example.net", "vpn-out", "tcp", 443),
+        ("domain", "direct.example.net", "direct-out", "tcp", 443),
+        ("domain", "geo.example.net", "vpn-out", "tcp", 443),
+        ("ip", "198.51.100.1", "block-out", "tcp", 443),
+        ("ip", "10.42.1.1", "block-out", "tcp", 443),
+        ("ip", "203.0.113.1", "vpn-out", "tcp", 443),
+        ("ip", "192.0.2.1", "direct-out", "tcp", 443),
+        ("ip", "100.64.0.1", "vpn-out", "udp", 443),
+        ("ip", "2001:db8::1", "vpn-out", "tcp", 443),
+        ("ip", "fc00::1", "direct-out", "tcp", 443),
+        ("ip", "10.1.2.3", "direct-out", "tcp", 443),
+        ("domain", "example.org", "direct-out", "tcp", 443),
     ]
-    for kind, destination, expected, network, port in checks:
+
+
+def verify_live_routes():
+    for kind, destination, expected, network, port in live_route_checks():
         output = run_cli(
             "route-test-3xui", BASE_URL, kind, destination, expected, network, port
         )
@@ -209,9 +212,16 @@ def main():
             run_cli(
                 "plan-3xui", BASE_URL, str(DATA_ROOT), str(PREVIEW)
             )
+            checks_path = pathlib.Path("/tmp/routeweaver-3xui-route-checks.json")
+            checks = []
+            for kind, destination, expected, network, port in live_route_checks():
+                check = {"expectedOutboundTag": expected, "network": network, "port": port}
+                check[kind] = destination
+                checks.append(check)
+            checks_path.write_text(json.dumps({"checks": checks}, indent=2), encoding="utf-8")
             run_cli(
                 "apply-3xui", "--confirm", BASE_URL, str(DATA_ROOT),
-                str(PREVIEW), str(XRAY_BINARY), str(BACKUP),
+                str(PREVIEW), str(XRAY_BINARY), str(BACKUP), str(checks_path),
             )
             verify_live_routes()
             status = request("GET", "/panel/api/server/status")
