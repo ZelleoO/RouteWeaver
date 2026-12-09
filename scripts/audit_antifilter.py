@@ -40,6 +40,10 @@ class Audit:
     invalid_samples: list[str]
     invalid_reasons: dict[str, int]
     invalid_characters: dict[str, int]
+    underscore_records: int
+    underscore_first_label: int
+    underscore_other_label: int
+    underscore_embedded: int
 
 
 def normalize_domain(value: str) -> str | None:
@@ -106,6 +110,10 @@ def analyze(data: bytes) -> Audit:
     samples: list[str] = []
     reasons: dict[str, int] = {}
     bad_characters: dict[str, int] = {}
+    underscore_records = 0
+    underscore_first_label = 0
+    underscore_other_label = 0
+    underscore_embedded = 0
     first_len = last_len = 0
 
     for line_no, raw in enumerate(decoded.splitlines(), 1):
@@ -137,6 +145,17 @@ def analyze(data: bytes) -> Audit:
             invalid += 1
             reason = invalid_reason(value)
             reasons[reason] = reasons.get(reason, 0) + 1
+            if "_" in value:
+                underscore_records += 1
+                for index, label in enumerate(value.split(".")):
+                    if "_" not in label:
+                        continue
+                    if label.startswith("_") and index == 0:
+                        underscore_first_label += 1
+                    elif label.startswith("_"):
+                        underscore_other_label += 1
+                    else:
+                        underscore_embedded += 1
             if reason == "unsupported-character":
                 for char in set(value):
                     if not (("a" <= char.lower() <= "z") or ("0" <= char <= "9") or char in "-."):
@@ -170,6 +189,10 @@ def analyze(data: bytes) -> Audit:
         invalid_samples=samples,
         invalid_reasons=reasons,
         invalid_characters=bad_characters,
+        underscore_records=underscore_records,
+        underscore_first_label=underscore_first_label,
+        underscore_other_label=underscore_other_label,
+        underscore_embedded=underscore_embedded,
     )
 
 
@@ -248,6 +271,7 @@ def main() -> int:
         print("Invalid record classes:")
         for reason, count in sorted(result.invalid_reasons.items()):
             print(f"  - {reason}: {count}")
+    print(f"Underscore records: {result.underscore_records} (first-label: {result.underscore_first_label}; other leading labels: {result.underscore_other_label}; embedded: {result.underscore_embedded})")
     if result.invalid_characters:
         print("Unsupported ASCII character occurrence counts (no records shown):")
         for char, count in sorted(result.invalid_characters.items()):
