@@ -15,6 +15,36 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/releasefeed"
 )
 
+func TestWritePrivatePreviewCreatesNewFileAndRefusesOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "preview.json")
+	content := []byte("{\"outbounds\":[]}")
+	written, err := writePrivatePreview(path, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if written != path {
+		t.Fatalf("written path = %q, want %q", written, path)
+	}
+	actual, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(actual, content) {
+		t.Fatalf("preview contents = %q, want %q", actual, content)
+	}
+	if _, err := writePrivatePreview(path, []byte("replacement")); err == nil {
+		t.Fatal("existing preview file was overwritten")
+	}
+	actual, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(actual, content) {
+		t.Fatalf("existing preview changed after refused overwrite: %q", actual)
+	}
+}
+
 func TestParseBuildArgs(t *testing.T) {
 	sources, root, policy, err := parseBuildArgs(nil)
 	if err != nil { t.Fatal(err) }
