@@ -140,3 +140,25 @@
 Read-only audit script: scripts/audit_antifilter.py; unit tests: scripts/test_audit_antifilter.py. CI job intentionally does not block unrelated Go/Windows checks on an upstream format/network failure; its failed audit is visible and means the source is not ready. The script uses TLS verification, fixed HTTPS URL, same-host HTTPS-only redirects, a 50 MiB cap, bounded retries, no raw output and no artifact upload.
 
 IDNA implementation: golang.org/x/net/idna Lookup profile (x/net v0.35.0), with golang.org/x/text v0.22.0. Dependency checksums are pinned in go.sum; BSD-3-Clause notices for both modules are included in NOTICE, which is packaged with CLI releases.
+
+
+### Повторная проверка после IDNA-нормализации (CI, 2026-12-09)
+
+После добавления IDNA Lookup нормализации тот же снимок feed был проверен повторно. Размер и SHA-256 совпали с первым снимком, то есть источник не изменился между двумя измерениями.
+
+| Метрика | До IDNA | После IDNA |
+|---|---:|---:|
+| Уникальные домены, принятые parser/audit | 1,888,682 | 1,895,641 |
+| Дубликаты после нормализации | 12 | 1,169 |
+| Некорректные записи | 9,985 | 1,869 |
+
+IDN записи теперь конвертируются в punycode и учитываются как допустимые домены. Рост числа дубликатов ожидаем: после IDNA canonicalization часть Unicode- и ASCII/punycode-представлений свелась к одному имени. Это устранило 8,125 прежних отказов без удаления этих записей.
+
+Оставшиеся 1,869 отклонений:
+
+- 1,855 — недопустимые символы для обычного DNS hostname; 1,839 из этих записей содержат underscore.
+- 10 — встроенные пробелы.
+- 2 — некорректная DNS label структура.
+- 2 — IP literals в domain feed.
+
+**Статус:** IDNA-проблема устранена в Go parser и подтверждена unit tests. Feed всё ещё не проходит строгую проверку целиком из-за 1,869 записей, которые нельзя автоматически переписывать или отбрасывать без понимания их назначения. Антифильтр остаётся выключенным. Следующий шаг — определить безопасную политику для underscore/прочих malformed records и повторить ingestion; никакие routing-data Releases не создаются.
