@@ -24,7 +24,7 @@ type ServiceController interface {
 }
 
 type ServicePathVerifier interface {
-	VerifyPaths(context.Context, string) error
+	VerifyPaths(context.Context, string, string) error
 }
 
 type activationJournal struct {
@@ -56,7 +56,7 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary st
 		return err
 	}
 	if verifier, ok := service.(ServicePathVerifier); ok {
-		if err := verifier.VerifyPaths(ctx, journal.ActiveDir); err != nil {
+		if err := verifier.VerifyPaths(ctx, journal.ActiveDir, xrayBinary); err != nil {
 			return fmt.Errorf("systemd unit does not target the managed active directory: %w", err)
 		}
 	}
