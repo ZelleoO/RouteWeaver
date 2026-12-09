@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.audit_antifilter import analyze, is_domain
+from scripts.audit_antifilter import analyze, is_domain, normalize_domain
 
 
 class AntifilterAuditTests(unittest.TestCase):
@@ -44,6 +44,11 @@ class AntifilterAuditTests(unittest.TestCase):
         self.assertTrue(is_domain("a.example.org"))
         self.assertTrue(is_domain("EXAMPLE.ORG."))
         self.assertTrue(is_domain("localhost"))
+        self.assertTrue(is_domain("пример.рф"))
+        self.assertEqual(normalize_domain("пример.рф"), "xn--e1afmkfd.xn--p1ai")
+        idn_result = analyze("пример.рф\nxn--e1afmkfd.xn--p1ai\n".encode("utf-8"))
+        self.assertEqual(idn_result.unique_domains, 1)
+        self.assertEqual(idn_result.duplicates, 1)
         self.assertFalse(is_domain("https://example.org"))
         self.assertFalse(is_domain("*.example.org"))
         self.assertFalse(is_domain("пример.рф"))
