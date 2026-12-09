@@ -1,6 +1,6 @@
 # Интеграция RouteWeaver с 3x-ui
 
-Статус: экспериментальный guarded apply реализован; production-ready интеграция и real-panel E2E ещё не подтверждены.
+Статус: экспериментальный guarded apply реализован; изолированный real-panel E2E прошёл для 3x-ui 3.12.0 и Xray-core 26.11.9 с проверкой активного route selection. Production-ready интеграция и матрица версий ещё не подтверждены.
 
 ## Цель
 
@@ -202,7 +202,7 @@ routeweaver apply-3xui --confirm \
 - Если запрос оборвался после сохранения, адаптер трактует результат как неопределённый и выбирает fail-closed: пытается вернуть исходный template, а не объявляет операцию успешной.
 - Если автоматический rollback не удалось подтвердить, backup остаётся на диске; его нужно сохранить и восстановить вручную через UI 3x-ui. Не удаляйте его.
 - Backup и preview содержат UUID, ключи и другие секреты. Храните их в защищённом каталоге, не отправляйте в issue/PR и не прикладывайте к CI artifacts.
-- Проверка Xray binary должна использовать версию, совпадающую с целевой панелью. Пока CI проверяет transaction logic на mock API; реальный isolated 3x-ui E2E ещё не выполнен.
+- Проверка Xray binary должна использовать версию, совпадающую с целевой панелью. Mock API tests продолжают покрывать ошибки транзакции и rollback; отдельный real-panel E2E теперь проверяет успешный API apply и активное решение Xray router на одной закреплённой версии.
 
 Команда экспериментальная. Не используйте её на production-панели до тестирования на отдельной 3x-ui с той же версией. Текущая реализация не даёт обещания безотказного rollback при сетевой изоляции панели, сбое процесса или параллельных изменениях.
 
@@ -280,4 +280,30 @@ routeweaver route-test-3xui https://panel.example.com/<panel-path> ip 203.0.113.
 
 Контроллер `updateSetting` вызывает `RestartXray(false)`, но это не означает обязательный перезапуск процесса. В закреплённой реализации `XrayService.RestartXray` сначала пытается применить поддерживаемые изменения через Xray gRPC API (hot-apply); полный restart используется, если hot-apply невозможен или запрошен принудительно. Поэтому одного HTTP success, неизменного PID или статуса `running` недостаточно для проверки новых routing rules.
 
-Проверка активного решения через `routeTest` является более сильным критерием: после применения и после rollback нужно повторно запросить несколько контрольных доменов/IP, соответствующих правилам тестового bundle, и сравнить ожидаемые outbounds. В текущем `Apply` это ещё не автоматизировано: команда `route-test-3xui` предоставляет оператору отдельную read-only проверку. Автоматический набор route assertions и real-panel E2E остаются следующей задачей.
+Проверка активного решения через `routeTest` является более сильным критерием: после применения и после rollback нужно повторно запросить несколько контрольных доменов/IP, соответствующих правилам тестового bundle, и сравнить ожидаемые outbounds. В текущем `Apply` это ещё не автоматизировано: команда `route-test-3xui` предоставляет оператору отдельную read-only проверку. Автоматический набор route assertions внутри самой транзакции Apply и rollback при несовпадении маршрута остаются следующей задачей. Отдельный E2E harness уже выполняет route assertions после Apply.
+
+
+## Результат изолированного real-panel E2E
+
+**Run #15 — success**
+
+Workflow [3x-ui isolated E2E](https://github.com/ZelleoO/RouteWeaver/actions/runs/48316224916) собрал настоящий 3x-ui 3.12.0 из закреплённого commit 03f9c1da16edaa772e1687cc0e76859e6a373a80, запустил его с отдельной SQLite БД, временным TLS-сертификатом и API token, затем применил RouteWeaver preview к disposable panel. Xray-core 26.11.9 был загружен с проверкой SHA-256.
+
+Подтверждено на реальной панели:
+- чтение Xray template через фактический controller response envelope (внешний obj — JSON string, внутренний xraySetting — JSON RawMessage);
+- read-only planning, offline Xray validation, guarded apply-3xui --confirm, сохранение и read-after-write;
+- вызов реального POST /panel/api/xray/routeTest, который обращается к активному Xray RoutingService через gRPC;
+- выбор ожидаемого outbound для Force VPN, Force Direct, user BLOCK, geoblock, private IP и DIRECT default; проверен также UDP/443;
+- Xray оставался в состоянии running после применения.
+
+Тестовый harness намеренно вручную приводит только disposable panel к совместимому шаблону: сохраняет API rule, удаляет конфликтующие stock routing/finalRules и добавляет изолированные test outbounds. vpn-out и block-out в E2E являются blackhole placeholders; routeTest проверяет только выбор outbound и не отправляет трафик. Это не автоматическая миграция stock template и не проверка реального внешнего IP, DNS, QUIC или пропускной способности.
+
+Первый запуск E2E выявил ошибку фикстур: домены в зоне .example правильно попадали под системное private → DIRECT. Тестовые домены заменены на .example.net; сама routing policy не менялась.
+
+Что ещё не подтверждено:
+- matrix нескольких версий 3x-ui/Xray и целевых ОС;
+- реальный DIRECT/VPN traffic, внешние IP и DNS/DoQ/QUIC;
+- автоматический rollback на настоящей панели при runtime route assertion failure (rollback транзакции пока покрыт mock API tests);
+- compare-and-swap против конкурентного изменения панели.
+
+E2E success подтверждает совместимость успешного пути с одной закреплённой версией API и Xray, но не делает адаптер production-ready.
