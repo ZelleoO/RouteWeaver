@@ -81,3 +81,31 @@ API docs и реализация должны быть повторно пров
 - [3x-ui API endpoint documentation](https://github.com/MHSanaei/3x-ui/blob/03f9c1da16edaa772e1687cc0e76859e6a373a80/frontend/src/pages/api-docs/endpoints.ts)
 - [3x-ui Xray settings controller](https://github.com/MHSanaei/3x-ui/blob/03f9c1da16edaa772e1687cc0e76859e6a373a80/internal/web/controller/xray_setting.go)
 - [3x-ui outbound/routing operations](https://github.com/MHSanaei/3x-ui/blob/03f9c1da16edaa772e1687cc0e76859e6a373a80/docs/content/docs/en/operations/outbounds-routing.mdx)
+
+
+## Реализованный первый этап: read-only inspection
+
+В RouteWeaver добавлен пакет `internal/threexui` и команда:
+
+```bash
+export ROUTEWEAVER_3XUI_TOKEN='...'
+routeweaver inspect-3xui https://panel.example.com/<panel-path>
+```
+
+Команда:
+- требует HTTPS и Bearer token из переменной окружения `ROUTEWEAVER_3XUI_TOKEN`;
+- обращается только к `POST /panel/api/xray/` для чтения текущего template;
+- запрещает HTTP redirects, ограничивает ответ 4 MiB и имеет сетевой timeout;
+- проверяет API envelope, JSON template, outbound tags и структуру routing;
+- выводит только число inbounds, outbound tags и количество существующих routing rules;
+- не выводит и не сохраняет полный Xray config, token или значения конфигурации;
+- не вызывает API write endpoint и не перезапускает Xray.
+
+Пример результата:
+
+```text
+OK: connected to 3x-ui. Inbounds: 2; outbounds: 3; existing routing rules: 5
+Outbound tags: direct, blocked, proxy
+```
+
+Это read-only reconnaissance, а не применение политики. Следующий этап — построение diff с явным отказом при конфликтующих пользовательских rules, затем backup/apply/health-check/rollback. До реализации и тестирования rollback никакие write endpoint не вызываются RouteWeaver.
