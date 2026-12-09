@@ -85,15 +85,27 @@ func TestNewestDataReleaseSkipsCLIAndPrereleaseTags(t *testing.T) {
 }
 
 func TestValidateAssetsRejectsUntrustedURL(t *testing.T) {
-	assets := makeTestAssets(t)
-	release := releaseWithAssets("acme/RouteWeaver", "routing-data-17", assets)
-	for i := range release.Assets {
-		if release.Assets[i].Name == "geoip.dat" {
-			release.Assets[i].BrowserDownloadURL = "https://evil.example/geoip.dat"
-		}
+	tests := []struct {
+		name string
+		url string
+	}{
+		{name: "untrusted host", url: "https://evil.example/geoip.dat"},
+		{name: "wrong asset path", url: "https://github.com/acme/RouteWeaver/releases/download/routing-data-17/other.dat"},
+		{name: "nonstandard port", url: "https://github.com:444/acme/RouteWeaver/releases/download/routing-data-17/geoip.dat"},
 	}
-	if _, err := validateAssets("acme/RouteWeaver", release); err == nil {
-		t.Fatal("untrusted asset URL was accepted")
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assets := makeTestAssets(t)
+			release := releaseWithAssets("acme/RouteWeaver", "routing-data-17", assets)
+			for i := range release.Assets {
+				if release.Assets[i].Name == "geoip.dat" {
+					release.Assets[i].BrowserDownloadURL = test.url
+				}
+			}
+			if _, err := validateAssets("acme/RouteWeaver", release); err == nil {
+				t.Fatal("unsafe asset URL was accepted")
+			}
+		})
 	}
 }
 
@@ -275,5 +287,12 @@ func TestHTTPClientRedirectPolicy(t *testing.T) {
 	}
 	if err := client.CheckRedirect(insecure, nil); err == nil {
 		t.Fatal("insecure HTTP redirect was accepted")
+	}
+	nonstandardPort, err := http.NewRequest(http.MethodGet, "https://github.com:444/asset", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CheckRedirect(nonstandardPort, nil); err == nil {
+		t.Fatal("redirect to a nonstandard HTTPS port was accepted")
 	}
 }
