@@ -24,6 +24,8 @@ sources:
       name: "CC0-1.0"
       url: "https://example.org/license"
       redistribution_allowed: true
+      commercial_use_allowed: true
+      share_alike: false
       evidence:
         type: "explicit-data-license"
         url: "https://example.org/data-license"
@@ -196,5 +198,36 @@ func TestDecodeSourceFileRejectsInvalidEntrySkipAboveOnePercent(t *testing.T) {
 	input := strings.Replace(validSources, "on_error: \"keep_previous\"", "on_error: \"keep_previous\"\n    invalid_entries: \"skip\"\n    max_invalid_entries: 10\n    max_invalid_percent: 1.01", 1)
 	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
 		t.Fatal("skip policy must not allow an invalid-entry rate above one percent")
+	}
+}
+
+
+func TestDecodeSourceFileRequiresExplicitCommercialAndShareAlikeTerms(t *testing.T) {
+	input := strings.Replace(validSources, "      commercial_use_allowed: true\n", "", 1)
+	input = strings.Replace(input, "enabled: false", "enabled: true", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("enabled source must declare commercial-use permission")
+	}
+
+	input = strings.Replace(validSources, "      share_alike: false\n", "", 1)
+	input = strings.Replace(input, "enabled: false", "enabled: true", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("enabled source must declare share-alike status")
+	}
+}
+
+func TestDecodeSourceFileRejectsNonCommercialEnabledSource(t *testing.T) {
+	input := strings.Replace(validSources, "enabled: false", "enabled: true", 1)
+	input = strings.Replace(input, "commercial_use_allowed: true", "commercial_use_allowed: false", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("v1 public source must allow commercial reuse")
+	}
+}
+
+func TestDecodeSourceFileRejectsShareAlikeEnabledSource(t *testing.T) {
+	input := strings.Replace(validSources, "enabled: false", "enabled: true", 1)
+	input = strings.Replace(input, "share_alike: false", "share_alike: true", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("v1 public source must not impose share-alike obligations")
 	}
 }
