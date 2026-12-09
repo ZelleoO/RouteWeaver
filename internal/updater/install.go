@@ -2,6 +2,7 @@ package updater
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -203,6 +204,45 @@ func extractUnixBinary(archive []byte, version, goos, goarch string) ([]byte, er
 	if binary == nil {
 		return nil, fmt.Errorf("archive does not contain expected binary %s", expected)
 	}
+	return binary, nil
+}
+
+
+// extractWindowsBinary reads only the expected RouteWeaver executable from the
+// release ZIP. It never writes archive paths to disk.
+func extractWindowsBinary(archive []byte, version, goarch string) ([]byte, error) {
+	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil { return nil, fmt.Errorf("open ZIP archive: %w", err) }
+	expected := fmt.Sprintf("routeweaver-%s-windows-%s/routeweaver.exe", version, goarch)
+	if len(reader.File) > 10000 { return nil, fmt.Errorf("archive contains too many entries") }
+	var binary []byte
+	var total uint64
+	for _, file := range reader.File {
+		name := file.Name
+		clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(name)))
+		if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\\\\") ||
+			clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || clean != strings.TrimSuffix(name, "/") && !strings.HasSuffix(name, "/") {
+			return nil, fmt.Errorf("archive contains an unsafe path %q", name)
+		}
+		if file.UncompressedSize64 > maxExtractedBinarySize { return nil, fmt.Errorf("archive entry %q exceeds size limit", name) }
+		total += file.UncompressedSize64
+		if total > 512<<20 { return nil, fmt.Errorf("archive uncompressed size exceeds limit") }
+		if file.FileInfo().IsDir() { continue }
+		if !file.Mode().IsRegular() { return nil, fmt.Errorf("archive contains unsupported link or special file %q", name) }
+		if name != expected { continue }
+		if binary != nil { return nil, fmt.Errorf("archive contains duplicate RouteWeaver executables") }
+		rc, err := file.Open()
+		if err != nil { return nil, fmt.Errorf("open RouteWeaver executable: %w", err) }
+		data, readErr := io.ReadAll(io.LimitReader(rc, maxExtractedBinarySize+1))
+		closeErr := rc.Close()
+		if readErr != nil { return nil, fmt.Errorf("read RouteWeaver executable: %w", readErr) }
+		if closeErr != nil { return nil, fmt.Errorf("close RouteWeaver executable: %w", closeErr) }
+		if len(data) == 0 || len(data) > maxExtractedBinarySize || uint64(len(data)) != file.UncompressedSize64 {
+			return nil, fmt.Errorf("RouteWeaver executable has an invalid size")
+		}
+		binary = data
+	}
+	if binary == nil { return nil, fmt.Errorf("archive does not contain expected executable %s", expected) }
 	return binary, nil
 }
 
