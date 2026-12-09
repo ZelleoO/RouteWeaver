@@ -16,10 +16,14 @@ import (
 // This fixture creates a complete, real GeoData release and a clean Xray
 // config so CI exercises the same prepare-xray path used by administrators.
 func main() {
-	if len(os.Args) != 3 {
-		fail("usage: testdata <data-root> <xray-config-path>")
+	if len(os.Args) < 3 || len(os.Args) > 4 {
+		fail("usage: testdata <data-root> <xray-config-path> [both|ip-only|domain-only]")
 	}
 	root, configPath := os.Args[1], os.Args[2]
+	mode := "both"
+	if len(os.Args) == 4 {
+		mode = os.Args[3]
+	}
 	policy := config.PolicyFile{
 		SchemaVersion: "1.0",
 		Policy: config.PolicySettings{
@@ -27,25 +31,42 @@ func main() {
 			Outbounds: config.Outbounds{Direct: "direct-out", VPN: "vpn-out", Block: "block-out"},
 			DefaultAction: "direct",
 		},
-		Private: config.PrivateNetworks{IPv4: []string{"10.0.0.0/8"}, IPv6: []string{"fc00::/7"}},
 	}
 	result := aggregate.Result{
-		Domains: map[string][]string{
+		Domains: map[string][]string{},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+	}
+	var private []netip.Prefix
+	switch mode {
+	case "both":
+		policy.Private = config.PrivateNetworks{IPv4: []string{"10.0.0.0/8"}, IPv6: []string{"fc00::/7"}}
+		result.Domains = map[string][]string{
 			"blocked": {"deny.example"},
 			"force-vpn": {"vpn.example"},
 			"force-direct": {"direct.example"},
 			"blocked-domains": {"geo.example"},
-		},
-		Prefixes: map[string][]string{
+		}
+		result.Prefixes = map[string][]string{
 			"blocked": {"198.51.100.0/24"},
 			"force-vpn": {"203.0.113.0/24"},
 			"force-direct": {"192.0.2.0/24"},
 			"blocked-ipv4": {"100.64.0.0/10"},
 			"blocked-ipv6": {"2001:db8::/32"},
-		},
-		CanPublish: true,
+		}
+		private = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fc00::/7")}
+	case "ip-only":
+		policy.Private = config.PrivateNetworks{IPv4: []string{"10.0.0.0/8"}, IPv6: []string{"fc00::/7"}}
+		result.Prefixes = map[string][]string{
+			"blocked-ipv4": {"100.64.0.0/10"},
+			"blocked-ipv6": {"2001:db8::/32"},
+		}
+		private = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fc00::/7")}
+	case "domain-only":
+		result.Domains = map[string][]string{"blocked-domains": {"geo.example"}}
+	default:
+		fail("mode must be both, ip-only or domain-only")
 	}
-	private := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fc00::/7")}
 	assets, err := geodata.EncodeWithPrivate(result, private)
 	if err != nil { fail(err.Error()) }
 	routing, err := xray.GenerateRouting(policy, result)
