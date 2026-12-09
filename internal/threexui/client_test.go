@@ -185,3 +185,36 @@ func ExampleNewClient() {
 	fmt.Println(err == nil)
 	// Output: true
 }
+
+
+func TestUpdateXrayTemplateUsesDocumentedFormEndpoint(t *testing.T) {
+	config := `{"outbounds":[{"tag":"direct"}]}`
+	server, httpClient := newPanelServer(t, http.StatusOK, map[string]any{"success":true}, func(r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/secret/panel/api/xray/update" { t.Errorf("unexpected update request %s %s", r.Method, r.URL.Path) }
+		if r.Header.Get("Authorization") != "Bearer test-token" { t.Error("missing bearer token") }
+		if err := r.ParseForm(); err != nil { t.Errorf("parse form: %v", err) }
+		if r.Form.Get("xraySetting") != config || r.Form.Get("outboundTestUrl") != "https://probe.example/" { t.Error("update form did not preserve full config and outbound test URL") }
+	})
+	panel, err := NewClient(server.URL+"/secret", "test-token", httpClient)
+	if err != nil { t.Fatal(err) }
+	if err := panel.UpdateXrayTemplate(context.Background(), []byte(config), "https://probe.example/"); err != nil { t.Fatal(err) }
+}
+
+func TestUpdateXrayTemplateRejectsInvalidConfigBeforeNetwork(t *testing.T) {
+	requests := 0
+	server, httpClient := newPanelServer(t, http.StatusOK, map[string]any{"success":true}, func(*http.Request) { requests++ })
+	panel, err := NewClient(server.URL, "test-token", httpClient)
+	if err != nil { t.Fatal(err) }
+	if err := panel.UpdateXrayTemplate(context.Background(), []byte("not-json"), ""); err == nil { t.Fatal("invalid JSON was accepted") }
+	if requests != 0 { t.Fatalf("invalid config caused %d requests", requests) }
+}
+
+func TestRuntimeStatusReturnsOnlyValidatedState(t *testing.T) {
+	server, httpClient := newPanelServer(t, http.StatusOK, map[string]any{"success":true,"obj":map[string]any{"xray":map[string]any{"state":"running","errorMsg":"secret-value"}}}, func(r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/secret/panel/api/server/status" { t.Errorf("unexpected status request %s %s", r.Method, r.URL.Path) }
+	})
+	panel, err := NewClient(server.URL+"/secret", "test-token", httpClient)
+	if err != nil { t.Fatal(err) }
+	state, err := panel.RuntimeStatus(context.Background())
+	if err != nil || state != "running" { t.Fatalf("state=%q err=%v", state, err) }
+}
