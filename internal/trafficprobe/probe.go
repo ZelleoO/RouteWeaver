@@ -138,11 +138,15 @@ func validateProbe(probe HTTPSProbe) (*url.URL, error) {
 	if err != nil || port < 1 || port > 65535 {
 		return nil, errors.New("probe URL contains an invalid port")
 	}
-	if net.ParseIP(target.Hostname()) == nil {
-		if _, err := idna.Lookup.ToASCII(target.Hostname()); err != nil {
+	host := target.Hostname()
+	if net.ParseIP(host) == nil {
+		ascii, err := idna.Lookup.ToASCII(host)
+		if err != nil || ascii == "" {
 			return nil, errors.New("probe URL contains an invalid hostname")
 		}
+		host = ascii
 	}
+	target.Host = net.JoinHostPort(host, portText)
 	if probe.ExpectedStatus < 200 || probe.ExpectedStatus > 599 {
 		return nil, errors.New("expected HTTP status must be between 200 and 599")
 	}
