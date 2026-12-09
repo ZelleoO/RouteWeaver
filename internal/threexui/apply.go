@@ -68,7 +68,7 @@ func Apply(ctx context.Context, client *Client, desired Template, backupPath str
 	current, err := client.GetXrayTemplate(ctx)
 	if err != nil { return result, fmt.Errorf("backup saved; pre-apply recheck failed: %w", err) }
 	if !sameTemplate(current, before) {
-		return result, errors.New("backup saved; panel configuration changed concurrently, refusing to apply")
+		return result, fmt.Errorf("backup saved at %s; panel configuration changed concurrently, refusing to apply", absoluteBackup)
 	}
 	if err := client.UpdateXrayTemplate(ctx, desired.RawConfig, before.OutboundTestURL); err != nil {
 		observed, readErr := waitForTemplate(ctx, client, desired, before)
@@ -192,11 +192,9 @@ func waitForRuntimeState(ctx context.Context, client *Client, expected string) e
 func rollback(ctx context.Context, client *Client, original Template, expectedState, backupPath, reason string) error {
 	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyTimeout)
 	defer cancel()
-	updateErr := client.UpdateXrayTemplate(rollbackCtx, original.RawConfig, original.OutboundTestURL)
-	if updateErr != nil {
-		// The write may have succeeded despite a lost response. Verify state
-		// before deciding whether restoration actually failed.
-	}
+	// The write may have succeeded despite a lost response. Verify state
+	// before deciding whether restoration actually failed.
+	_ = client.UpdateXrayTemplate(rollbackCtx, original.RawConfig, original.OutboundTestURL)
 	observed, readErr := waitForTemplate(rollbackCtx, client, original, Template{})
 	if readErr != nil || observed != "desired" {
 		return fmt.Errorf("%s; rollback could not be verified; preserve backup at %s", reason, backupPath)
