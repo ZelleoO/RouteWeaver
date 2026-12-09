@@ -8,10 +8,10 @@ settings:
 # Candidate feeds only. Do not copy this file to config/sources.yaml or enable
 # these entries until the data redistribution scope is explicitly confirmed.
 sources:
-  - id: "refilter-rkn-domains"
-    name: "Re:filter — filtered RKN domains"
+  - id: "russiafancylists-rkn-domains"
+    name: "RussiaFancyLists — aggregated restricted domains"
     enabled: false
-    url: "https://raw.githubusercontent.com/1andrevich/Re-filter-lists/main/domains_all.lst"
+    url: "https://raw.githubusercontent.com/Noktomezo/RussiaFancyLists/main/lists/blacklist/domains/full.lst"
     format: "domain-list"
     category: "blocked-domains"
     update_interval: "24h"
@@ -19,11 +19,28 @@ sources:
     min_entries: 100
     max_change_percent: 50
     license:
-      name: "MIT (repository license; data scope unconfirmed)"
-      url: "https://github.com/1andrevich/Re-filter-lists/blob/main/LICENSE"
+      name: "MIT (repository license; upstream data scope unconfirmed)"
+      url: "https://github.com/Noktomezo/RussiaFancyLists/blob/main/LICENSE"
       redistribution_allowed: false
       attribution_required: true
-      attribution: "Source candidate: Re:filter (1andrevich/Re-filter-lists). Do not publish until data licensing is confirmed."
+      attribution: "Source candidate: RussiaFancyLists (Noktomezo/RussiaFancyLists). Upstream data licensing must be confirmed before publication."
+
+  - id: "russiafancylists-geoblock-domains"
+    name: "RussiaFancyLists — foreign geoblock domains"
+    enabled: false
+    url: "https://raw.githubusercontent.com/Noktomezo/RussiaFancyLists/main/lists/geoblock/full.lst"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "24h"
+    on_error: "keep_previous"
+    min_entries: 10
+    max_change_percent: 50
+    license:
+      name: "MIT (repository license; upstream data scope unconfirmed)"
+      url: "https://github.com/Noktomezo/RussiaFancyLists/blob/main/LICENSE"
+      redistribution_allowed: false
+      attribution_required: true
+      attribution: "Source candidate: RussiaFancyLists geoblock list (Noktomezo/RussiaFancyLists). Upstream data licensing must be confirmed before publication."
 
   - id: "refilter-community-domains"
     name: "Re:filter — community geoblock domains"
