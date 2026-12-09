@@ -75,13 +75,16 @@ def main() -> None:
             fail("Xray SOCKS inbound did not become ready", process, all_logs)
 
         cases = [
-            ("deny.routeweaver.net", "block-out", "user BLOCK domain"),
-            ("router.local", "direct-out", "PRIVATE local domain"),
+            ("deny.routeweaver.net", "block-out", "user BLOCK domain beats Force VPN"),
+            ("198.51.100.10", "block-out", "user BLOCK IPv4"),
+            ("2001:db8:ffff::1", "block-out", "user BLOCK IPv6 beats geographic IPv6"),
+            ("router.local", "direct-out", "PRIVATE local domain beats Force VPN"),
             ("vpn.routeweaver.net", "vpn-out", "Force VPN domain"),
             ("direct.routeweaver.net", "direct-out", "Force Direct beats blocked-ipv4 after DNS"),
             ("geo.routeweaver.net", "vpn-out", "geographically blocked domain"),
             ("100.64.1.1", "vpn-out", "raw blocked-ipv4 destination"),
             ("2001:db8::1", "vpn-out", "raw blocked-ipv6 destination"),
+            ("unmatched.routeweaver.net", "direct-out", "unknown destination defaults DIRECT"),
         ]
         for destination, expected, description in cases:
             before = len(all_logs)
