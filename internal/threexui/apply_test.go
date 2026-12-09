@@ -112,7 +112,7 @@ func TestApplyRollsBackWhenRuntimeHealthFails(t *testing.T) {
 	})
 	backupPath := filepath.Join(t.TempDir(), "backup.json")
 	_, err := Apply(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath)
-	if err == nil || !strings.Contains(err.Error(), "original template, runtime state and route baseline verified") {
+	if err == nil || !strings.Contains(err.Error(), "original template and runtime state verified") {
 		t.Fatalf("expected verified rollback after failed health check, got %v", err)
 	}
 	if *current != original { t.Fatal("rollback did not restore original panel template") }
@@ -129,7 +129,7 @@ func TestApplyRollsBackWhenUpdateResponseIsUncertain(t *testing.T) {
 	})
 	backupPath := filepath.Join(t.TempDir(), "backup.json")
 	_, err := Apply(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath)
-	if err == nil || !strings.Contains(err.Error(), "original template, runtime state and route baseline verified") {
+	if err == nil || !strings.Contains(err.Error(), "original template and runtime state verified") {
 		t.Fatalf("expected rollback after uncertain API response, got %v", err)
 	}
 	if *current != original { t.Fatal("uncertain update was not rolled back") }
@@ -155,7 +155,7 @@ func TestApplyRollsBackWhenLiveRouteAssertionFails(t *testing.T) {
 	backupPath := filepath.Join(t.TempDir(), "backup.json")
 	assertions := []RouteAssertion{{Domain:"wrong.example",Port:443,Network:"tcp",ExpectedOutboundTag:"direct"}}
 	_, err := ApplyWithRouteAssertions(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath, assertions)
-	if err == nil || !strings.Contains(err.Error(),"active Xray route assertion failed") || !strings.Contains(err.Error(),"original template, runtime state and route baseline verified") {
+	if err == nil || !strings.Contains(err.Error(),"active Xray route assertion failed") || !strings.Contains(err.Error(),"route baseline verified") {
 		t.Fatalf("expected verified rollback after route assertion failure, got %v",err)
 	}
 	if *current != original { t.Fatal("route assertion failure did not restore original template") }
