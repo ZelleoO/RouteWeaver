@@ -35,7 +35,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) != 7 {
-		return errors.New("usage: routeweaver-update-helper <install|rollback> <parent-pid> <target> <staged> <backup> <result>")
+		return errors.New("usage: routeweaver-update-helper <install|rollback> <parent-pid> <target> <staged> <backup> <result> <ready-marker>")
 	}
 	action := args[0]
 	if action != "install" && action != "rollback" {
