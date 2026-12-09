@@ -49,11 +49,13 @@ func installWindowsExecutable(ctx context.Context, repository, currentVersion, e
 	stage, err := os.CreateTemp(dir, ".routeweaver-update-*.exe")
 	if err != nil { return fmt.Errorf("create staged executable: %w", err) }
 	stagePath := stage.Name()
-	defer os.Remove(stagePath)
+	handedOff := false
+	defer func() { if !handedOff { _ = os.Remove(stagePath) } }()
 	if err := stage.Chmod(targetInfo.Mode().Perm()); err != nil { stage.Close(); return fmt.Errorf("set staged executable permissions: %w", err) }
 	if _, err := stage.Write(binary); err != nil { stage.Close(); return fmt.Errorf("write staged executable: %w", err) }
 	if err := stage.Sync(); err != nil { stage.Close(); return fmt.Errorf("sync staged executable: %w", err) }
 	if err := stage.Close(); err != nil { return fmt.Errorf("close staged executable: %w", err) }
 	if err := updaterhelper.Start(helper, target, stagePath, backup, os.Getpid()); err != nil { return err }
+	handedOff = true
 	return nil
 }
