@@ -65,6 +65,8 @@ sources:
       name: "CC0-1.0"
       url: "https://example.org/license"
       redistribution_allowed: true
+      commercial_use_allowed: true
+      share_alike: false
       evidence:
         type: "explicit-data-license"
         url: "https://example.org/data-license"
