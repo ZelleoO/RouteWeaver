@@ -47,16 +47,17 @@ func startHelperProcess(t *testing.T, parentPID int, target, stage, backup, read
 	return cmd
 }
 
-func waitForReady(t *testing.T, helper *exec.Cmd, ready string) {
+func waitForReady(t *testing.T, helper *exec.Cmd, ready string) <-chan error {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- helper.Wait() }()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if data, err := os.ReadFile(ready); err == nil && string(data) == "ready\n" { return }
+		if data, err := os.ReadFile(ready); err == nil && string(data) == "ready\n" { return done }
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("helper did not signal readiness")
+	return done
 }
 
 func TestHelperWaitsForParentThenPromotesAndKeepsBackup(t *testing.T) {
@@ -70,11 +71,11 @@ func TestHelperWaitsForParentThenPromotesAndKeepsBackup(t *testing.T) {
 
 	parent := startHeldParent(t)
 	helper := startHelperProcess(t, parent.Process.Pid, target, stage, backup, ready)
-	waitForReady(t, helper, ready)
+	helperDone := waitForReady(t, helper, ready)
 	if got, _ := os.ReadFile(target); string(got) != "old-binary" { t.Fatalf("target changed before parent exit: %q", got) }
 	if err := parent.Process.Kill(); err != nil { t.Fatalf("stop parent: %v", err) }
 	_ = parent.Wait()
-	if err := helper.Wait(); err != nil { t.Fatalf("helper failed: %v", err) }
+	if err := <-helperDone; err != nil { t.Fatalf("helper failed: %v", err) }
 
 	if got, err := os.ReadFile(target); err != nil || string(got) != "new-binary" { t.Fatalf("promoted target = %q, err=%v", got, err) }
 	if got, err := os.ReadFile(backup); err != nil || string(got) != "old-binary" { t.Fatalf("backup = %q, err=%v", got, err) }
@@ -97,7 +98,7 @@ func TestHelperRestoresOriginalWhenStageDisappearsAfterReadiness(t *testing.T) {
 	if err := os.Remove(stage); err != nil { t.Fatal(err) }
 	if err := parent.Process.Kill(); err != nil { t.Fatalf("stop parent: %v", err) }
 	_ = parent.Wait()
-	if err := helper.Wait(); err == nil { t.Fatal("expected helper to report failed promotion") }
+	if err := <-helperDone; err == nil { t.Fatal("expected helper to report failed promotion") }
 
 	if got, err := os.ReadFile(target); err != nil || string(got) != "original" { t.Fatalf("original executable not restored: %q, err=%v", got, err) }
 	if _, err := os.Lstat(backup); !os.IsNotExist(err) { t.Fatalf("backup should be restored to target, got %v", err) }
