@@ -211,11 +211,18 @@ func main() {
 		}
 		previewBytes, err := os.ReadFile(previewPath)
 		if err != nil { fail(fmt.Errorf("read preview: %w", err)) }
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		currentTemplate, err := client.GetXrayTemplate(ctx)
+		if err != nil { fail(fmt.Errorf("read current panel template: %w", err)) }
+		generatedRouting, err := readVerifiedRouting(os.Args[4])
+		if err != nil { fail(err) }
+		if err := threexui.ValidatePreviewMatches(currentTemplate, generatedRouting, previewBytes); err != nil {
+			fail(fmt.Errorf("preview integrity check failed; panel was not changed: %w", err))
+		}
 		if err := validatePreviewBytes(os.Args[4], previewBytes, xrayBinary); err != nil {
 			fail(fmt.Errorf("offline Xray validation failed; panel was not changed: %w", err))
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
 		result, err := threexui.Apply(ctx, client, threexui.Template{RawConfig: previewBytes}, os.Args[7])
 		if err != nil { fail(err) }
 		fmt.Printf("OK: 3x-ui template applied and verified. Xray state: %s. Backup: %s. Backup SHA-256: %s\n",
@@ -432,6 +439,31 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 	fmt.Printf("OK: build completed. Sources: %d; resolved conflicts: %d\nAggregation: %s\nXray routing: %s\nGeoSite: %s\nGeoIP: %s\nManifest: %s\nChecksums: %s\n",
 		len(inputs), resolved, written.AggregationPath, written.XrayRoutingPath, written.GeoSitePath, written.GeoIPPath, written.ManifestPath, written.ChecksumsPath)
 	return nil
+}
+
+func readVerifiedRouting(dataRoot string) ([]byte, error) {
+	if err := aggregate.VerifyLatest(dataRoot); err != nil {
+		return nil, fmt.Errorf("verify local routing-data bundle: %w", err)
+	}
+	latestBytes, err := os.ReadFile(filepath.Join(dataRoot, "build", "latest.json"))
+	if err != nil { return nil, fmt.Errorf("read latest routing-data pointer: %w", err) }
+	var latest aggregate.LatestArtifact
+	if err := json.Unmarshal(latestBytes, &latest); err != nil { return nil, fmt.Errorf("decode latest routing-data pointer: %w", err) }
+	releaseDir := filepath.Clean(filepath.FromSlash(latest.ReleaseDir))
+	if filepath.IsAbs(releaseDir) || releaseDir == "." || releaseDir == ".." ||
+		strings.HasPrefix(releaseDir, ".."+string(filepath.Separator)) ||
+		!strings.HasPrefix(releaseDir, "releases"+string(filepath.Separator)) {
+		return nil, errors.New("latest routing-data pointer contains an unsafe release directory")
+	}
+	routingPath := filepath.Join(dataRoot, "build", releaseDir, "xray-routing.json")
+	info, err := os.Lstat(routingPath)
+	if err != nil { return nil, fmt.Errorf("inspect generated routing file: %w", err) }
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 32<<20 {
+		return nil, errors.New("generated routing file must be a regular non-symlink file no larger than 32 MiB")
+	}
+	data, err := os.ReadFile(routingPath)
+	if err != nil { return nil, fmt.Errorf("read generated routing file: %w", err) }
+	return data, nil
 }
 
 func validatePreviewBytes(dataRoot string, preview []byte, xrayBinary string) error {
