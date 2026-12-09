@@ -131,7 +131,7 @@ RouteWeaver управляет политикой, списками, генер�
 
 - [x] Подготовка отдельного Xray staging и проверка его закреплённым Xray binary.
 - [ ] Backup, live apply, reload/restart, health checks и автоматический rollback для поддерживаемых способов установки Xray.
-- [ ] Прямой адаптер 3x-ui с проверкой поддерживаемых версий API/конфигурации.
+- [x] Read-only API client для получения и проверки текущего Xray template 3x-ui; команда inspect-3xui выводит только безопасные метаданные.\n- [ ] Полноценный write/deployment адаптер 3x-ui с проверкой поддерживаемых версий API/конфигурации, backup, apply, health checks и rollback.
 - [ ] Сохранение пользовательских inbounds/outbounds/DNS и неизвестных RouteWeaver настроек.
 - [ ] Тесты интеграции на изолированной тестовой Xray/3x-ui среде.
 
