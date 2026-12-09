@@ -4,7 +4,6 @@ package updater
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,4 +80,3 @@ func scheduleWindowsReplacement(action, executablePath string, replacement []byt
 	return ErrUpdateScheduled
 }
 
-var _ io.Reader
