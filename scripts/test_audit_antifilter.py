@@ -23,6 +23,10 @@ class AntifilterAuditTests(unittest.TestCase):
         self.assertEqual(result.url_like, 1)
         self.assertEqual(result.ip_like, 1)
         self.assertEqual(result.wildcard_like, 1)
+        self.assertEqual(result.invalid_reasons["url"], 1)
+        self.assertEqual(result.invalid_reasons["ip-address"], 1)
+        self.assertEqual(result.invalid_reasons["wildcard-or-cidr-syntax"], 1)
+        self.assertEqual(result.invalid_reasons["non-ascii-or-idn"], 1)
 
     def test_ignores_comments_and_blank_lines(self):
         result = analyze(b"# comment\n\nexample.org\n")
