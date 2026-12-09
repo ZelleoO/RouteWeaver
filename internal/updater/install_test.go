@@ -22,6 +22,8 @@ func makeCLIArchive(t *testing.T, tag, goos, goarch, binaryName string, binary [
 	var compressed bytes.Buffer
 	gz := gzip.NewWriter(&compressed)
 	tw := tar.NewWriter(gz)
+	root := fmt.Sprintf("routeweaver-%s-%s-%s/", tag, goos, goarch)
+	if err := tw.WriteHeader(&tar.Header{Name: root, Mode: 0o755, Typeflag: tar.TypeDir}); err != nil { t.Fatal(err) }
 	header := &tar.Header{
 		Name: fmt.Sprintf("routeweaver-%s-%s-%s/%s", tag, goos, goarch, binaryName),
 		Mode: 0o755, Size: int64(len(binary)), Typeflag: tar.TypeReg,
