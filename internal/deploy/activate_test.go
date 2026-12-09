@@ -147,6 +147,7 @@ func TestActivateRejectsStageWhenFinalXrayValidationFails(t *testing.T) {
 
 
 func TestActivateRejectsGroupWritableStagingAssets(t *testing.T) {
+	if os.PathSeparator == '\\\\' { t.Skip("POSIX permission bits are not portable to Windows") }
 	parent := t.TempDir()
 	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
 	makeActivationBundle(t, active, "old")
@@ -160,6 +161,7 @@ func TestActivateRejectsGroupWritableStagingAssets(t *testing.T) {
 }
 
 func TestActivateRejectsGroupWritableParent(t *testing.T) {
+	if os.PathSeparator == '\\\\' { t.Skip("POSIX permission bits are not portable to Windows") }
 	parent := t.TempDir()
 	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
 	makeActivationBundle(t, active, "old")
