@@ -9,9 +9,53 @@
 1. **Сборка** — RouteWeaver создаёт неизменяемый release bundle.
 2. **Проверка** — `routeweaver verify` проверяет latest pointer, manifest, SHA-256 и целостность файлов.
 3. **Подготовка** — `routeweaver prepare-xray` формирует отдельный каталог с итоговым `config.json` и GeoData, затем запускает Xray `run -test`.
-4. **Применение** — `routeweaver activate-xray --confirm` на Linux останавливает systemd unit, переименовывает текущий каталог в backup, переводит staging в активный каталог, запускает службу и проверяет её состояние. При ошибке выполняется rollback. Журнал транзакции позволяет восстановить незавершённое переключение командой `recover-xray`.
+4. **Применение** — `routeweaver activate-xray --confirm` на Linux останавливает systemd unit, переименовывает текущий каталог в backup, переводит staging в активный каталог, запускает службу и проверяет её состояние. При передаче `traffic-checks.json` после запуска выполняются реальные HTTPS-проверки через локальный Xray SOCKS5 inbound; только после их успеха транзакция фиксируется. Ошибка проверки запускает автоматический rollback. Журнал транзакции позволяет восстановить незавершённое переключение командой `recover-xray`.
 
 Нельзя пропускать этапы проверки или заменять их простым копированием файлов.
+
+## Проверка реального HTTPS-трафика при активации
+
+`activate-xray` может принять необязательный JSON-файл с проверками. Файл должен находиться локально на сервере и не должен попадать в публичный репозиторий. SOCKS5 адрес ограничен loopback (`127.0.0.1`, `::1` или `localhost`); публичные proxy адреса запрещены.
+
+Пример `traffic-checks.json`:
+
+```json
+{
+  "socks_address": "127.0.0.1:10808",
+  "probes": [
+    {
+      "url": "https://health.example.net/routeweaver",
+      "expected_status": 200,
+      "expected_body_contains": "routeweaver-ok",
+      "timeout_seconds": 10
+    },
+    {
+      "url": "https://egress.example.net/check",
+      "expected_status": 200,
+      "expected_body_contains": "203.0.113.25",
+      "timeout_seconds": 10
+    }
+  ]
+}
+```
+
+`expected_body_contains` должен быть маркером, который действительно возвращает ваш контролируемый endpoint. Во втором примере это может быть ожидаемый публичный egress IP. Не используйте фиктивный адрес из примера в production.
+
+Активация с проверками:
+
+```bash
+sudo routeweaver activate-xray --confirm \\
+  /var/lib/routeweaver-xray/current \\
+  /var/lib/routeweaver-xray/stage \\
+  /var/lib/routeweaver-xray/backup-2026-12-09 \\
+  /usr/local/bin/xray xray.service \\
+  /etc/routeweaver/traffic-checks.json
+```
+
+Каждый probe выполняет HTTPS GET через SOCKS5 CONNECT. TLS-сертификат проверяется системным trust store, редиректы не выполняются, ответ ограничен 1 MiB. При неуспехе любой проверки RouteWeaver до фиксации транзакции восстанавливает прежний каталог. Вручную повторить одну проверку можно командой `routeweaver probe-xray <loopback-socks5-address> <https-url> <expected-http-status> <expected-body-marker>`.
+
+Эти probes подтверждают фактическое установление соединения, TLS и получение ожидаемого HTTP-ответа через активный Xray. Они не заменяют проверки QUIC/UDP, DNS leak, IPv6 reachability или независимого подтверждения внешнего IP, если endpoint не возвращает такой проверяемый маркер.
+
 
 ## До начала работ
 
