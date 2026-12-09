@@ -72,6 +72,8 @@ jobs:
         run: |
           set -euo pipefail
           go mod download
+          go test ./...
+          go vet ./...
           go build -trimpath -o /tmp/routeweaver-e2e ./cmd/routeweaver
           mkdir -p /tmp/routeweaver-e2e-data
           go run ./internal/deploy/testdata \
@@ -90,7 +92,6 @@ jobs:
           mkdir "$root/xray"
           unzip -q "$root/xray.zip" -d "$root/xray"
           install -m 0755 "$root/xray/xray" "$root/bin/xray-linux-amd64"
-          latest="$(python3 -c 'import json; print(json.load(open("/tmp/routeweaver-e2e-data/build/latest.json"))["release_dir"])')"
           cp "$root/xray/geosite.dat" "$root/bin/geosite.dat"
           cp "$root/xray/geoip.dat" "$root/bin/geoip.dat"
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
