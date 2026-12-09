@@ -22,7 +22,7 @@
 - [x] Добавлены read-only inspect/diagnose/plan команды; диагностика собирает все известные блокеры, preview сохраняет неизвестные поля и отказывается перезаписывать unmanaged rules.
 - [x] Добавлен экспериментальный guarded apply-3xui: backup, повторная проверка текущего template, offline Xray validation, read-after-write, runtime state check и попытка rollback.
 - [x] Изолированный real-panel E2E на 3x-ui 3.12.0 + Xray-core 26.11.9: реальный API write/read-back и 13 live route assertions на доменах, IPv4/IPv6, UDP/443 и пересечениях приоритетов.
-- [x] Опциональный route-checks.json встроен в Apply transaction: preflight проверяет destinations/outbound tags, active routeTest выполняется после write/read-back, mismatch вызывает rollback; mock tests и negative real-panel E2E подтверждают восстановление template/runtime/route baseline (Run #52).
+- [x] Опциональный route-checks.json встроен в Apply transaction: preflight проверяет destinations/outbound tags и снимает активный route baseline до backup/write; после write/read-back проверяются ожидаемые outbounds, mismatch вызывает rollback, а после rollback template/runtime/route baseline проверяются повторно. Mock tests и negative real-panel E2E подтверждают восстановление (Run #52).
 - [x] Raw upstream snapshots не попадают в публичные workflow artifacts или Release; workflow сохраняет их только в локальном состоянии runner для обработки.
 - [x] Команда `update` соблюдает per-source `update_interval`; unit tests проверяют новый, просроченный, актуальный и повреждённый source state.
 - [x] CI cross-build для шести целей и smoke-проверка структуры архивов/NOTICE.
@@ -54,7 +54,7 @@
 - `download-data` реализован и проверен на синтетических bundle в unit tests, но пока не прошёл проверку против реального опубликованного data Release: такого Release ещё нет, поскольку источники не активированы.
 - DNS-политика документирована, но RouteWeaver не генерирует полный DNS-блок Xray и не заменяет DNS-сервер.
 - `prepare-xray` для обычного Xray создаёт и проверяет staging, но сам не делает backup, live switch, reload/restart или автоматический rollback. Отдельный 3x-ui apply prototype ограничен совместимыми template и не считается production-ready.
-- 3x-ui stock template с дополнительными routing rules или private finalRules намеренно отклоняется; ручная миграция и согласование защиты обязательны. API не предоставляет compare-and-swap; rollback после route assertion failure проверен mock API и negative E2E на закреплённой 3x-ui 3.12.0; проверка нескольких версий остаётся открытой. routeTest проверяет выбор outbound, но не внешний трафик/IP/DNS/QUIC.
+- 3x-ui stock template с дополнительными routing rules или private finalRules намеренно отклоняется; ручная миграция и согласование защиты обязательны. API не предоставляет compare-and-swap; rollback после route assertion failure проверен mock API и negative E2E на закреплённой 3x-ui 3.12.0; сама транзакция теперь сравнивает route baseline после rollback. Проверка нескольких версий остаётся открытой. routeTest проверяет выбор outbound, но не внешний трафик/IP/DNS/QUIC.
 - SHA256SUMS защищает от незаметного повреждения, но не заменяет подпись релиза и provenance/SBOM.
 
 ## Решение о выпуске
