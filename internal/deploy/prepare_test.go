@@ -111,11 +111,14 @@ func TestPrepareCleansStageWhenXrayRejectsConfig(t *testing.T) {
 	root, config, _ := fixture(t, `{"routing":{"rules":[{"outboundTag":"vpn"}]}}`)
 	if runtime.GOOS == "windows" { t.Skip("fake executable test uses a POSIX shell") }
 	xray := filepath.Join(t.TempDir(), "xray-fail")
-	if err := os.WriteFile(xray, []byte("#!/bin/sh\necho invalid config >&2\nexit 9\n"), 0o750); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(xray, []byte("#!/bin/sh\necho sensitive-client-secret >&2\nexit 9\n"), 0o750); err != nil { t.Fatal(err) }
 	stage := filepath.Join(t.TempDir(), "stage")
 	err := Prepare(root, config, xray, stage)
 	if err == nil || !strings.Contains(err.Error(), "Xray rejected staged config") {
 		t.Fatalf("expected Xray validation failure, got %v", err)
+	}
+	if strings.Contains(err.Error(), "sensitive-client-secret") {
+		t.Fatalf("Xray validator output leaked configuration data: %v", err)
 	}
 	if _, statErr := os.Lstat(stage); !os.IsNotExist(statErr) {
 		t.Fatalf("failed staging directory should be removed, stat error: %v", statErr)
