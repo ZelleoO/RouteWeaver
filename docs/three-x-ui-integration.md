@@ -280,7 +280,7 @@ routeweaver route-test-3xui https://panel.example.com/<panel-path> ip 203.0.113.
 
 Контроллер `updateSetting` вызывает `RestartXray(false)`, но это не означает обязательный перезапуск процесса. В закреплённой реализации `XrayService.RestartXray` сначала пытается применить поддерживаемые изменения через Xray gRPC API (hot-apply); полный restart используется, если hot-apply невозможен или запрошен принудительно. Поэтому одного HTTP success, неизменного PID или статуса `running` недостаточно для проверки новых routing rules.
 
-Проверка активного решения через `routeTest` является более сильным критерием: после применения и после rollback нужно повторно запросить несколько контрольных доменов/IP, соответствующих правилам тестового bundle, и сравнить ожидаемые outbounds. В текущем `Apply` это ещё не автоматизировано: команда `route-test-3xui` предоставляет оператору отдельную read-only проверку. Опциональный route-checks файл теперь проверяется внутри транзакции Apply через активный Xray RoutingService. Любая ошибка или несовпадение вызывает rollback. Отдельная CLI-команда route-test-3xui остаётся доступной для диагностики.
+Проверка активного решения через `routeTest` встроена в guarded Apply через опциональный route-checks файл: после записи и read-after-write RouteWeaver запрашивает активный Xray RoutingService. Любая ошибка или несовпадение запускает rollback. Изолированный negative E2E также проверяет, что после rollback исходный template, runtime state и контрольное routeTest-решение совпадают с baseline. Отдельная CLI-команда `route-test-3xui` остаётся доступной для диагностики.
 
 
 ## Результат изолированного real-panel E2E
@@ -299,15 +299,15 @@ Workflow [3x-ui isolated E2E](https://github.com/ZelleoO/RouteWeaver/actions/run
 
 Тестовый harness намеренно вручную приводит только disposable panel к совместимому шаблону: сохраняет API rule, удаляет конфликтующие stock routing/finalRules и добавляет изолированные test outbounds. vpn-out и block-out в E2E являются blackhole placeholders; routeTest проверяет только выбор outbound и не отправляет трафик. Это не автоматическая миграция stock template и не проверка реального внешнего IP, DNS, QUIC или пропускной способности.
 
-Первый запуск E2E выявил ошибку фикстур: домены в зоне .example правильно попадали под системное private → DIRECT. Тестовые домены заменены на .example.net; сама routing policy не менялась. Run #19 после расширения fixtures с перекрывающимися категориями и IPv6 завершился success. Затем Run #51 (https://github.com/ZelleoO/RouteWeaver/actions/runs/48318163394) прошёл с передачей route-checks файла непосредственно в apply-3xui: все 13 assertions были выполнены внутри guarded transaction до возврата успеха; отдельная CLI-проверка повторила все 13 маршрутов.
+Первый запуск E2E выявил ошибку фикстур: домены в зоне .example правильно попадали под системное private → DIRECT. Тестовые домены заменены на .example.net; сама routing policy не менялась. Run #19 после расширения fixtures с перекрывающимися категориями и IPv6 завершился success. Затем Run #51 (https://github.com/ZelleoO/RouteWeaver/actions/runs/48318163394) прошёл с передачей route-checks файла непосредственно в apply-3xui: все 13 assertions были выполнены внутри guarded transaction до возврата успеха; отдельная CLI-проверка повторила все 13 маршрутов. Run #52 (https://github.com/ZelleoO/RouteWeaver/actions/runs/48319553213) проверил негативный путь: намеренно неверный outbound вызвал отказ Apply и rollback; после него template, состояние running и routeTest baseline совпали с состоянием до применения. После negative test тот же E2E успешно выполнил обычный apply и все 13 route assertions.
 
 Что ещё не подтверждено:
 - matrix нескольких версий 3x-ui/Xray и целевых ОС;
 - реальный DIRECT/VPN traffic, внешние IP и DNS/DoQ/QUIC;
-- автоматический rollback на настоящей панели при runtime route assertion failure (rollback транзакции пока покрыт mock API tests);
+- rollback на настоящей панели после намеренно неверного route assertion проверен отдельным negative E2E на закреплённой версии 3.12.0; проверено восстановление template, состояния Xray и routeTest baseline;
 - compare-and-swap против конкурентного изменения панели.
 
-E2E success подтверждает совместимость успешного пути с одной закреплённой версией API и Xray, но не делает адаптер production-ready.
+E2E подтверждает успешный и rollback-пути на одной закреплённой версии API/Xray, но не делает адаптер production-ready.
 
 
 ## Route assertions внутри guarded apply
