@@ -49,6 +49,18 @@ func TestPrepareStagesAndValidatesWithoutChangingSourceConfig(t *testing.T) {
 	if err := Prepare(root, config, fakeXray(t), stage); err != nil { t.Fatal(err) }
 	after, err := os.ReadFile(config); if err != nil { t.Fatal(err) }
 	if string(before) != string(after) { t.Fatal("source Xray config was modified") }
+	if runtime.GOOS != "windows" {
+		stageInfo, err := os.Stat(stage)
+		if err != nil { t.Fatal(err) }
+		if stageInfo.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("staging directory is accessible by group/others: mode %04o", stageInfo.Mode().Perm())
+		}
+		configInfo, err := os.Stat(filepath.Join(stage, "config.json"))
+		if err != nil { t.Fatal(err) }
+		if configInfo.Mode().Perm()&0o077 != 0 {
+			t.Fatalf("staged Xray config is accessible by group/others: mode %04o", configInfo.Mode().Perm())
+		}
+	}
 	for _, name := range []string{"config.json", "assets/geosite.dat", "assets/geoip.dat"} {
 		if _, err := os.Stat(filepath.Join(stage, name)); err != nil { t.Fatalf("staged file %s missing: %v", name, err) }
 	}
