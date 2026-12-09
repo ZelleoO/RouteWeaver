@@ -143,8 +143,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: routeweaver-update-${{ github.run_id }}-${{ github.run_attempt }}
+          # Raw upstream snapshots are retained only in the runner workspace.
+          # Never publish them as public workflow artifacts: a source may permit
+          # derived routing rules without permitting redistribution of its raw feed.
           path: |
             build/
-            state/sources/
           if-no-files-found: ignore
           retention-days: 14
