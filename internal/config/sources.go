@@ -43,11 +43,19 @@ type Source struct {
 }
 
 type SourceLicense struct {
-	Name                 string `yaml:"name"`
-	URL                  string `yaml:"url"`
-	RedistributionAllowed bool   `yaml:"redistribution_allowed"`
-	AttributionRequired  bool   `yaml:"attribution_required"`
-	Attribution string `yaml:"attribution"`
+	Name                 string                 `yaml:"name"`
+	URL                  string                 `yaml:"url"`
+	RedistributionAllowed bool                   `yaml:"redistribution_allowed"`
+	Evidence              *SourceLicenseEvidence `yaml:"evidence"`
+	AttributionRequired  bool                   `yaml:"attribution_required"`
+	Attribution           string                 `yaml:"attribution"`
+}
+
+type SourceLicenseEvidence struct {
+	Type       string `yaml:"type"`
+	URL        string `yaml:"url"`
+	Scope      string `yaml:"scope"`
+	ReviewedAt string `yaml:"reviewed_at"`
 }
 
 func LoadSourceFile(path string) (SourceFile, error) {
@@ -146,6 +154,30 @@ func (f SourceFile) Validate() error {
 			licenseURL, err := url.ParseRequestURI(source.License.URL)
 			if err != nil || (licenseURL.Scheme != "https" && licenseURL.Scheme != "http") || licenseURL.Hostname() == "" || licenseURL.User != nil || licenseURL.Fragment != "" || hasSensitiveURLQuery(licenseURL) {
 				return fmt.Errorf("%s: license.url must be a valid HTTP(S) URL", prefix)
+			}
+		}
+		if source.License.RedistributionAllowed {
+			if source.License.Evidence == nil {
+				return fmt.Errorf("%s: redistribution_allowed requires license.evidence proving rights to the feed data", prefix)
+			}
+			evidence := source.License.Evidence
+			switch evidence.Type {
+			case "explicit-data-license", "written-permission", "public-domain", "government-open-data":
+			default:
+				return fmt.Errorf("%s: license.evidence.type must identify explicit-data-license, written-permission, public-domain or government-open-data", prefix)
+			}
+			if evidence.Scope != "feed-data" {
+				return fmt.Errorf("%s: license.evidence.scope must be feed-data; repository-code evidence is insufficient", prefix)
+			}
+			evidenceURL, err := url.ParseRequestURI(evidence.URL)
+			if err != nil || evidenceURL.Scheme != "https" || evidenceURL.Hostname() == "" || evidenceURL.User != nil || evidenceURL.Fragment != "" || hasSensitiveURLQuery(evidenceURL) {
+				return fmt.Errorf("%s: license.evidence.url must be a valid HTTPS URL without credentials or fragments", prefix)
+			}
+			if _, err := time.Parse("2006-01-02", evidence.ReviewedAt); err != nil {
+				return fmt.Errorf("%s: license.evidence.reviewed_at must use YYYY-MM-DD", prefix)
+			}
+			if evidence.Type == "explicit-data-license" && strings.TrimSpace(source.License.URL) == "" {
+				return fmt.Errorf("%s: explicit-data-license evidence requires license.url", prefix)
 			}
 		}
 		if source.Enabled && !source.License.RedistributionAllowed {
