@@ -355,3 +355,55 @@ func TestDownloadLatestSupportsIPOnlyBundle(t *testing.T) {
 		t.Fatalf("IP-only bundle failed verification: %v", err)
 	}
 }
+
+
+func makeGeoSiteOnlyTestAssets(t *testing.T) map[string][]byte {
+	t.Helper()
+	root := t.TempDir()
+	result := aggregate.Result{
+		Domains: map[string][]string{"blocked-domains": {"blocked.example"}},
+		CanPublish: true,
+	}
+	routing := []byte(`{"routing":{"rules":[{"domain":["geosite:ROUTEWEAVER_BLOCKED_DOMAINS"]}]}}`)
+	written, err := aggregate.WriteArtifactsWithAssets(root, result, routing, []byte("geosite-test"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string]string{
+		"aggregation.json": written.AggregationPath,
+		"conflicts.json": filepath.Join(filepath.Dir(written.ManifestPath), "conflicts.json"),
+		"manifest.json": written.ManifestPath,
+		"xray-routing.json": written.XrayRoutingPath,
+		"geosite.dat": written.GeoSitePath,
+		"SHA256SUMS": written.ChecksumsPath,
+	}
+	assets := make(map[string][]byte, len(paths))
+	for name, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read fixture asset %s: %v", name, err)
+		}
+		assets[name] = data
+	}
+	return assets
+}
+
+func TestDownloadLatestSupportsGeoSiteOnlyBundle(t *testing.T) {
+	assets := makeGeoSiteOnlyTestAssets(t)
+	apiBody := makeReleaseList(t, "acme/RouteWeaver", "routing-data-22", assets)
+	root := t.TempDir()
+	result, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(apiBody, assets))
+	if err != nil {
+		t.Fatalf("GeoSite-only bundle download failed: %v", err)
+	}
+	releaseDir := filepath.Join(root, "build", "releases", result.BundleSHA256)
+	if _, err := os.Stat(filepath.Join(releaseDir, "geosite.dat")); err != nil {
+		t.Fatalf("GeoSite asset was not downloaded: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(releaseDir, "geoip.dat")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected GeoIP asset in GeoSite-only bundle: %v", err)
+	}
+	if err := aggregate.VerifyLatest(root); err != nil {
+		t.Fatalf("GeoSite-only bundle failed verification: %v", err)
+	}
+}
