@@ -155,7 +155,25 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		routingPath := os.Args[3]
+		dataRoot := os.Args[3]
+		if err := aggregate.VerifyLatest(dataRoot); err != nil {
+			fail(fmt.Errorf("verify local routing-data bundle: %w", err))
+		}
+		latestBytes, err := os.ReadFile(filepath.Join(dataRoot, "build", "latest.json"))
+		if err != nil {
+			fail(fmt.Errorf("read latest routing-data pointer: %w", err))
+		}
+		var latest aggregate.LatestArtifact
+		if err := json.Unmarshal(latestBytes, &latest); err != nil {
+			fail(fmt.Errorf("decode latest routing-data pointer: %w", err))
+		}
+		releaseDir := filepath.Clean(filepath.FromSlash(latest.ReleaseDir))
+		if filepath.IsAbs(releaseDir) || releaseDir == "." || releaseDir == ".." ||
+			strings.HasPrefix(releaseDir, ".."+string(filepath.Separator)) ||
+			!strings.HasPrefix(releaseDir, "releases"+string(filepath.Separator)) {
+			fail(errors.New("latest routing-data pointer contains an unsafe release directory"))
+		}
+		routingPath := filepath.Join(dataRoot, "build", releaseDir, "xray-routing.json")
 		routingInfo, err := os.Lstat(routingPath)
 		if err != nil {
 			fail(fmt.Errorf("inspect generated routing file: %w", err))
@@ -450,7 +468,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
 	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <https-panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
-	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <https-panel-base-url> <xray-routing.json> <new-preview.json> (read-only)")
+	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <https-panel-base-url> <data-root> <new-preview.json> (read-only)")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
 }
