@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import os
 import queue
+import tempfile
 import socket
 import ssl
 import subprocess
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 def fail(message: str, process: subprocess.Popen[str] | None = None, logs: list[str] | None = None) -> None:
@@ -27,7 +29,7 @@ def fail(message: str, process: subprocess.Popen[str] | None = None, logs: list[
 
 
 
-def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock]:
+def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock, str, ThreadingHTTPServer, tempfile.TemporaryDirectory[str]]:
     """Start deterministic local DNS-over-UDP and DNS-over-TCP responders."""
     stop = threading.Event()
     counts = {"udp": 0, "tcp": 0}
@@ -100,6 +102,46 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
                     if response:
                         connection.sendall(len(response).to_bytes(2, "big") + response)
 
+    class DoHHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            if self.path != "/dns-query":
+                self.send_error(404)
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            query = self.rfile.read(length)
+            with lock:
+                counts["doh"] += 1
+            response = make_response(query)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/dns-message")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    cert_dir = tempfile.TemporaryDirectory(prefix="routeweaver-doh-")
+    cert_path = os.path.join(cert_dir.name, "cert.pem")
+    key_path = os.path.join(cert_dir.name, "key.pem")
+    subprocess.run(
+        [
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", key_path, "-out", cert_path, "-days", "1",
+            "-subj", "/CN=localhost",
+            "-addext", "subjectAltName=DNS:localhost",
+            "-addext", "basicConstraints=critical,CA:TRUE",
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    doh_server = ThreadingHTTPServer(("127.0.0.1", 8443), DoHHandler)
+    tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls_context.load_cert_chain(certfile=cert_path, keyfile=key_path)
+    doh_server.socket = tls_context.wrap_socket(doh_server.socket, server_side=True)
+    threading.Thread(target=doh_server.serve_forever, daemon=True).start()
+
     threads = [
         threading.Thread(target=udp_worker, daemon=True),
         threading.Thread(target=tcp_worker, daemon=True),
@@ -107,7 +149,7 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
     for thread in threads:
         thread.start()
     time.sleep(0.15)
-    return stop, counts, lock
+    return stop, counts, lock, cert_path, doh_server, cert_dir
 
 def make_tls_client_hello(server_name: str) -> bytes:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -131,9 +173,10 @@ def main() -> None:
     if len(sys.argv) != 4:
         fail("usage: test_xray_routing.py <xray-binary> <config.json> <asset-dir>")
     binary, config, assets = sys.argv[1:]
-    dns_stop, dns_counts, dns_lock = start_dns_servers()
+    dns_stop, dns_counts, dns_lock, doh_cert, doh_server, doh_cert_dir = start_dns_servers()
     env = os.environ.copy()
     env["XRAY_LOCATION_ASSET"] = assets
+    env["SSL_CERT_FILE"] = doh_cert
     process = subprocess.Popen(
         [binary, "run", "-config", config],
         stdout=subprocess.PIPE,
@@ -190,6 +233,7 @@ def main() -> None:
             ("unmatched.routeweaver.net", "direct-out", "unknown destination defaults DIRECT"),
             ("dns-udp.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over UDP"),
             ("dns-tcp.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over TCP"),
+            ("dns-doh.routeweaver.net", "vpn-out", "IPOnDemand resolves through DNS over HTTPS"),
         ]
         for destination, expected, description in cases:
             before = len(all_logs)
@@ -239,7 +283,9 @@ def main() -> None:
                 fail("Xray did not query the configured DNS-over-UDP upstream", process, all_logs)
             if dns_counts["tcp"] < 1:
                 fail("Xray did not query the configured DNS-over-TCP upstream", process, all_logs)
-        print(f"PASS: Xray DNS upstream transports -> UDP={dns_counts['udp']} TCP={dns_counts['tcp']}")
+            if dns_counts.get("doh", 0) < 1:
+                fail("Xray did not query the configured DNS-over-HTTPS upstream", process, all_logs)
+        print(f"PASS: Xray DNS upstream transports -> UDP={dns_counts['udp']} TCP={dns_counts['tcp']} DoH={dns_counts.get('doh', 0)}")
 
         sniff_domain = "vpn.routeweaver.net"
         before = len(all_logs)
@@ -332,6 +378,9 @@ def main() -> None:
             process.kill()
             process.wait(timeout=5)
         dns_stop.set()
+        doh_server.shutdown()
+        doh_server.server_close()
+        doh_cert_dir.cleanup()
 
 
 if __name__ == "__main__":
