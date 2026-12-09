@@ -135,9 +135,9 @@ func main() {
 			fmt.Println("OK: no known 3x-ui compatibility blockers detected. This is not a production E2E approval.")
 			return
 		}
-		fmt.Printf("3x-ui compatibility findings: %d\\n", len(findings))
+		fmt.Printf("3x-ui compatibility findings: %d\n", len(findings))
 		for _, finding := range findings {
-			fmt.Printf("%s [%s] %s\\n", finding.Level, finding.Code, finding.Message)
+			fmt.Printf("%s [%s] %s\n", finding.Level, finding.Code, finding.Message)
 		}
 		fmt.Println("No changes were sent to the panel. Resolve findings manually, then run diagnose-3xui again.")
 	case "inspect-3xui":
@@ -156,9 +156,9 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		fmt.Printf("OK: connected to 3x-ui. Inbounds: %d; outbounds: %d; existing routing rules: %d\\n",
+		fmt.Printf("OK: connected to 3x-ui. Inbounds: %d; outbounds: %d; existing routing rules: %d\n",
 			template.InboundCount, len(template.OutboundTags), template.RoutingRuleCount)
-		fmt.Printf("Outbound tags: %s\\n", strings.Join(template.OutboundTags, ", "))
+		fmt.Printf("Outbound tags: %s\n", strings.Join(template.OutboundTags, ", "))
 	case "plan-3xui":
 		if len(os.Args) != 5 {
 			usage()
