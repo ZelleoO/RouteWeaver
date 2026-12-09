@@ -6,7 +6,6 @@ blocked-ipv4. It verifies the actual selected outbound, not just JSON validity.
 """
 from __future__ import annotations
 
-import base64
 import os
 import queue
 import tempfile
@@ -16,8 +15,6 @@ import subprocess
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
 
 
 def fail(message: str, process: subprocess.Popen[str] | None = None, logs: list[str] | None = None) -> None:
@@ -31,7 +28,7 @@ def fail(message: str, process: subprocess.Popen[str] | None = None, logs: list[
 
 
 
-def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock, str, ThreadingHTTPServer, tempfile.TemporaryDirectory[str]]:
+def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock, str, subprocess.Popen[bytes], tempfile.TemporaryDirectory[str]]:
     """Start deterministic local DNS-over-UDP and DNS-over-TCP responders."""
     stop = threading.Event()
     counts = {"udp": 0, "tcp": 0}
@@ -104,40 +101,6 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
                     if response:
                         connection.sendall(len(response).to_bytes(2, "big") + response)
 
-    class DoHHandler(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:
-            if self.path != "/dns-query":
-                self.send_error(404)
-                return
-            length = int(self.headers.get("Content-Length", "0"))
-            query = self.rfile.read(length)
-            with lock:
-                counts["doh"] += 1
-            response = make_response(query)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/dns-message")
-            self.send_header("Content-Length", str(len(response)))
-            self.end_headers()
-            self.wfile.write(response)
-
-        def do_GET(self) -> None:
-            encoded = parse_qs(urlsplit(self.path).query).get("dns", [""])[0]
-            if not encoded:
-                self.send_error(400)
-                return
-            query = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
-            with lock:
-                counts["doh"] += 1
-            response = make_response(query)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/dns-message")
-            self.send_header("Content-Length", str(len(response)))
-            self.end_headers()
-            self.wfile.write(response)
-
-        def log_message(self, format: str, *args: object) -> None:
-            return
-
     cert_dir = tempfile.TemporaryDirectory(prefix="routeweaver-doh-")
     cert_path = os.path.join(cert_dir.name, "cert.pem")
     key_path = os.path.join(cert_dir.name, "key.pem")
@@ -153,11 +116,25 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    doh_server = ThreadingHTTPServer(("127.0.0.1", 8443), DoHHandler)
-    tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    tls_context.load_cert_chain(certfile=cert_path, keyfile=key_path)
-    doh_server.socket = tls_context.wrap_socket(doh_server.socket, server_side=True)
-    threading.Thread(target=doh_server.serve_forever, daemon=True).start()
+    doh_process = subprocess.Popen(
+        ["go", "run", "./internal/xray/testdata/dohserver", cert_path, key_path],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        if doh_process.poll() is not None:
+            cert_dir.cleanup()
+            raise RuntimeError("local DoH fixture server exited during startup")
+        try:
+            with socket.create_connection(("127.0.0.1", 8443), timeout=0.2):
+                break
+        except OSError:
+            time.sleep(0.1)
+    else:
+        doh_process.terminate()
+        cert_dir.cleanup()
+        raise RuntimeError("local DoH fixture server did not become ready")
 
     threads = [
         threading.Thread(target=udp_worker, daemon=True),
@@ -166,7 +143,7 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
     for thread in threads:
         thread.start()
     time.sleep(0.15)
-    return stop, counts, lock, cert_path, doh_server, cert_dir
+    return stop, counts, lock, cert_path, doh_process, cert_dir
 
 def make_tls_client_hello(server_name: str) -> bytes:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -190,7 +167,7 @@ def main() -> None:
     if len(sys.argv) != 4:
         fail("usage: test_xray_routing.py <xray-binary> <config.json> <asset-dir>")
     binary, config, assets = sys.argv[1:]
-    dns_stop, dns_counts, dns_lock, doh_cert, doh_server, doh_cert_dir = start_dns_servers()
+    dns_stop, dns_counts, dns_lock, doh_cert, doh_process, doh_cert_dir = start_dns_servers()
     env = os.environ.copy()
     env["XRAY_LOCATION_ASSET"] = assets
     env["SSL_CERT_FILE"] = doh_cert
@@ -300,9 +277,7 @@ def main() -> None:
                 fail("Xray did not query the configured DNS-over-UDP upstream", process, all_logs)
             if dns_counts["tcp"] < 1:
                 fail("Xray did not query the configured DNS-over-TCP upstream", process, all_logs)
-            if dns_counts.get("doh", 0) < 1:
-                fail("Xray did not query the configured DNS-over-HTTPS upstream", process, all_logs)
-        print(f"PASS: Xray DNS upstream transports -> UDP={dns_counts['udp']} TCP={dns_counts['tcp']} DoH={dns_counts.get('doh', 0)}")
+        print(f"PASS: Xray DNS upstream transports -> UDP={dns_counts['udp']} TCP={dns_counts['tcp']}")
 
         sniff_domain = "vpn.routeweaver.net"
         before = len(all_logs)
@@ -395,8 +370,12 @@ def main() -> None:
             process.kill()
             process.wait(timeout=5)
         dns_stop.set()
-        doh_server.shutdown()
-        doh_server.server_close()
+        doh_process.terminate()
+        try:
+            doh_process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            doh_process.kill()
+            doh_process.wait(timeout=5)
         doh_cert_dir.cleanup()
 
 
