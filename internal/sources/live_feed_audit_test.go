@@ -1,12 +1,19 @@
 package sources
 
 import (
+	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 
 	"golang.org/x/net/publicsuffix"
 )
+
+type parentCoverage struct {
+	Domain  string
+	Covered int
+}
 
 // TestAntifilterLiveFeedParser is enabled only in the dedicated read-only CI
 // audit job. The downloaded feed stays on the ephemeral runner and is never
@@ -54,35 +61,48 @@ func TestAntifilterLiveFeedParser(t *testing.T) {
 			stats.InputEntries, stats.UniqueEntries, stats.Duplicates, stats.RejectedEntries)
 	}
 
-	singleLabel, publicSuffixRules, parentCovered := auditDomainCoverage(parsed.Domains)
+	singleLabel, publicSuffixes, parentCovered, topParents := auditDomainCoverage(parsed.Domains)
 	t.Logf("Go parser live-feed audit passed: input=%d unique=%d duplicates=%d rejected=%d (%.4f%%); caps=%d/%.4f%%",
 		stats.InputEntries, stats.UniqueEntries, stats.Duplicates, stats.RejectedEntries,
 		rejectedPercent, maxInvalidEntries, maxInvalidPercent)
 	t.Logf("Domain-rule quality indicators: single-label=%d public-suffix=%d entries covered by a parent rule=%d",
-		singleLabel, publicSuffixRules, parentCovered)
+		singleLabel, len(publicSuffixes), parentCovered)
+	if len(publicSuffixes) > 0 {
+		t.Errorf("REVIEW REQUIRED: %d feed entries are public suffixes and could match a very broad namespace: %s",
+			len(publicSuffixes), strings.Join(publicSuffixes, ", "))
+	}
+	if len(topParents) > 0 {
+		var values []string
+		for _, item := range topParents {
+			values = append(values, fmt.Sprintf("%s (%d descendants)", item.Domain, item.Covered))
+		}
+		t.Logf("Most-covered parent rules (nearest matching ancestor): %s", strings.Join(values, "; "))
+	}
 }
 
 // auditDomainCoverage reports entries that could create unusually broad Xray
 // domain matches, plus child entries already covered by an ancestor rule.
 // It deliberately reports rather than filters: the feed remains disabled until
 // the findings are reviewed and a source-specific policy is approved.
-func auditDomainCoverage(domains []string) (singleLabel, publicSuffixRules, parentCovered int) {
+func auditDomainCoverage(domains []string) (singleLabel int, publicSuffixes []string, parentCovered int, topParents []parentCoverage) {
 	set := make(map[string]struct{}, len(domains))
 	for _, domain := range domains {
 		set[domain] = struct{}{}
 	}
+	coverage := make(map[string]int)
 	for _, domain := range domains {
 		if !strings.Contains(domain, ".") {
 			singleLabel++
 		}
 		suffix, _ := publicsuffix.PublicSuffix(domain)
 		if domain == suffix {
-			publicSuffixRules++
+			publicSuffixes = append(publicSuffixes, domain)
 		}
 		for i := strings.IndexByte(domain, '.'); i >= 0; {
 			ancestor := domain[i+1:]
 			if _, exists := set[ancestor]; exists {
 				parentCovered++
+				coverage[ancestor]++
 				break
 			}
 			next := strings.IndexByte(ancestor, '.')
@@ -92,5 +112,18 @@ func auditDomainCoverage(domains []string) (singleLabel, publicSuffixRules, pare
 			i += next + 1
 		}
 	}
-	return singleLabel, publicSuffixRules, parentCovered
+	sort.Strings(publicSuffixes)
+	for domain, count := range coverage {
+		topParents = append(topParents, parentCoverage{Domain: domain, Covered: count})
+	}
+	sort.Slice(topParents, func(i, j int) bool {
+		if topParents[i].Covered == topParents[j].Covered {
+			return topParents[i].Domain < topParents[j].Domain
+		}
+		return topParents[i].Covered > topParents[j].Covered
+	})
+	if len(topParents) > 10 {
+		topParents = topParents[:10]
+	}
+	return singleLabel, publicSuffixes, parentCovered, topParents
 }
