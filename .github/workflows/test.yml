@@ -51,6 +51,7 @@ jobs:
         run: |
           go run ./cmd/routeweaver validate-config
           go run ./cmd/routeweaver validate-sources
+          go run ./cmd/routeweaver validate-sources config/sources.candidates.yaml
           go run ./cmd/routeweaver validate-lists
           go run ./cmd/routeweaver explain domain example.org
           go run ./cmd/routeweaver explain ip 8.8.8.8
