@@ -1,6 +1,7 @@
 package threexui
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -180,4 +181,15 @@ func TestBuildRoutingPreviewRejectsPanelRewrittenDNSQTypeZero(t *testing.T) {
 	})}
 	generated := encodePreviewTestJSON(t,map[string]any{"routing":map[string]any{"rules":[]any{map[string]any{"outboundTag":"direct"}}}})
 	if _,err:=BuildRoutingPreview(template,generated); err==nil || !strings.Contains(err.Error(),"qType 0") { t.Fatalf("expected non-reversible DNS rewrite refusal, got %v",err) }
+}
+
+
+func TestValidatePreviewMatchesVerifiedRouting(t *testing.T) {
+	current := Template{RawConfig: []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}}`)}
+	generated := []byte(`{"routing":{"rules":[{"type":"field","outboundTag":"vpn","domain":["domain:example.com"]}]}}`)
+	expected, err := BuildRoutingPreview(current, generated)
+	if err != nil { t.Fatal(err) }
+	if err := ValidatePreviewMatches(current, generated, expected.Config); err != nil { t.Fatalf("valid preview rejected: %v", err) }
+	tampered := bytes.Replace(expected.Config, []byte("example.com"), []byte("evil.example"), 1)
+	if err := ValidatePreviewMatches(current, generated, tampered); err == nil { t.Fatal("tampered preview was accepted") }
 }
