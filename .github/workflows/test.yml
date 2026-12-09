@@ -148,6 +148,7 @@ jobs:
           if ((.\routeweaver.exe version) -ne "RouteWeaver v0.0.0-ci") { throw "Windows CLI version smoke test failed" }
           .\routeweaver.exe validate-config
           .\routeweaver.exe validate-sources
+          .\routeweaver.exe validate-sources config/sources.candidates.yaml
           .\routeweaver.exe validate-lists
           .\routeweaver.exe explain domain example.org
           .\routeweaver.exe explain ip 8.8.8.8
