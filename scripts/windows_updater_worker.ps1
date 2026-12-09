@@ -6,9 +6,10 @@ param(
     [Parameter(Mandatory=$true)][string]$Backup,
     [Parameter(Mandatory=$true)][string]$Result,
     [Parameter(Mandatory=$true)][string]$HelperPidFile,
-    [Parameter(Mandatory=$true)][string]$ReadyPath
+    [Parameter(Mandatory=$true)][string]$ReadyPath,
+    [Parameter(Mandatory=$true)][string]$Digest
 )
-$helperArgs = @($Action, [string]$PID, $Target, $Staged, $Backup, $Result, $ReadyPath)
+$helperArgs = @($Action, [string]$PID, $Target, $Staged, $Backup, $Result, $ReadyPath, $Digest)
 $quotedArgs = ($helperArgs | ForEach-Object { '"' + $_.Replace('"','""') + '"' }) -join " "
 $helper = Start-Process -FilePath $HelperPath -ArgumentList $quotedArgs -PassThru -WindowStyle Hidden
 [System.IO.File]::WriteAllText($HelperPidFile, [string]$helper.Id)
