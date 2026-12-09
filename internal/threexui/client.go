@@ -59,7 +59,7 @@ func NewClient(baseURL, token string, httpClient *http.Client) (*Client, error) 
 	if strings.TrimSpace(token) == "" {
 		return nil, errors.New("3x-ui API token is required")
 	}
-	parsed, err := url.ParseRequestURI(strings.TrimSpace(baseURL))
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" ||
 		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return nil, errors.New("3x-ui base URL must be HTTPS without credentials, query, or fragment")
