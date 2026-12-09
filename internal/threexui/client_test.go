@@ -2,6 +2,7 @@ package threexui
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -80,6 +81,14 @@ func TestNewClientRequiresHTTPSAndToken(t *testing.T) {
 				t.Fatal("unsafe panel configuration was accepted")
 			}
 		})
+	}
+}
+
+func TestNewClientRejectsDisabledTLSVerification(t *testing.T) {
+	transport := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+	httpClient := &http.Client{Transport: transport}
+	if _, err := NewClient("https://panel.example", "token", httpClient); err == nil {
+		t.Fatal("client accepted disabled TLS certificate verification")
 	}
 }
 
