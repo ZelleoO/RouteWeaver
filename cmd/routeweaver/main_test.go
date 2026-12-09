@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
 	"github.com/ZelleoO/RouteWeaver/internal/config"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
 	"github.com/ZelleoO/RouteWeaver/internal/releasefeed"
@@ -128,6 +129,9 @@ private_networks:
 
 	if err := runBuild(sourcesPath, dataRoot, policyPath, false); err != nil {
 		t.Fatalf("runBuild failed: %v", err)
+	}
+	if err := aggregate.VerifyLatest(dataRoot); err != nil {
+		t.Fatalf("built routing-data bundle failed independent verification: %v", err)
 	}
 	latest := filepath.Join(dataRoot, "build", "latest.json")
 	if _, err := os.Stat(latest); err != nil { t.Fatalf("latest pointer missing: %v", err) }
