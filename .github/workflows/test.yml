@@ -38,6 +38,8 @@ jobs:
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
           "$(go env GOPATH)/bin/actionlint" .github/workflows/*.yml
+      - name: Test routing-data Release publisher
+        run: python3 -m unittest scripts.test_publish_routing_data_release -v
       - name: Resolve and verify Go dependencies
         run: go mod tidy
       - name: Format Go files
