@@ -6,12 +6,15 @@ package main
 
 import (
 	"encoding/json"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -25,7 +28,7 @@ type result struct {
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		if len(os.Args) == 8 {
+		if len(os.Args) == 9 {
 			_ = writeResult(os.Args[6], result{Status: "error", Action: os.Args[1], Error: err.Error()})
 		}
 		fmt.Fprintln(os.Stderr, err)
@@ -34,8 +37,8 @@ func main() {
 }
 
 func run(args []string) error {
-	if len(args) != 7 {
-		return errors.New("usage: routeweaver-update-helper <install|rollback> <parent-pid> <target> <staged> <backup> <result> <ready-marker>")
+	if len(args) != 8 {
+		return errors.New("usage: routeweaver-update-helper <install|rollback> <parent-pid> <target> <staged> <backup> <result> <ready-marker> <sha256>")
 	}
 	action := args[0]
 	if action != "install" && action != "rollback" {
@@ -51,6 +54,9 @@ func run(args []string) error {
 	resultPath, err := filepath.Abs(args[5]); if err != nil { return err }
 	readyPath, err := filepath.Abs(args[6]); if err != nil { return err }
 	dir := filepath.Dir(target)
+	dirInfo, err := os.Lstat(dir)
+	if err != nil { return fmt.Errorf("inspect executable directory: %w", err) }
+	if !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 { return errors.New("executable parent must be a real directory") }
 	if filepath.Dir(staged) != dir || filepath.Dir(backup) != dir || filepath.Dir(resultPath) != dir || filepath.Dir(readyPath) != dir {
 		return errors.New("target, staged file, backup and result must be in the same directory")
 	}
@@ -64,6 +70,12 @@ func run(args []string) error {
 	if err := validateRegularFile(target, false); err != nil { return fmt.Errorf("validate current executable: %w", err) }
 	if err := validateRegularFile(staged, false); err != nil { return fmt.Errorf("validate staged executable: %w", err) }
 	if err := validateRegularFile(backup, action == "rollback"); err != nil { return fmt.Errorf("validate backup: %w", err) }
+	expectedDigest := args[7]
+	if len(expectedDigest) != 64 { return errors.New("expected staged binary SHA-256 must contain 64 hexadecimal characters") }
+	if _, err := hex.DecodeString(expectedDigest); err != nil { return fmt.Errorf("invalid expected staged binary SHA-256: %w", err) }
+	stagedDigest, err := hashFile(staged)
+	if err != nil { return fmt.Errorf("hash staged executable: %w", err) }
+	if !strings.EqualFold(stagedDigest, expectedDigest) { return errors.New("staged executable SHA-256 does not match the verified payload") }
 	if action == "install" {
 		if err := copyExclusive(target, backup); err != nil { return fmt.Errorf("preserve previous executable: %w", err) }
 	} else {
@@ -97,6 +109,14 @@ func waitForParent(pid uint32, readyPath string) error {
 	return nil
 }
 
+func hashFile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil { return "", err }
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, io.LimitReader(file, maxBinarySize+1)); err != nil { return "", err }
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
 func validateRegularFile(path string, allowMissing bool) error {
 	info, err := os.Lstat(path)
 	if err != nil {
