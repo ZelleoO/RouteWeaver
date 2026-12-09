@@ -180,18 +180,8 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		if err != nil {
 			return fmt.Errorf("inspect %s: %w", name, err)
 		}
-		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%s must be a regular non-symlink file", name)
-		}
-		if info.Size() > 512<<20 {
-			return fmt.Errorf("%s exceeds 512 MiB", name)
-		}
-		data, err := os.ReadFile(source)
-		if err != nil {
-			return fmt.Errorf("read %s: %w", name, err)
-		}
-		if err := writeNew(filepath.Join(assetsDir, name), data, 0o640); err != nil {
-			return err
+		if err := copyBoundedFile(source, filepath.Join(assetsDir, name), 512<<20, 0o640); err != nil {
+			return fmt.Errorf("stage %s: %w", name, err)
 		}
 	}
 	configOut := filepath.Join(tempDir, "config.json")
