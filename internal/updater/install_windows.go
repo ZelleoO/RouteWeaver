@@ -59,3 +59,17 @@ func installWindowsExecutable(ctx context.Context, repository, currentVersion, e
 	handedOff = true
 	return nil
 }
+
+
+func rollbackWindowsExecutable(executablePath string) error {
+	target, err := filepath.Abs(executablePath)
+	if err != nil { return fmt.Errorf("resolve current executable: %w", err) }
+	if filepath.Base(target) != "routeweaver.exe" { return fmt.Errorf("Windows rollback requires the executable to be named routeweaver.exe") }
+	dir := filepath.Dir(target)
+	helper := filepath.Join(dir, "routeweaver-update-helper.exe")
+	if info, err := os.Lstat(helper); err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("Windows update helper is missing or unsafe: %s", helper)
+	}
+	if err := updaterhelper.StartRollback(helper, target, target+".previous", os.Getpid()); err != nil { return err }
+	return nil
+}
