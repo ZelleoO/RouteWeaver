@@ -1,11 +1,11 @@
 package deploy
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -183,13 +183,14 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 		}
 	}
 	cmd.Env = append(cmd.Env, "XRAY_LOCATION_ASSET="+assetsDir)
-	var output bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &output, &output
+	// Xray config can contain UUIDs, passwords, private keys and client
+	// identifiers. Never forward validator output into CLI errors or logs.
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("Xray validation timed out: %w", ctx.Err())
 		}
-		return fmt.Errorf("Xray rejected staged config: %w: %s", err, strings.TrimSpace(output.String()))
+		return fmt.Errorf("Xray rejected staged config: %w (validator output suppressed to protect configuration secrets)", err)
 	}
 
 	// Rename is atomic because the temporary and destination directories share
