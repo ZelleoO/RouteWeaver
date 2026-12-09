@@ -89,7 +89,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           release_dir="$(jq -r '.release_dir' build/latest.json)"
-          tag="routing-data-${{ github.run_number }}"
+          tag="routing-data-${{ github.run_id }}-${{ github.run_attempt }}"
           assets=(
             "build/$release_dir/aggregation.json"
             "build/$release_dir/conflicts.json"
@@ -103,7 +103,7 @@ jobs:
             fi
           done
           gh release create "$tag" "${assets[@]}" \
-            --title "RouteWeaver routing data ${{ github.run_number }}" \
+            --title "RouteWeaver routing data run ${{ github.run_id }} attempt ${{ github.run_attempt }}" \
             --notes "Automated RouteWeaver build. Xray-core compatibility is checked in CI."
           release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .id)"
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -f make_latest=false
@@ -119,7 +119,7 @@ jobs:
             echo "An open review PR already exists: #$existing_pr."
             exit 0
           fi
-          branch="$stable_head-${{ github.run_number }}"
+          branch="$stable_head-${{ github.run_id }}-${{ github.run_attempt }}"
           report_path="reports/source-conflicts/$conflict_hash.json"
           if gh api "repos/$GITHUB_REPOSITORY/contents/$report_path?ref=main" >/dev/null 2>&1; then
             echo "This identical conflict report was already reviewed and merged; no duplicate PR will be opened."
@@ -142,7 +142,7 @@ jobs:
         if: always() && steps.update.outputs.skipped != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: routeweaver-update-${{ github.run_number }}
+          name: routeweaver-update-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             build/
             state/sources/
