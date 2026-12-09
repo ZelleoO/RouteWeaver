@@ -56,17 +56,16 @@ func WriteArtifactsWithXray(root string, result Result, xrayRouting []byte) (Wri
 
 // WriteArtifactsWithAssets publishes routing JSON and optional Xray GeoData assets.
 func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, geoIP []byte) (WrittenArtifacts, error) {
-	// GeoSite and GeoIP are a single deployment unit. A routing fragment that
-	// references either selector family must never be published without both
-	// matching assets in the same release directory.
-	if (len(geoSite) == 0) != (len(geoIP) == 0) {
-		return WrittenArtifacts{}, fmt.Errorf("GeoSite and GeoIP assets must be provided together")
-	}
+	// GeoSite and GeoIP are independently optional. Each selector family
+	// must have its matching asset, but a domain-only or IP-only deployment
+	// must not need a fabricated empty companion file.
 	if len(xrayRouting) > 0 {
-		usesGeoSite := strings.Contains(string(xrayRouting), "geosite:")
-		usesGeoIP := strings.Contains(string(xrayRouting), "geoip:")
-		if (usesGeoSite || usesGeoIP) && (len(geoSite) == 0 || len(geoIP) == 0) {
-			return WrittenArtifacts{}, fmt.Errorf("Xray routing references GeoData selectors but matching geosite.dat and geoip.dat assets are missing")
+		routingText := string(xrayRouting)
+		if strings.Contains(routingText, "geosite:") && len(geoSite) == 0 {
+			return WrittenArtifacts{}, fmt.Errorf("Xray routing references GeoSite selectors but geosite.dat is missing")
+		}
+		if strings.Contains(routingText, "geoip:") && len(geoIP) == 0 {
+			return WrittenArtifacts{}, fmt.Errorf("Xray routing references GeoIP selectors but geoip.dat is missing")
 		}
 	}
 	reportPath, err := WriteConflictReport(root, result)
