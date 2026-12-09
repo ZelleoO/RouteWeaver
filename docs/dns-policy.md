@@ -13,7 +13,6 @@ dns:
   servers:
     - address: "https://1.1.1.1/dns-query"
       timeout_ms: 4000
-    - address: "tls://1.1.1.1:853"
 ```
 
 - Xray получает `dns.tag`; RouteWeaver создаёт первое routing rule с `inboundTag` этого значения.
@@ -30,7 +29,7 @@ dns:
 
 Для upstream используйте IP-literal addresses, чтобы не создавать bootstrap DNS recursion. DNS server hostnames намеренно не принимаются без отдельного bootstrap design.
 
-**DoT и DoQ не включены в v1 routed DNS policy.** DoT пока не прошёл воспроизводимую live-интеграцию на закреплённом Xray-core. **DoQ не включён в routed DNS policy.** Документация Xray описывает `quic+local://` как local mode, который обходит обычную routing system. RouteWeaver не будет выдавать такой режим за DNS-over-QUIC через VPN. QUIC как транспорт пользовательского трафика проверяется отдельно.
+**DoT и DoQ не поддерживаются в v1 routed DNS policy.** Закреплённый Xray-core 26.11.9 не реализует `tls://` как DNS upstream scheme; RouteWeaver отклоняет его на этапе policy validation. Xray `quic+local://` — local mode, обходящий обычную routing system, поэтому RouteWeaver не выдаёт его за DNS-over-QUIC через VPN. QUIC как транспорт пользовательского трафика проверяется отдельно.
 
 ## Что именно покрывает policy
 
@@ -42,7 +41,6 @@ dns:
 |---|---|
 | DNS UDP/TCP | Резолвинг и выбранный outbound для DNS upstream |
 | DoH | HTTPS DNS upstream и выбранный outbound |
-| DoT | TLS DNS upstream и выбранный outbound |
 | DNS tag | Внутренние DNS-запросы совпадают с первым inboundTag rule |
 | Existing DNS block | Prepare сохраняет исходный блок или требует явный replace_existing |
 | VPN unavailable | Нет fallback на системный resolver или DIRECT |
