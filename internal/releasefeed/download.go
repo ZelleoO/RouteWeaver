@@ -2,7 +2,7 @@ package releasefeed
 
 import (
 	"context"
-	"encoding/json"\n\t"bytes"
+	"bytes"\n\t"context"\n\t"encoding/json"
 	"encoding/hex"
 	"errors"
 	"fmt"
