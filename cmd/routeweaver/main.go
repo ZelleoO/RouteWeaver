@@ -88,8 +88,8 @@ func main() {
 		if result.UsedPrevious {
 			fmt.Printf("WARNING: source %s failed; previous successful data is being reused. Error: %s\n", selected.ID, result.LastError)
 		} else {
-			fmt.Printf("OK: source %s fetched and parsed. Entries: %d; unique: %d; duplicates: %d\nRaw snapshot: %s\n",
-				selected.ID, result.Stats.InputEntries, result.Stats.UniqueEntries, result.Stats.Duplicates, result.Snapshot.DataPath)
+			fmt.Printf("OK: source %s fetched and parsed. Entries: %d; unique: %d; duplicates: %d; rejected: %d\nRaw snapshot: %s\n",
+				selected.ID, result.Stats.InputEntries, result.Stats.UniqueEntries, result.Stats.Duplicates, result.Stats.RejectedEntries, result.Snapshot.DataPath)
 		}
 	case "build", "update":
 		sourcesPath, root, policyPath, err := parseBuildArgs(os.Args[2:])
@@ -251,7 +251,7 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 				if result.UsedPrevious {
 					fmt.Fprintf(os.Stderr, "WARNING: source %s failed; reusing previous successful data: %s\n", source.ID, result.LastError)
 				} else {
-					fmt.Printf("Updated source %s: %d unique entries\n", source.ID, result.Stats.UniqueEntries)
+					fmt.Printf("Updated source %s: %d unique entries; %d rejected\n", source.ID, result.Stats.UniqueEntries, result.Stats.RejectedEntries)
 				}
 			}
 		}
