@@ -53,7 +53,7 @@ func installTestClientForPlatform(t *testing.T, tag, goos, goarch string, archiv
 	sum := sha256.Sum256(archive)
 	digest := hex.EncodeToString(sum[:])
 	if checksumOverride != "" { digest = checksumOverride }
-	checksumData := []byte(fmt.Sprintf("%s  %s\\n", digest, archiveName))
+	checksumData := []byte(fmt.Sprintf("%s  %s\n", digest, archiveName))
 	if checksums != nil { checksumData = checksums }
 	assets := []Asset{
 		{Name: archiveName, Size: int64(len(archive)), BrowserDownloadURL: archiveURL},
@@ -170,7 +170,7 @@ func TestBuiltCLIBinaryCanBeUpdatedAndRolledBackByCLI(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command("go", "build", "-trimpath", "-ldflags", "-X main.version="+version, "-o", output, "./cmd/routeweaver")
 		cmd.Dir = repoRoot
-		if data, err := cmd.CombinedOutput(); err != nil { t.Fatalf("build CLI %s: %v\\n%s", version, err, data) }
+		if data, err := cmd.CombinedOutput(); err != nil { t.Fatalf("build CLI %s: %v\n%s", version, err, data) }
 	}
 	build("v1.1.0", executable)
 	newBinaryPath := filepath.Join(dir, "routeweaver-new")
@@ -181,13 +181,13 @@ func TestBuiltCLIBinaryCanBeUpdatedAndRolledBackByCLI(t *testing.T) {
 	client := installTestClientForPlatform(t, "v1.2.0", runtime.GOOS, runtime.GOARCH, archive, nil, "")
 	if err := Install(context.Background(), "acme/RouteWeaver", "v1.1.0", executable, runtime.GOOS, runtime.GOARCH, client); err != nil { t.Fatalf("install new CLI binary: %v", err) }
 	versionOutput, err := exec.Command(executable, "version").CombinedOutput()
-	if err != nil { t.Fatalf("run updated CLI: %v\\n%s", err, versionOutput) }
+	if err != nil { t.Fatalf("run updated CLI: %v\n%s", err, versionOutput) }
 	if strings.TrimSpace(string(versionOutput)) != "RouteWeaver v1.2.0" { t.Fatalf("updated CLI reported %q", versionOutput) }
 	rollbackOutput, err := exec.Command(executable, "rollback-self-update").CombinedOutput()
-	if err != nil { t.Fatalf("run CLI rollback command: %v\\n%s", err, rollbackOutput) }
+	if err != nil { t.Fatalf("run CLI rollback command: %v\n%s", err, rollbackOutput) }
 	if !strings.Contains(string(rollbackOutput), "Previous RouteWeaver binary restored") { t.Fatalf("unexpected rollback output: %s", rollbackOutput) }
 	versionOutput, err = exec.Command(executable, "version").CombinedOutput()
-	if err != nil { t.Fatalf("run rolled-back CLI: %v\\n%s", err, versionOutput) }
+	if err != nil { t.Fatalf("run rolled-back CLI: %v\n%s", err, versionOutput) }
 	if strings.TrimSpace(string(versionOutput)) != "RouteWeaver v1.1.0" { t.Fatalf("rolled-back CLI reported %q", versionOutput) }
 	if _, err := os.Lstat(executable+".previous"); !os.IsNotExist(err) { t.Fatalf("CLI rollback did not consume backup: %v", err) }
 }
