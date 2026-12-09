@@ -221,3 +221,16 @@ func hasNumericZeroDNSQType(settingsRaw json.RawMessage) bool {
 	}
 	return false
 }
+
+
+// ValidatePreviewMatches proves that a saved preview is exactly the routing
+// policy generated from the verified routing fragment and the supplied current
+// panel template. Whitespace/key ordering are ignored; semantic changes are not.
+func ValidatePreviewMatches(current Template, generatedRouting, previewRaw []byte) error {
+	expected, err := BuildRoutingPreview(current, generatedRouting)
+	if err != nil { return fmt.Errorf("rebuild expected 3x-ui preview: %w", err) }
+	if !sameJSON(expected.Config, previewRaw) {
+		return errors.New("saved preview does not match the current template and verified RouteWeaver routing bundle")
+	}
+	return nil
+}
