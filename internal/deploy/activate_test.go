@@ -114,7 +114,7 @@ func TestActivateDoesNotSwitchFilesWhenServiceCannotStop(t *testing.T) {
 }
 
 func TestActivateRejectsSymlinkedGeoDataAsset(t *testing.T) {
-	if os.PathSeparator == '\\\\' { t.Skip("symlink creation may require elevated privileges on Windows") }
+	if os.PathSeparator == '\\' { t.Skip("symlink creation may require elevated privileges on Windows") }
 	parent := t.TempDir()
 	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
 	makeActivationBundle(t, active, "old")
