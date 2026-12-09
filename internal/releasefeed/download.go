@@ -167,21 +167,6 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 	}
 
 	finalReleaseDir := filepath.Join(releasesDir, meta.BundleSHA256)
-	if _, err := os.Lstat(finalReleaseDir); err == nil {
-		latestPath := filepath.Join(buildDir, "latest.json")
-		if current, readErr := os.ReadFile(latestPath); readErr == nil {
-			var pointer aggregate.LatestArtifact
-			if json.Unmarshal(current, &pointer) == nil && pointer.SHA256 == meta.BundleSHA256 {
-				if verifyErr := aggregate.VerifyLatest(absRoot); verifyErr == nil {
-					return Result{Repository: repository, Tag: selected.TagName, BundleSHA256: meta.BundleSHA256, Files: len(requiredAssets), Bytes: total}, nil
-				}
-			}
-		}
-		return Result{}, fmt.Errorf("content-addressed release directory already exists but is not the verified current release; refusing to overwrite it")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return Result{}, fmt.Errorf("inspect existing release directory: %w", err)
-	}
-
 	stageRoot, err := os.MkdirTemp(absRoot, ".routeweaver-download-*")
 	if err != nil {
 		return Result{}, fmt.Errorf("create download staging directory: %w", err)
@@ -212,6 +197,21 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 	}
 	if err := aggregate.VerifyLatest(stageRoot); err != nil {
 		return Result{}, fmt.Errorf("downloaded routing-data bundle failed verification: %w", err)
+	}
+
+	if _, err := os.Lstat(finalReleaseDir); err == nil {
+		latestPath := filepath.Join(buildDir, "latest.json")
+		if current, readErr := os.ReadFile(latestPath); readErr == nil {
+			var pointer aggregate.LatestArtifact
+			if json.Unmarshal(current, &pointer) == nil && pointer.SHA256 == meta.BundleSHA256 {
+				if verifyErr := aggregate.VerifyLatest(absRoot); verifyErr == nil {
+					return Result{Repository: repository, Tag: selected.TagName, BundleSHA256: meta.BundleSHA256, Files: len(requiredAssets), Bytes: total}, nil
+				}
+			}
+		}
+		return Result{}, fmt.Errorf("content-addressed release directory already exists but is not the verified current release; refusing to overwrite it")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Result{}, fmt.Errorf("inspect existing release directory: %w", err)
 	}
 
 	if err := os.Rename(stageRelease, finalReleaseDir); err != nil {
