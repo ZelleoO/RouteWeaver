@@ -6,7 +6,7 @@
 
 ## Решение на текущий момент
 
-**Ни один внешний feed пока не включён в production registry.** Это намеренно: до подтверждения прав на распространение RouteWeaver не публикует сторонние наборы данных. `config/sources.example.yaml` остаётся выключенным, а рабочий `config/sources.yaml` не создаётся.
+**Ни один внешний feed пока не включён в production registry.** Это намеренно: до подтверждения прав на распространение RouteWeaver не публикует сторонние наборы данных. `config/sources.example.yaml` остаётся выключенным, а рабочий `config/sources.yaml` не создаётся. Два доменных feed Re:filter сохранены как выключенные кандидаты в [`config/sources.candidates.yaml`](../config/sources.candidates.yaml); файл проходит YAML/schema validation в Linux и Windows CI, но его нельзя использовать как production registry.
 
 ## Кандидаты
 
