@@ -150,6 +150,8 @@ private_networks:
 	var manifest struct {
 		Sources []struct {
 			SourceID string `json:"source_id"`
+			CommercialUseAllowed *bool `json:"commercial_use_allowed"`
+			ShareAlike *bool `json:"share_alike"`
 			LicenseEvidence *struct {
 				Type string `json:"type"`
 				URL string `json:"url"`
@@ -161,6 +163,10 @@ private_networks:
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil { t.Fatal(err) }
 	if len(manifest.Sources) == 0 || manifest.Sources[0].SourceID != "feed" || manifest.Sources[0].LicenseEvidence == nil {
 		t.Fatalf("source license evidence missing from generated manifest: %+v", manifest.Sources)
+	}
+	if manifest.Sources[0].CommercialUseAllowed == nil || !*manifest.Sources[0].CommercialUseAllowed ||
+		manifest.Sources[0].ShareAlike == nil || *manifest.Sources[0].ShareAlike {
+		t.Fatalf("source license reuse terms missing from generated manifest: %+v", manifest.Sources[0])
 	}
 	if manifest.Sources[0].LicenseEvidence.Scope != "feed-data" || manifest.Sources[0].LicenseEvidence.ReviewedAt != "2026-12-09" {
 		t.Fatalf("source license evidence was not preserved: %+v", manifest.Sources[0].LicenseEvidence)
