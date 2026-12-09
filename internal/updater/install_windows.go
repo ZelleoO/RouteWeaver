@@ -1,0 +1,84 @@
+//go:build windows
+
+package updater
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"syscall"
+)
+
+const windowsHelperName = "routeweaver-update-helper.exe"
+
+func scheduleWindowsInstall(executablePath string, replacement []byte) error {
+	return scheduleWindowsReplacement("install", executablePath, replacement)
+}
+
+func scheduleWindowsRollback(executablePath string) error {
+	absolute, err := filepath.Abs(executablePath)
+	if err != nil { return fmt.Errorf("resolve executable path: %w", err) }
+	backupPath := absolute + ".previous"
+	info, err := os.Lstat(backupPath)
+	if err != nil { return fmt.Errorf("inspect previous-version backup: %w", err) }
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 1 || info.Size() > maxExtractedBinarySize {
+		return fmt.Errorf("previous-version backup must be a regular non-symlink file of valid size")
+	}
+	backup, err := os.ReadFile(backupPath)
+	if err != nil { return fmt.Errorf("read previous-version backup: %w", err) }
+	return scheduleWindowsReplacement("rollback", absolute, backup)
+}
+
+func scheduleWindowsReplacement(action, executablePath string, replacement []byte) error {
+	absolute, err := filepath.Abs(executablePath)
+	if err != nil { return fmt.Errorf("resolve executable path: %w", err) }
+	parent := filepath.Dir(absolute)
+	parentInfo, err := os.Lstat(parent)
+	if err != nil { return fmt.Errorf("inspect executable directory: %w", err) }
+	if !parentInfo.IsDir() || parentInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("executable parent must be a real directory")
+	}
+	currentInfo, err := os.Lstat(absolute)
+	if err != nil { return fmt.Errorf("inspect current executable: %w", err) }
+	if !currentInfo.Mode().IsRegular() || currentInfo.Mode()&os.ModeSymlink != 0 || currentInfo.Size() < 1 || currentInfo.Size() > maxExtractedBinarySize {
+		return fmt.Errorf("current executable must be a regular non-symlink file of valid size")
+	}
+	if len(replacement) == 0 || len(replacement) > maxExtractedBinarySize {
+		return fmt.Errorf("replacement executable has an invalid or excessive size")
+	}
+	backupPath := absolute + ".previous"
+	if action == "install" {
+		if _, err := os.Lstat(backupPath); err == nil {
+			return fmt.Errorf("previous-version backup already exists at %s; rollback or move it before updating again", backupPath)
+		} else if !os.IsNotExist(err) { return fmt.Errorf("inspect previous-version backup: %w", err) }
+	} else if action != "rollback" {
+		return fmt.Errorf("unsupported Windows update action %q", action)
+	}
+	helperPath := filepath.Join(parent, windowsHelperName)
+	helperInfo, err := os.Lstat(helperPath)
+	if err != nil { return fmt.Errorf("Windows update helper is missing; install the complete release archive manually: %w", err) }
+	if !helperInfo.Mode().IsRegular() || helperInfo.Mode()&os.ModeSymlink != 0 || helperInfo.Size() < 1 || helperInfo.Size() > maxExtractedBinarySize {
+		return fmt.Errorf("Windows update helper must be a regular non-symlink executable")
+	}
+	resultPath := absolute + ".update-result.json"
+	if _, err := os.Lstat(resultPath); err == nil {
+		return fmt.Errorf("previous update result exists at %s; inspect or move it before continuing", resultPath)
+	} else if !os.IsNotExist(err) { return fmt.Errorf("inspect update result path: %w", err) }
+	stage, err := os.CreateTemp(parent, ".routeweaver-update-*.exe")
+	if err != nil { return fmt.Errorf("create staged executable: %w", err) }
+	stagePath := stage.Name()
+	defer os.Remove(stagePath)
+	if _, err := stage.Write(replacement); err != nil { _ = stage.Close(); return fmt.Errorf("write staged executable: %w", err) }
+	if err := stage.Sync(); err != nil { _ = stage.Close(); return fmt.Errorf("sync staged executable: %w", err) }
+	if err := stage.Close(); err != nil { return fmt.Errorf("close staged executable: %w", err) }
+	command := exec.Command(helperPath, action, strconv.Itoa(os.Getpid()), absolute, stagePath, backupPath, resultPath)
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	if err := command.Start(); err != nil { return fmt.Errorf("start separate Windows update helper: %w", err) }
+	if err := command.Process.Release(); err != nil { return fmt.Errorf("release Windows update helper process: %w", err) }
+	return ErrUpdateScheduled
+}
+
+var _ io.Reader
