@@ -173,3 +173,15 @@ func TestBuildRoutingPreviewRejectsPrivateFinalRuleConflict(t *testing.T) {
 	generated := encodePreviewTestJSON(t,map[string]any{"routing":map[string]any{"rules":[]any{map[string]any{"outboundTag":"direct"}}}})
 	if _,err:=BuildRoutingPreview(template,generated); err==nil || !strings.Contains(err.Error(),"private DIRECT policy") { t.Fatalf("expected private finalRules conflict, got %v",err) }
 }
+
+
+func TestBuildRoutingPreviewRejectsPanelRewrittenDNSQTypeZero(t *testing.T) {
+	template := Template{RawConfig: encodePreviewTestJSON(t,map[string]any{
+		"outbounds":[]any{
+			map[string]any{"tag":"direct"},
+			map[string]any{"tag":"dns-out","protocol":"dns","settings":map[string]any{"rules":[]any{map[string]any{"action":"drop","qType":0}}}},
+		},
+	})}
+	generated := encodePreviewTestJSON(t,map[string]any{"routing":map[string]any{"rules":[]any{map[string]any{"outboundTag":"direct"}}}})
+	if _,err:=BuildRoutingPreview(template,generated); err==nil || !strings.Contains(err.Error(),"qType 0") { t.Fatalf("expected non-reversible DNS rewrite refusal, got %v",err) }
+}
