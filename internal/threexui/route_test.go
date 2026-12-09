@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"io"
+	"net/netip"
 	"net/url"
 	"path"
 	"strconv"
@@ -49,7 +50,7 @@ func (c *Client) TestRoute(ctx context.Context, input RouteTestRequest) (RouteTe
 		return RouteTestResult{}, errors.New("route test network must be tcp or udp")
 	}
 	if input.IP != "" {
-		if strings.ContainsAny(input.IP, " /\\t\\r\\n") { return RouteTestResult{}, errors.New("route test IP is invalid") }
+		if _, err := netip.ParseAddr(input.IP); err != nil { return RouteTestResult{}, errors.New("route test IP is invalid") }
 	}
 	form := url.Values{}
 	form.Set("inboundTag", input.InboundTag)
@@ -77,11 +78,16 @@ func (c *Client) TestRoute(ctx context.Context, input RouteTestRequest) (RouteTe
 	if err := json.Unmarshal(body, &envelope); err != nil || !envelope.Success {
 		return RouteTestResult{}, errors.New("3x-ui rejected the live route test")
 	}
-	var result RouteTestResult
+	var wire struct {
+		Matched *bool `json:"matched"`
+		OutboundTag string `json:"outboundTag"`
+		GroupTags []string `json:"groupTags"`
+	}
 	if len(envelope.Object) == 0 || string(envelope.Object) == "null" ||
-		json.Unmarshal(envelope.Object, &result) != nil {
+		json.Unmarshal(envelope.Object, &wire) != nil || wire.Matched == nil {
 		return RouteTestResult{}, errors.New("3x-ui returned an invalid live route test result")
 	}
+	result := RouteTestResult{Matched:*wire.Matched, OutboundTag:wire.OutboundTag, GroupTags:wire.GroupTags}
 	if result.Matched && strings.TrimSpace(result.OutboundTag) == "" {
 		return RouteTestResult{}, errors.New("3x-ui route test reported a match without an outbound tag")
 	}
