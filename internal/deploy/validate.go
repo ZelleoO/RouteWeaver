@@ -63,7 +63,7 @@ func ValidateConfig(dataRoot, configPath, xrayBinary string) error {
 	defer os.RemoveAll(assetDir)
 	for _, name := range []string{"geosite.dat", "geoip.dat"} {
 		source := filepath.Join(releasePath, name)
-		info, err := os.Lstat(source)
+		_, err := os.Lstat(source)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
