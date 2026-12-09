@@ -79,7 +79,7 @@ func main() {
 		DNS: map[string]any{"hosts": map[string]string{"direct.routeweaver.net": "100.64.1.1", "geo.routeweaver.net": "100.64.1.1"}},
 		Outbounds: []map[string]any{
 			{"tag": "direct-out", "protocol": "freedom", "settings": map[string]any{}},
-			{"tag": "vpn-out", "protocol": "blackhole", "settings": map[string]any{}},
+			{"tag": "vpn-out", "protocol": "socks", "settings": map[string]any{"servers": []map[string]any{{"address": "127.0.0.1", "port": 1}}}},
 			{"tag": "block-out", "protocol": "blackhole", "settings": map[string]any{}},
 		},
 		Routing: routingJSON,
