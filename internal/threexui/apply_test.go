@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -58,7 +59,7 @@ func TestApplyCreatesPrivateBackupAndVerifiesReadback(t *testing.T) {
 	if *current != desired { t.Fatal("panel did not retain desired config") }
 	info, err := os.Stat(backupPath)
 	if err != nil { t.Fatal(err) }
-	if info.Mode().Perm() != 0o600 { t.Fatalf("backup permissions = %o, want 600", info.Mode().Perm()) }
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 { t.Fatalf("backup permissions = %o, want 600", info.Mode().Perm()) }
 	data, err := os.ReadFile(backupPath)
 	if err != nil { t.Fatal(err) }
 	var backup Backup
