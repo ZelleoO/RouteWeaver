@@ -322,6 +322,7 @@ func replaceExecutable(executablePath string, replacement []byte) error {
 // Rollback restores the retained previous executable and consumes the backup
 // only after the replacement has been durably written.
 func Rollback(executablePath string) error {
+	if runtime.GOOS == "windows" { return rollbackWindowsExecutable(executablePath) }
 	absolute, err := filepath.Abs(executablePath)
 	if err != nil {
 		return fmt.Errorf("resolve executable path: %w", err)
