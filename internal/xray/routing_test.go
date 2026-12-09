@@ -24,10 +24,10 @@ func testPolicy() config.PolicyFile {
 func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 	data := aggregate.Result{
 		Domains: map[string][]string{
-			"blocked": {"deny.example"},
-			"force-vpn": {"vpn.example"},
-			"force-direct": {"direct.example"},
-			"blocked-domains": {"geo.example"},
+			"blocked": {"deny.example.net"},
+			"force-vpn": {"vpn.example.net"},
+			"force-direct": {"direct.example.net"},
+			"blocked-domains": {"geo.example.net"},
 		},
 		Prefixes: map[string][]string{
 			"blocked": {"198.51.100.0/24"},
