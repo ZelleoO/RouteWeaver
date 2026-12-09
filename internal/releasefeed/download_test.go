@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -18,6 +19,42 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (fn roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
 	return fn(request)
+}
+
+func TestDownloadLatestFindsRoutingDataReleaseBeyondFirstPage(t *testing.T) {
+	assets := makeTestAssets(t)
+	firstPage := make([]Release, 100)
+	for i := range firstPage {
+		firstPage[i] = Release{TagName: fmt.Sprintf("v0.%d.0", i)}
+	}
+	secondPage := []Release{releaseWithAssets("acme/RouteWeaver", "routing-data-19-1", assets)}
+	firstBody, err := json.Marshal(firstPage)
+	if err != nil { t.Fatal(err) }
+	secondBody, err := json.Marshal(secondPage)
+	if err != nil { t.Fatal(err) }
+	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Host == "api.github.com" {
+			var body []byte
+			switch request.URL.Query().Get("page") {
+			case "1": body = firstBody
+			case "2": body = secondBody
+			default: body = []byte("[]")
+			}
+			return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body)), Request: request}, nil
+		}
+		if request.URL.Host == "github.com" {
+			name := filepath.Base(request.URL.Path)
+			body, ok := assets[name]
+			if !ok { return nil, io.EOF }
+			return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body)), Request: request}, nil
+		}
+		return nil, io.EOF
+	})}
+	root := t.TempDir()
+	result, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, client)
+	if err != nil { t.Fatalf("downloadLatest failed across pages: %v", err) }
+	if result.Tag != "routing-data-19-1" { t.Fatalf("selected %q, want routing-data-19-1", result.Tag) }
+	if err := aggregate.VerifyLatest(root); err != nil { t.Fatalf("downloaded paginated bundle failed verification: %v", err) }
 }
 
 func TestDownloadLatestVerifiesAndPublishesBundle(t *testing.T) {
