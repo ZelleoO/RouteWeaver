@@ -202,7 +202,7 @@ func dialSOCKS5(ctx context.Context, proxyAddress, host, portText string) (net.C
 	if deadline, exists := ctx.Deadline(); exists {
 		_ = connection.SetDeadline(deadline)
 	}
-	if _, err := connection.Write([]byte{0x05, 0x01, 0x00}); err != nil {
+	if err := writeAll(connection, []byte{0x05, 0x01, 0x00}); err != nil {
 		return nil, err
 	}
 	var greeting [2]byte
@@ -239,14 +239,17 @@ func dialSOCKS5(ctx context.Context, proxyAddress, host, portText string) (net.C
 	var portBytes [2]byte
 	binary.BigEndian.PutUint16(portBytes[:], uint16(port))
 	request = append(request, portBytes[:]...)
-	if _, err := connection.Write(request); err != nil {
+	if err := writeAll(connection, request); err != nil {
 		return nil, err
 	}
 	var reply [4]byte
 	if _, err := io.ReadFull(connection, reply[:]); err != nil {
 		return nil, err
 	}
-	if reply[0] != 0x05 || reply[1] != 0x00 {
+	if reply[0] != 0x05 || reply[2] != 0x00 {
+		return nil, errors.New("SOCKS5 proxy returned an invalid CONNECT response")
+	}
+	if reply[1] != 0x00 {
 		return nil, fmt.Errorf("SOCKS5 CONNECT failed with reply code %d", reply[1])
 	}
 	switch reply[3] {
@@ -269,6 +272,16 @@ func dialSOCKS5(ctx context.Context, proxyAddress, host, portText string) (net.C
 	_ = connection.SetDeadline(time.Time{})
 	ok = true
 	return connection, nil
+}
+
+func writeAll(writer io.Writer, data []byte) error {
+	for len(data) > 0 {
+		n, err := writer.Write(data)
+		if err != nil { return err }
+		if n == 0 { return io.ErrShortWrite }
+		data = data[n:]
+	}
+	return nil
 }
 
 func tlsVersionName(version uint16) string {
