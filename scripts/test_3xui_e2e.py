@@ -285,7 +285,7 @@ def main():
             )
             if "active Xray route assertion failed" not in negative_output:
                 raise RuntimeError("negative apply failed before the active route assertion stage")
-            if "original template restored and runtime state verified" not in negative_output:
+            if "original template and runtime state verified" not in negative_output or "route baseline verified" not in negative_output:
                 raise RuntimeError("negative apply did not report a verified rollback")
             verify_rollback_baseline(pre_apply_template, rollback_route_baseline)
 
