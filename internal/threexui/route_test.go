@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"io"
 	"net/url"
 	"path"
 	"strconv"
@@ -70,8 +71,8 @@ func (c *Client) TestRoute(ctx context.Context, input RouteTestRequest) (RouteTe
 	if err != nil { return RouteTestResult{}, errors.New("3x-ui live route test request failed") }
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK { return RouteTestResult{}, fmt.Errorf("3x-ui route test returned HTTP status %d", response.StatusCode) }
-	body, err := readBoundedBody(response.Body, maxResponseBytes)
-	if err != nil { return RouteTestResult{}, errors.New("3x-ui route test response is unreadable or oversized") }
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	if err != nil || len(body) > maxResponseBytes { return RouteTestResult{}, errors.New("3x-ui route test response is unreadable or oversized") }
 	var envelope apiEnvelope
 	if err := json.Unmarshal(body, &envelope); err != nil || !envelope.Success {
 		return RouteTestResult{}, errors.New("3x-ui rejected the live route test")
