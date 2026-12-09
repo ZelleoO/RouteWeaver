@@ -97,6 +97,9 @@ go run ./cmd/routeweaver explain ip 1.1.1.1
 # Скачать последний опубликованный routing-data bundle и проверить его
 go run ./cmd/routeweaver download-data ZelleoO/RouteWeaver .
 
+# Проверить наличие новой стабильной версии RouteWeaver
+go run ./cmd/routeweaver update-check
+
 # Проверка локальной сборки
 go run ./cmd/routeweaver verify .
 
