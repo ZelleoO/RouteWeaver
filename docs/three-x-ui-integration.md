@@ -16,7 +16,7 @@
 
 - programmatic authentication через Bearer token, создаваемый в Settings → Security → API Token;
 - получение текущего Xray config template: `POST /panel/api/xray/`;
-- документация описывает `obj.xraySetting` как JSON-строку, однако контроллер на проверенном commit фактически вставляет его как `json.RawMessage` (JSON object). Клиент RouteWeaver принимает обе формы и нормализует их в raw JSON;
+- контроллер на проверенном commit вызывает `jsonObj(c, string(result), nil)`, поэтому внешний `obj` фактически является JSON-строкой, содержащей JSON-объект ответа; внутри `xraySetting` сериализуется как `json.RawMessage` (JSON object). Документация/старые клиенты могут представлять внешний `obj` объектом, а `xraySetting` строкой. Клиент RouteWeaver принимает обе формы на обоих уровнях и нормализует их в raw JSON;
 - сохранение полного Xray JSON template: `POST /panel/api/xray/update`;
 - `update` принимает form fields `xraySetting` и необязательный `outboundTestUrl`.
 
