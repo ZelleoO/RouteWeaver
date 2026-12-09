@@ -1,58 +1,105 @@
 //go:build windows
 
-// This test-only parent executable remains the running image while it starts the
-// updater helper. It verifies replacement of an executable that is actually locked
-// by the Windows loader, not merely replacement of a regular data file.
+// Test-only executable used by the Windows updater E2E. It invokes the same
+// updater.Install / updater.Rollback entry points as the production CLI while
+// acting as the executable image that must be replaced after process exit.
 package main
 
 import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
-	"os/exec"
-	"strconv"
-	"syscall"
-	"time"
+	"runtime"
+
+	"github.com/ZelleoO/RouteWeaver/internal/updater"
 )
 
 var version = "old"
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+type release struct {
+	TagName string `json:"tag_name"`
+	Assets []asset `json:"assets"`
+}
+type asset struct {
+	Name string `json:"name"`
+	Size int64 `json:"size"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+}
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
 		fmt.Println(version)
 		return
 	}
-	if len(os.Args) != 10 {
-		fmt.Fprintln(os.Stderr, "invalid updater E2E parent arguments")
-		os.Exit(2)
+	if len(os.Args) == 3 && os.Args[1] == "--install" {
+		if err := install(os.Args[2]); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+		return
 	}
-	helperPath, action := os.Args[1], os.Args[2]
-	target, staged, backup := os.Args[3], os.Args[4], os.Args[5]
-	resultPath, readyPath, digest, pidFile := os.Args[6], os.Args[7], os.Args[8], os.Args[9]
-	command := exec.Command(helperPath, action, strconv.Itoa(os.Getpid()), target, staged, backup, resultPath, readyPath, digest)
-	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-	if err := command.Start(); err != nil {
-		fmt.Fprintln(os.Stderr, "start updater helper:", err)
-		os.Exit(1)
+	if len(os.Args) == 2 && os.Args[1] == "--rollback" {
+		err := updater.Rollback(mustExecutable())
+		if errors.Is(err, updater.ErrUpdateScheduled) { return }
+		if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+		return
 	}
-	if err := command.Process.Release(); err != nil {
-		fmt.Fprintln(os.Stderr, "release updater helper:", err)
-		os.Exit(1)
-	}
-	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(command.Process.Pid)), 0o600); err != nil {
-		fmt.Fprintln(os.Stderr, "write updater helper PID:", err)
-		os.Exit(1)
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(readyPath); err == nil {
-			return
+	fmt.Fprintln(os.Stderr, "usage: updater-e2e-parent --version | --install <replacement-exe> | --rollback")
+	os.Exit(2)
+}
+
+func mustExecutable() string {
+	path, err := os.Executable()
+	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+	return path
+}
+
+func install(replacementPath string) error {
+	replacement, err := os.ReadFile(replacementPath)
+	if err != nil { return fmt.Errorf("read replacement binary: %w", err) }
+	var archive bytes.Buffer
+	zipWriter := zip.NewWriter(&archive)
+	archiveName := fmt.Sprintf("routeweaver-v1.2.0-windows-%s/routeweaver.exe", runtime.GOARCH)
+	header := &zip.FileHeader{Name: archiveName}
+	header.SetMode(0o755)
+	entry, err := zipWriter.CreateHeader(header)
+	if err != nil { return err }
+	if _, err := entry.Write(replacement); err != nil { return err }
+	if err := zipWriter.Close(); err != nil { return err }
+	archiveBytes := archive.Bytes()
+	archiveFile := fmt.Sprintf("routeweaver-v1.2.0-windows-%s.zip", runtime.GOARCH)
+	archiveURL := "https://github.com/acme/RouteWeaver/releases/download/v1.2.0/" + archiveFile
+	checksumURL := "https://github.com/acme/RouteWeaver/releases/download/v1.2.0/SHA256SUMS"
+	digest := sha256.Sum256(archiveBytes)
+	checksumBytes := []byte(fmt.Sprintf("%s  %s
+", hex.EncodeToString(digest[:]), archiveFile))
+	releaseBytes, err := json.Marshal(release{TagName:"v1.2.0", Assets:[]asset{
+		{Name:archiveFile, Size:int64(len(archiveBytes)), BrowserDownloadURL:archiveURL},
+		{Name:"SHA256SUMS", Size:int64(len(checksumBytes)), BrowserDownloadURL:checksumURL},
+	}})
+	if err != nil { return err }
+	apiURL := "https://api.github.com/repos/acme/RouteWeaver/releases/latest"
+	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		var body []byte
+		switch request.URL.String() {
+		case apiURL: body = releaseBytes
+		case archiveURL: body = archiveBytes
+		case checksumURL: body = checksumBytes
+		default: return nil, fmt.Errorf("unexpected updater request URL %s", request.URL)
 		}
-		if _, err := os.Stat(resultPath); err == nil {
-			fmt.Fprintln(os.Stderr, "updater helper failed before readiness; inspect result file")
-			os.Exit(1)
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	fmt.Fprintln(os.Stderr, "updater helper did not acquire the parent process handle")
-	os.Exit(1)
+		return &http.Response{StatusCode:http.StatusOK, Status:"200 OK", Header:make(http.Header), Body:io.NopCloser(bytes.NewReader(body)), ContentLength:int64(len(body)), Request:request}, nil
+	})}
+	ctx, cancel := context.WithTimeout(context.Background(), 30_000_000_000)
+	defer cancel()
+	err = updater.Install(ctx, "acme/RouteWeaver", "v1.1.0", mustExecutable(), "windows", runtime.GOARCH, client)
+	if errors.Is(err, updater.ErrUpdateScheduled) { return nil }
+	return err
 }
