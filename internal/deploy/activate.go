@@ -111,6 +111,10 @@ func RecoverActivation(ctx context.Context, parent string, service ServiceContro
 	if service == nil {
 		return errors.New("service controller is required")
 	}
+	parent, err := filepath.Abs(parent)
+	if err != nil {
+		return fmt.Errorf("resolve activation parent: %w", err)
+	}
 	parent = filepath.Clean(parent)
 	info, err := os.Lstat(parent)
 	if err != nil {
@@ -139,6 +143,11 @@ func RecoverActivation(ctx context.Context, parent string, service ServiceContro
 	}
 	if journal.SchemaVersion != "1.0" {
 		return errors.New("unsupported activation journal schema")
+	}
+	switch journal.Phase {
+	case "prepared", "stopping", "stopped", "old_moved", "new_active", "complete", "rollback_failed":
+	default:
+		return errors.New("activation journal contains an unknown transaction phase")
 	}
 	_, expectedParent, err := newActivationJournal(journal.ActiveDir, journal.StageDir, journal.BackupDir)
 	if err != nil || expectedParent != parent {
