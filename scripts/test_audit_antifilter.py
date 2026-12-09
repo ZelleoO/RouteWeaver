@@ -11,7 +11,7 @@ class AntifilterAuditTests(unittest.TestCase):
         self.assertEqual(result.duplicates, 1)
         self.assertEqual(result.invalid, 0)
 
-    def test_rejects_urls_ips_wildcards_and_unicode(self):
+    def test_rejects_urls_ips_wildcards_and_accepts_idn(self):
         payload = (
             b"https://example.org/path\n"
             + b"192.0.2.1\n"
@@ -19,14 +19,13 @@ class AntifilterAuditTests(unittest.TestCase):
             + "пример.рф\n".encode("utf-8")
         )
         result = analyze(payload)
-        self.assertEqual(result.invalid, 4)
+        self.assertEqual(result.invalid, 3)
         self.assertEqual(result.url_like, 1)
         self.assertEqual(result.ip_like, 1)
         self.assertEqual(result.wildcard_like, 1)
         self.assertEqual(result.invalid_reasons["url"], 1)
         self.assertEqual(result.invalid_reasons["ip-address"], 1)
         self.assertEqual(result.invalid_reasons["wildcard-or-cidr-syntax"], 1)
-        self.assertEqual(result.invalid_reasons["non-ascii-or-idn"], 1)
 
     def test_ignores_comments_and_blank_lines(self):
         result = analyze(b"# comment\n\nexample.org\n")
@@ -51,7 +50,6 @@ class AntifilterAuditTests(unittest.TestCase):
         self.assertEqual(idn_result.duplicates, 1)
         self.assertFalse(is_domain("https://example.org"))
         self.assertFalse(is_domain("*.example.org"))
-        self.assertFalse(is_domain("пример.рф"))
 
 
 if __name__ == "__main__":
