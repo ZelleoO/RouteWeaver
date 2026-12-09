@@ -67,7 +67,7 @@ sources:
     category: "blocked-domains"
     update_interval: "6h"
     on_error: "keep_previous"
-    min_entries: 1000
+    min_entries: 100000
     max_change_percent: 50
     license:
       name: "Public reuse statement on antifilter.download; public redistribution scope unconfirmed"
