@@ -301,15 +301,15 @@ func main() {
 		if err := deploy.Activate(ctx, os.Args[3], os.Args[4], os.Args[5], os.Args[6], service); err != nil { fail(err) }
 		fmt.Printf("OK: Xray directory activated and systemd health check passed. Previous complete bundle retained at %s.\n", os.Args[5])
 	case "rollback-xray":
-		if len(os.Args) != 7 || os.Args[2] != "--confirm" {
+		if len(os.Args) != 8 || os.Args[2] != "--confirm" {
 			usage()
 			os.Exit(2)
 		}
-		service, err := deploy.NewSystemdServiceController(os.Args[6])
+		service, err := deploy.NewSystemdServiceController(os.Args[7])
 		if err != nil { fail(err) }
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		if err := deploy.Activate(ctx, os.Args[3], os.Args[4], os.Args[5], service); err != nil { fail(err) }
+		if err := deploy.Activate(ctx, os.Args[3], os.Args[4], os.Args[5], os.Args[6], service); err != nil { fail(err) }
 		fmt.Printf("OK: previous Xray bundle restored. The replaced bundle was retained at %s.\n", os.Args[5])
 	case "recover-xray":
 		if len(os.Args) != 6 || os.Args[2] != "--confirm" {
