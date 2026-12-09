@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,8 +76,26 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	if err := json.Unmarshal(latestBytes, &latest); err != nil {
 		return fmt.Errorf("decode latest release pointer: %w", err)
 	}
-	releaseDir := filepath.Join(dataRoot, "build", filepath.FromSlash(latest.ReleaseDir))
-	routingBytes, err := os.ReadFile(filepath.Join(releaseDir, "xray-routing.json"))
+	if latest.SchemaVersion != "1.0" || len(latest.SHA256) != 64 {
+		return fmt.Errorf("invalid latest release metadata")
+	}
+	if _, err := hex.DecodeString(latest.SHA256); err != nil {
+		return fmt.Errorf("invalid latest bundle SHA-256: %w", err)
+	}
+	expectedReleaseDir := filepath.ToSlash(filepath.Join("releases", latest.SHA256))
+	if latest.ReleaseDir != expectedReleaseDir {
+		return fmt.Errorf("latest routing-data pointer contains an unsafe release directory")
+	}
+	releaseDir := filepath.Join(dataRoot, "build", filepath.FromSlash(expectedReleaseDir))
+	routingPath := filepath.Join(releaseDir, "xray-routing.json")
+	routingInfo, err := os.Lstat(routingPath)
+	if err != nil {
+		return fmt.Errorf("inspect generated Xray routing: %w", err)
+	}
+	if !routingInfo.Mode().IsRegular() || routingInfo.Mode()&os.ModeSymlink != 0 || routingInfo.Size() > 32<<20 {
+		return fmt.Errorf("generated Xray routing must be a regular non-symlink file no larger than 32 MiB")
+	}
+	routingBytes, err := os.ReadFile(routingPath)
 	if err != nil {
 		return fmt.Errorf("read generated Xray routing: %w", err)
 	}
@@ -160,10 +179,20 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	}
 	for _, name := range []string{"geosite.dat", "geoip.dat"} {
 		source := filepath.Join(releaseDir, name)
-		data, err := os.ReadFile(source)
+		info, err := os.Lstat(source)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w", name, err)
+		}
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s must be a regular non-symlink file", name)
+		}
+		if info.Size() > 512<<20 {
+			return fmt.Errorf("%s exceeds 512 MiB", name)
+		}
+		data, err := os.ReadFile(source)
 		if err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
 		}
