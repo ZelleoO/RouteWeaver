@@ -142,6 +142,10 @@ func main() {
 				fmt.Printf("RouteWeaver %s is already up to date.\n", version)
 				return
 			}
+			if errors.Is(err, updater.ErrUpdateScheduled) {
+				fmt.Printf("Windows update staged. The helper will replace the executable after this process exits. Restart RouteWeaver and inspect %s.update-result.json if needed.\n", executable)
+				return
+			}
 			fail(err)
 		}
 		fmt.Printf("RouteWeaver updated to the latest stable release. Previous binary retained at %s.previous\n", executable)
@@ -155,6 +159,10 @@ func main() {
 			fail(fmt.Errorf("locate current RouteWeaver executable: %w", err))
 		}
 		if err := updater.Rollback(executable); err != nil {
+			if errors.Is(err, updater.ErrUpdateScheduled) {
+				fmt.Printf("Windows rollback staged. The helper will restore the previous executable after this process exits. Current binary will be retained at %s.failed.\n", executable)
+				return
+			}
 			fail(err)
 		}
 		fmt.Println("Previous RouteWeaver binary restored.")
@@ -829,8 +837,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver verify [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver update-check [owner/repo]")
-	fmt.Fprintln(os.Stderr, "  routeweaver self-update [owner/repo] (Linux/macOS; keeps .previous backup)")
-	fmt.Fprintln(os.Stderr, "  routeweaver rollback-self-update (restores .previous backup)")
+	fmt.Fprintln(os.Stderr, "  routeweaver self-update [owner/repo] (Linux/macOS/Windows; Windows uses a separate helper)")
+	fmt.Fprintln(os.Stderr, "  routeweaver rollback-self-update (restores .previous backup; Windows uses a helper)")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
 	fmt.Fprintln(os.Stderr, "  routeweaver activate-xray --confirm <active-dir> <stage-dir> <new-backup-dir> <xray-binary> <systemd-unit> [traffic-checks.json]")
 	fmt.Fprintln(os.Stderr, "  routeweaver recover-xray --confirm <activation-parent-dir> <xray-binary> <systemd-unit> (rolls back interrupted activation unless completed version is healthy)")
