@@ -195,6 +195,10 @@ func main() {
 		}
 		fmt.Printf("OK: read-only 3x-ui preview created: %s\nRules added: %d; outbounds: %s\nNo changes were sent to the panel. Protect this file: it contains the full Xray config.\n",
 			outputPath, preview.AddedRules, strings.Join(preview.OutboundTags, ", "))
+	case "validate-3xui-preview":
+		if len(os.Args) != 5 { usage(); os.Exit(2) }
+		if err := deploy.ValidateConfig(os.Args[2], os.Args[3], os.Args[4]); err != nil { fail(err) }
+		fmt.Println("OK: full 3x-ui preview accepted by the supplied Xray binary. No live configuration was changed.")
 	case "prepare-xray":
 		if len(os.Args) != 6 { usage(); os.Exit(2) }
 		if err := deploy.Prepare(os.Args[2], os.Args[3], os.Args[4], os.Args[5]); err != nil { fail(err) }
@@ -467,6 +471,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver verify [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
+	fmt.Fprintln(os.Stderr, "  routeweaver validate-3xui-preview <data-root> <preview.json> <xray-binary>")
 	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <https-panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <https-panel-base-url> <data-root> <new-preview.json> (read-only)")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
