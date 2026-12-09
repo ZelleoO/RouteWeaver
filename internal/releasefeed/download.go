@@ -2,7 +2,7 @@ package releasefeed
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json"\n\t"bytes"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -233,17 +233,38 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 		return Result{}, fmt.Errorf("downloaded routing-data bundle failed verification: %w", err)
 	}
 
-	if _, err := os.Lstat(finalReleaseDir); err == nil {
-		latestPath := filepath.Join(buildDir, "latest.json")
-		if current, readErr := os.ReadFile(latestPath); readErr == nil {
-			var pointer aggregate.LatestArtifact
-			if json.Unmarshal(current, &pointer) == nil && pointer.SHA256 == meta.BundleSHA256 {
-				if verifyErr := aggregate.VerifyLatest(absRoot); verifyErr == nil {
-					return Result{Repository: repository, Tag: selected.TagName, BundleSHA256: meta.BundleSHA256, Files: len(downloaded), Bytes: total}, nil
-				}
+	if info, err := os.Lstat(finalReleaseDir); err == nil {
+		// A previous run may have installed the immutable content-addressed
+		// directory but failed before advancing latest.json. Reuse it only
+		// when every expected file is a regular file with byte-identical
+		// content and there are no unexpected entries.
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return Result{}, fmt.Errorf("existing content-addressed release path is not a real directory")
+		}
+		entries, readErr := os.ReadDir(finalReleaseDir)
+		if readErr != nil {
+			return Result{}, fmt.Errorf("inspect existing release directory: %w", readErr)
+		}
+		identical := len(entries) == len(downloaded)
+		for _, entry := range entries {
+			data, expected := downloaded[entry.Name()]
+			if !expected || !entry.Type().IsRegular() {
+				identical = false
+				break
+			}
+			actual, readErr := os.ReadFile(filepath.Join(finalReleaseDir, entry.Name()))
+			if readErr != nil || !bytes.Equal(actual, data) {
+				identical = false
+				break
 			}
 		}
-		return Result{}, fmt.Errorf("content-addressed release directory already exists but is not the verified current release; refusing to overwrite it")
+		if !identical {
+			return Result{}, fmt.Errorf("content-addressed release directory already exists with different or unverified contents; refusing to overwrite it")
+		}
+		if err := replaceAtomic(filepath.Join(buildDir, "latest.json"), append(pointerBytes, '\\n')); err != nil {
+			return Result{}, fmt.Errorf("advance latest routing-data pointer to verified existing release: %w", err)
+		}
+		return Result{Repository: repository, Tag: selected.TagName, BundleSHA256: meta.BundleSHA256, Files: len(downloaded), Bytes: total}, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Result{}, fmt.Errorf("inspect existing release directory: %w", err)
 	}
