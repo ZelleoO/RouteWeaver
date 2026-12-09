@@ -75,12 +75,13 @@ func Apply(ctx context.Context, client *Client, desired Template, backupPath str
 		if readErr != nil {
 			return result, fmt.Errorf("update outcome is uncertain and panel state cannot be read; backup retained at %s: %w", absoluteBackup, readErr)
 		}
-		if observed != "desired" {
-			if observed == "original" {
-				return result, fmt.Errorf("3x-ui did not apply the new template; original config remains active; backup retained at %s: %w", absoluteBackup, err)
-			}
-			return result, rollback(ctx, client, before, initialState, absoluteBackup, "update request failed with an unexpected panel state")
+		if observed == "original" {
+			return result, fmt.Errorf("3x-ui did not confirm the update; original config remains stored; backup retained at %s: %w", absoluteBackup, err)
 		}
+		// Even if the target template is visible, a failed API response may
+		// mean the panel could not restart/reconcile Xray. Prefer restoring
+		// the known-good template over claiming a successful deployment.
+		return result, rollback(ctx, client, before, initialState, absoluteBackup, "3x-ui update API reported failure or an uncertain outcome")
 	}
 	observed, err := waitForTemplate(ctx, client, desired, before)
 	if err != nil {
