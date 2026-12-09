@@ -1,0 +1,94 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type fakeService struct {
+	stopErr   error
+	startErr  error
+	healthErr error
+	stops     int
+	starts    int
+	health    int
+}
+
+func (s *fakeService) Stop(context.Context) error { s.stops++; return s.stopErr }
+func (s *fakeService) Start(context.Context) error { s.starts++; return s.startErr }
+func (s *fakeService) Health(context.Context) error { s.health++; return s.healthErr }
+
+func makeActivationBundle(t *testing.T, path, config string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(path, "assets"), 0o700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(path, "config.json"), []byte(config), 0o600); err != nil { t.Fatal(err) }
+}
+
+func TestActivateKeepsBackupAfterHealthySwitch(t *testing.T) {
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "old")
+	makeActivationBundle(t, stage, "new")
+	service := &fakeService{}
+	if err := Activate(context.Background(), active, stage, backup, service); err != nil { t.Fatal(err) }
+	got, err := os.ReadFile(filepath.Join(active, "config.json")); if err != nil { t.Fatal(err) }
+	if string(got) != "new" { t.Fatalf("active config = %q, want new", got) }
+	got, err = os.ReadFile(filepath.Join(backup, "config.json")); if err != nil { t.Fatal(err) }
+	if string(got) != "old" { t.Fatalf("backup config = %q, want old", got) }
+	if service.stops != 1 || service.starts != 1 || service.health != 1 { t.Fatalf("unexpected service calls: %+v", service) }
+	if _, err := os.Lstat(filepath.Join(parent, activationJournalName)); !os.IsNotExist(err) { t.Fatalf("journal should be removed after success: %v", err) }
+}
+
+func TestActivateRollsBackWhenNewServiceFailsHealth(t *testing.T) {
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "old")
+	makeActivationBundle(t, stage, "new")
+	service := &fakeService{healthErr: errors.New("unhealthy")}
+	err := Activate(context.Background(), active, stage, backup, service)
+	if err == nil || !strings.Contains(err.Error(), "health check failed") { t.Fatalf("expected health failure, got %v", err) }
+	got, readErr := os.ReadFile(filepath.Join(active, "config.json")); if readErr != nil { t.Fatal(readErr) }
+	if string(got) != "old" { t.Fatalf("active config after rollback = %q, want old", got) }
+	got, readErr = os.ReadFile(filepath.Join(stage, "config.json")); if readErr != nil { t.Fatal(readErr) }
+	if string(got) != "new" { t.Fatalf("failed new config should be preserved at stage path, got %q", got) }
+	if _, err := os.Lstat(backup); !os.IsNotExist(err) { t.Fatalf("backup should be restored to active path, stat error: %v", err) }
+}
+
+func TestActivateRefusesOverwriteBackup(t *testing.T) {
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "old")
+	makeActivationBundle(t, stage, "new")
+	if err := os.Mkdir(backup, 0o700); err != nil { t.Fatal(err) }
+	service := &fakeService{}
+	if err := Activate(context.Background(), active, stage, backup, service); err == nil { t.Fatal("existing backup was overwritten") }
+	if service.stops != 0 { t.Fatal("service was stopped despite preflight failure") }
+}
+
+func TestRecoverActivationRestoresBackupAfterInterruptedSwitch(t *testing.T) {
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "new")
+	makeActivationBundle(t, backup, "old")
+	journal := activationJournal{SchemaVersion:"1.0",Phase:"new_active",ActiveDir:active,StageDir:stage,BackupDir:backup}
+	if err := writeActivationJournal(filepath.Join(parent, activationJournalName), journal); err != nil { t.Fatal(err) }
+	service := &fakeService{}
+	if err := RecoverActivation(context.Background(), parent, service); err != nil { t.Fatal(err) }
+	got, err := os.ReadFile(filepath.Join(active, "config.json")); if err != nil { t.Fatal(err) }
+	if string(got) != "old" { t.Fatalf("recovered config = %q, want old", got) }
+	got, err = os.ReadFile(filepath.Join(stage, "config.json")); if err != nil { t.Fatal(err) }
+	if string(got) != "new" { t.Fatalf("interrupted config was not preserved: %q", got) }
+	if service.starts != 1 || service.health != 1 { t.Fatalf("restored service was not checked: %+v", service) }
+}
+
+func TestRecoverActivationRejectsJournalPathEscape(t *testing.T) {
+	parent := t.TempDir()
+	outside := t.TempDir()
+	journal := activationJournal{SchemaVersion:"1.0",Phase:"new_active",ActiveDir:filepath.Join(outside,"current"),StageDir:filepath.Join(outside,"stage"),BackupDir:filepath.Join(outside,"backup")}
+	if err := writeActivationJournal(filepath.Join(parent, activationJournalName), journal); err != nil { t.Fatal(err) }
+	if err := RecoverActivation(context.Background(), parent, &fakeService{}); err == nil { t.Fatal("journal path escape was accepted") }
+}
