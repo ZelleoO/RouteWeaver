@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import queue
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -107,6 +108,24 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
         thread.start()
     time.sleep(0.15)
     return stop, counts, lock
+
+def make_tls_client_hello(server_name: str) -> bytes:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    incoming = ssl.MemoryBIO()
+    outgoing = ssl.MemoryBIO()
+    tls = context.wrap_bio(incoming, outgoing, server_side=False, server_hostname=server_name)
+    try:
+        tls.do_handshake()
+    except ssl.SSLWantReadError:
+        pass
+    hello = outgoing.read()
+    if not hello:
+        raise RuntimeError("Python TLS stack did not produce a ClientHello")
+    return hello
+
+
 
 def main() -> None:
     if len(sys.argv) != 4:
@@ -221,6 +240,26 @@ def main() -> None:
             if dns_counts["tcp"] < 1:
                 fail("Xray did not query the configured DNS-over-TCP upstream", process, all_logs)
         print(f"PASS: Xray DNS upstream transports -> UDP={dns_counts['udp']} TCP={dns_counts['tcp']}")
+
+        sniff_domain = "vpn.routeweaver.net"
+        before = len(all_logs)
+        client_hello = make_tls_client_hello(sniff_domain)
+        with socket.create_connection(("127.0.0.1", 10809), timeout=2) as sniff_client:
+            sniff_client.settimeout(1.0)
+            sniff_client.sendall(client_hello)
+            try:
+                sniff_client.recv(1)
+            except (TimeoutError, OSError):
+                pass
+        collect(0.5)
+        sniff_logs = all_logs[before:]
+        if not any(f"sniffed domain: {sniff_domain}" in line for line in sniff_logs):
+            fail("Xray did not extract TLS SNI from the sniffing inbound", process, all_logs)
+        if not any("taking detour [vpn-out]" in line and sniff_domain in line for line in sniff_logs):
+            fail("TLS SNI did not select the Force VPN outbound", process, all_logs)
+        if any("taking detour [direct-out]" in line and sniff_domain in line for line in sniff_logs):
+            fail("TLS SNI Force VPN route unexpectedly fell back to DIRECT", process, all_logs)
+        print("PASS: TLS SNI sniffing selects Force VPN without DIRECT fallback")
 
         udp_cases = [
             ("direct.routeweaver.net", "direct-out", "UDP/443 Force Direct beats blocked-ipv4 after DNS"),
