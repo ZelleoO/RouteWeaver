@@ -1,10 +1,16 @@
 package main
 
 import (
-	"os"
 	"bytes"
+	"encoding/json"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/ZelleoO/RouteWeaver/internal/config"
+	"github.com/ZelleoO/RouteWeaver/internal/sources"
 )
 
 func TestParseBuildArgs(t *testing.T) {
@@ -115,4 +121,73 @@ func contains(value, part string) bool {
 		if value[i:i+len(part)] == part { return true }
 	}
 	return false
+}
+
+
+func TestSourceNeedsUpdateRespectsInterval(t *testing.T) {
+	root := t.TempDir()
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	source := config.Source{ID: "feed", Category: "blocked-domains", Format: "domain-list", UpdateInterval: "1h"}
+
+	due, err := sourceNeedsUpdate(root, source, now)
+	if err != nil || !due {
+		t.Fatalf("source without a previous state must be due, got due=%v err=%v", due, err)
+	}
+
+	writeTestSourceState(t, root, now.Add(-30*time.Minute), "blocked-domains", "domain-list")
+	due, err = sourceNeedsUpdate(root, source, now)
+	if err != nil || due {
+		t.Fatalf("source updated 30m ago must not be due, got due=%v err=%v", due, err)
+	}
+
+	writeTestSourceState(t, root, now.Add(-2*time.Hour), "blocked-domains", "domain-list")
+	due, err = sourceNeedsUpdate(root, source, now)
+	if err != nil || !due {
+		t.Fatalf("source updated 2h ago must be due, got due=%v err=%v", due, err)
+	}
+}
+
+func TestSourceNeedsUpdateRefreshesChangedCategoryOrFormat(t *testing.T) {
+	root := t.TempDir()
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	writeTestSourceState(t, root, now.Add(-10*time.Minute), "blocked-domains", "domain-list")
+
+	source := config.Source{ID: "feed", Category: "blocked-ipv4", Format: "ip-list", UpdateInterval: "24h"}
+	due, err := sourceNeedsUpdate(root, source, now)
+	if err != nil || !due {
+		t.Fatalf("category/format change must force refresh, got due=%v err=%v", due, err)
+	}
+}
+
+func TestSourceNeedsUpdateFailsOnCorruptState(t *testing.T) {
+	root := t.TempDir()
+	statePath := filepath.Join(root, "state", "sources", "feed.json")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o750); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(statePath, []byte("{broken"), 0o640); err != nil { t.Fatal(err) }
+
+	source := config.Source{ID: "feed", Category: "blocked-domains", Format: "domain-list", UpdateInterval: "1h"}
+	if _, err := sourceNeedsUpdate(root, source, time.Now()); err == nil {
+		t.Fatal("corrupt source state must fail closed")
+	}
+}
+
+func writeTestSourceState(t *testing.T, root string, updatedAt time.Time, category, format string) {
+	t.Helper()
+	state := sources.SourceState{
+		SchemaVersion: "1.0",
+		SourceID: "feed",
+		Category: category,
+		Format: format,
+		UpdatedAt: updatedAt,
+		RawSHA256: strings.Repeat("a", 64),
+		Parsed: sources.ParsedList{
+			Domains: []string{"example.org"},
+			Stats: sources.ParseStats{InputEntries: 1, UniqueEntries: 1},
+		},
+	}
+	encoded, err := json.Marshal(state)
+	if err != nil { t.Fatal(err) }
+	path := filepath.Join(root, "state", "sources", "feed.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, encoded, 0o640); err != nil { t.Fatal(err) }
 }
