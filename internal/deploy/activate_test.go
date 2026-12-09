@@ -173,3 +173,48 @@ func TestActivateRejectsGroupWritableParent(t *testing.T) {
 	}
 	if service.stops != 0 { t.Fatal("service was stopped despite insecure parent permissions") }
 }
+
+
+type cancelOnFirstHealthService struct {
+	cancel context.CancelFunc
+	stops, starts, health int
+}
+
+func (s *cancelOnFirstHealthService) Stop(ctx context.Context) error {
+	s.stops++
+	return ctx.Err()
+}
+func (s *cancelOnFirstHealthService) Start(ctx context.Context) error {
+	s.starts++
+	return ctx.Err()
+}
+func (s *cancelOnFirstHealthService) Health(ctx context.Context) error {
+	s.health++
+	if s.health == 1 {
+		s.cancel()
+		return errors.New("simulated failed health check")
+	}
+	return ctx.Err()
+}
+
+func TestActivateRollbackSurvivesCallerContextCancellation(t *testing.T) {
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "old")
+	makeActivationBundle(t, stage, "new")
+	ctx, cancel := context.WithCancel(context.Background())
+	service := &cancelOnFirstHealthService{cancel: cancel}
+	err := Activate(ctx, active, stage, backup, fakeXrayWithAssets(t), service)
+	if err == nil || !strings.Contains(err.Error(), "health check failed") {
+		t.Fatalf("expected activation health failure, got %v", err)
+	}
+	got, readErr := os.ReadFile(filepath.Join(active, "config.json"))
+	if readErr != nil { t.Fatal(readErr) }
+	if string(got) != "old" { t.Fatalf("active config after cancelled-context rollback = %q, want old", got) }
+	if service.stops != 2 || service.starts != 2 || service.health != 2 {
+		t.Fatalf("rollback did not complete using its independent context: %+v", service)
+	}
+	if _, err := os.Lstat(filepath.Join(parent, activationJournalName)); !os.IsNotExist(err) {
+		t.Fatalf("journal should be removed after successful rollback: %v", err)
+	}
+}
