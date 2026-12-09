@@ -38,6 +38,8 @@ func Run(args []string) error {
 	backup, err := filepath.Abs(args[3]); if err != nil { return err }
 	ready, err := filepath.Abs(args[4]); if err != nil { return err }
 	dir := filepath.Dir(target)
+	dirInfo, err := os.Lstat(dir)
+	if err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 { return errors.New("update directory must be a real directory") }
 	if filepath.Dir(stage) != dir || filepath.Dir(backup) != dir || filepath.Dir(ready) != dir {
 		return errors.New("target, staged binary, backup and readiness file must share one directory")
 	}
