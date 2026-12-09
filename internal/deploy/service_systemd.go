@@ -37,17 +37,27 @@ func (s *systemdServiceController) VerifyPaths(ctx context.Context, activeDir st
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(execStart, configPath) {
+	if !hasSystemdField(execStart, configPath) {
 		return errors.New("systemd ExecStart does not reference the managed config.json path")
 	}
 	environment, err := s.showProperty(ctx, "Environment")
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(environment, "XRAY_LOCATION_ASSET="+assetsPath) {
+	if !hasSystemdField(environment, "XRAY_LOCATION_ASSET="+assetsPath) {
 		return errors.New("systemd Environment does not set XRAY_LOCATION_ASSET to the managed assets path")
 	}
 	return nil
+}
+
+func hasSystemdField(output, expected string) bool {
+	for _, field := range strings.Fields(output) {
+		field = strings.Trim(field, `"'`)
+		if field == expected {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *systemdServiceController) showProperty(ctx context.Context, property string) (string, error) {
