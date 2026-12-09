@@ -152,3 +152,36 @@ func TestPrepareStagesGeoSiteOnlyGeoData(t *testing.T) {
 		t.Fatalf("unexpected GeoIP asset in GeoSite-only staging: %v", err)
 	}
 }
+
+func TestValidateConfigUsesVerifiedGeoDataAndDoesNotModifyPreview(t *testing.T) {
+	root, config, _ := fixture(t, `{"routing":{"rules":[{"outboundTag":"vpn"}]}}`)
+	before, err := os.ReadFile(config)
+	if err != nil { t.Fatal(err) }
+	xray := fakeXray(t)
+	if err := ValidateConfig(root, config, xray); err != nil { t.Fatalf("ValidateConfig failed: %v", err) }
+	after, err := os.ReadFile(config)
+	if err != nil { t.Fatal(err) }
+	if string(before) != string(after) { t.Fatal("preview config was modified") }
+}
+
+func TestValidateConfigRejectsInvalidJSON(t *testing.T) {
+	root, config, _ := fixture(t, `{"routing":{"rules":[{"outboundTag":"vpn"}]}}`)
+	if err := os.WriteFile(config, []byte("not-json"), 0o600); err != nil { t.Fatal(err) }
+	err := ValidateConfig(root, config, fakeXray(t))
+	if err == nil || !strings.Contains(err.Error(), "valid JSON object") { t.Fatalf("expected invalid JSON rejection, got %v", err) }
+}
+
+func TestValidateConfigSuppressesXrayOutputOnFailure(t *testing.T) {
+	if runtime.GOOS == "windows" { t.Skip("fake executable test uses a POSIX shell") }
+	root, config, _ := fixture(t, `{"routing":{"rules":[{"outboundTag":"vpn"}]}}`)
+	xray := filepath.Join(t.TempDir(), "xray-fail")
+	if err := os.WriteFile(xray, []byte("#!/bin/sh\necho 'sensitive-client-secret' >&2\nexit 9\n"), 0o750); err != nil { t.Fatal(err) }
+	err := ValidateConfig(root, config, xray)
+	if err == nil || strings.Contains(err.Error(), "sensitive-client-secret") { t.Fatalf("expected sanitized validation error, got %v", err) }
+}
+
+func TestValidateConfigRejectsMissingRelease(t *testing.T) {
+	err := ValidateConfig(t.TempDir(), filepath.Join(t.TempDir(), "config.json"), fakeXray(t))
+	if err == nil || !strings.Contains(err.Error(), "verify RouteWeaver release") { t.Fatalf("expected missing release rejection, got %v", err) }
+}
+
