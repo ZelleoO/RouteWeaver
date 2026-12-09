@@ -70,6 +70,31 @@ func installTestClient(t *testing.T, tag string, archive, checksums []byte, chec
 	})}
 }
 
+func installWindowsTestClient(t *testing.T, tag string, archive []byte) *http.Client {
+	t.Helper()
+	repo := "acme/RouteWeaver"
+	archiveName := fmt.Sprintf("routeweaver-%s-windows-amd64.zip", tag)
+	archiveURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", repo, tag, archiveName)
+	checksumURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/SHA256SUMS", repo, tag)
+	sum := sha256.Sum256(archive)
+	checksumData := []byte(fmt.Sprintf("%s  %s\\n", hex.EncodeToString(sum[:]), archiveName))
+	assets := []Asset{
+		{Name: archiveName, Size: int64(len(archive)), BrowserDownloadURL: archiveURL},
+		{Name: "SHA256SUMS", Size: int64(len(checksumData)), BrowserDownloadURL: checksumURL},
+	}
+	release, err := json.Marshal(Release{TagName: tag, Assets: assets})
+	if err != nil { t.Fatal(err) }
+	return &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var body []byte
+		switch r.URL.String() {
+		case "https://api.github.com/repos/acme/RouteWeaver/releases/latest": body = release
+		case archiveURL: body = archive
+		case checksumURL: body = checksumData
+		default: return nil, fmt.Errorf("unexpected request URL %s", r.URL)
+		}
+		return &http.Response{StatusCode: 200, Status: "200 OK", Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body)), Request: r}, nil
+	})}
+}
 func makeWindowsCLIArchive(t *testing.T, version, arch, entryName string, mode os.FileMode, binary []byte) []byte {
 	t.Helper()
 	var buffer bytes.Buffer
@@ -177,14 +202,22 @@ func TestInstallRejectsExistingBackupInsteadOfOverwritingIt(t *testing.T) {
 	if string(got)!="older-backup" { t.Fatalf("existing backup was overwritten: %q",got) }
 }
 
-func TestInstallRejectsWindowsUntilSafeRunningExecutableSwapExists(t *testing.T) {
-	executable:=filepath.Join(t.TempDir(),"routeweaver.exe")
-	oldBinary:=[]byte("windows-binary")
-	if err:=os.WriteFile(executable,oldBinary,0o755); err!=nil { t.Fatal(err) }
-	err:=Install(context.Background(),"acme/RouteWeaver","1.1.0",executable,"windows","amd64",nil)
-	if err==nil || !strings.Contains(err.Error(),"Windows") { t.Fatalf("expected explicit Windows limitation, got %v",err) }
-	got,_:=os.ReadFile(executable)
-	if !bytes.Equal(got,oldBinary) { t.Fatalf("Windows unsupported path modified executable: %q",got) }
+func TestInstallWindowsVerifiesZIPBeforeHelperHandoff(t *testing.T) {
+	const tag = "v1.2.0"
+	executable := filepath.Join(t.TempDir(), "routeweaver.exe")
+	oldBinary := []byte("windows-binary")
+	if err := os.WriteFile(executable, oldBinary, 0o755); err != nil { t.Fatal(err) }
+	archive := makeWindowsCLIArchive(t, tag, "amd64", "routeweaver-"+tag+"-windows-amd64/routeweaver.exe", 0o755, []byte("new-windows-binary"))
+	err := Install(context.Background(), "acme/RouteWeaver", "1.1.0", executable, "windows", "amd64", installWindowsTestClient(t, tag, archive))
+	if err == nil { t.Fatal("expected helper handoff to be unavailable in this test process") }
+	if runtime.GOOS == "windows" {
+		if !strings.Contains(err.Error(), "helper is missing") { t.Fatalf("expected missing helper error after ZIP verification, got %v", err) }
+	} else if !strings.Contains(err.Error(), "helper is unavailable") {
+		t.Fatalf("expected platform stub error after ZIP verification, got %v", err)
+	}
+	got, readErr := os.ReadFile(executable)
+	if readErr != nil { t.Fatal(readErr) }
+	if !bytes.Equal(got, oldBinary) { t.Fatalf("failed Windows handoff modified executable: %q", got) }
 }
 
 func TestInstallRejectsArchivePathTraversal(t *testing.T) {
