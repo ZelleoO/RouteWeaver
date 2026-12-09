@@ -415,32 +415,45 @@ func writeActivationJournal(path string, journal activationJournal) error {
 	if err != nil {
 		return fmt.Errorf("encode activation journal: %w", err)
 	}
-	data = append(data, '\n')
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	data = append(data, '\\n')
+	file, err := os.CreateTemp(filepath.Dir(path), ".routeweaver-journal-*")
 	if err != nil {
-		return fmt.Errorf("open activation journal: %w", err)
+		return fmt.Errorf("create temporary activation journal: %w", err)
 	}
-	if err := file.Chmod(0o600); err != nil {
+	tempPath := file.Name()
+	published := false
+	defer func() {
 		_ = file.Close()
-		return fmt.Errorf("protect activation journal: %w", err)
+		if !published {
+			_ = os.Remove(tempPath)
+		}
+	}()
+	if err := file.Chmod(0o600); err != nil {
+		return fmt.Errorf("protect temporary activation journal: %w", err)
 	}
 	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		return fmt.Errorf("write activation journal: %w", err)
+		return fmt.Errorf("write temporary activation journal: %w", err)
 	}
 	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return fmt.Errorf("sync activation journal: %w", err)
+		return fmt.Errorf("sync temporary activation journal: %w", err)
 	}
 	if err := file.Close(); err != nil {
-		return fmt.Errorf("close activation journal: %w", err)
+		return fmt.Errorf("close temporary activation journal: %w", err)
 	}
+	if runtime.GOOS == "windows" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("replace activation journal: %w", err)
+		}
+	}
+	if err := os.Rename(tempPath, path); err != nil {
+		return fmt.Errorf("publish activation journal: %w", err)
+	}
+	published = true
 	if err := syncDirectory(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("sync activation journal directory: %w", err)
 	}
 	return nil
 }
-
 
 func syncDirectory(path string) error {
 	if runtime.GOOS == "windows" {
