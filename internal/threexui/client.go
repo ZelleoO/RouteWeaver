@@ -38,7 +38,7 @@ type apiEnvelope struct {
 }
 
 type xraySettingsObject struct {
-	XraySetting     string `json:"xraySetting"`
+	XraySetting     json.RawMessage `json:"xraySetting"`
 	OutboundTestURL string `json:"outboundTestUrl"`
 }
 
@@ -133,7 +133,18 @@ func (c *Client) GetXrayTemplate(ctx context.Context) (Template, error) {
 		json.Unmarshal(envelope.Object, &object) != nil || strings.TrimSpace(object.XraySetting) == "" {
 		return Template{}, errors.New("3x-ui response does not contain obj.xraySetting")
 	}
-	raw := []byte(object.XraySetting)
+	var raw []byte
+	if len(object.XraySetting) == 0 || string(object.XraySetting) == "null" {
+		return Template{}, errors.New("3x-ui response does not contain obj.xraySetting")
+	}
+	// The panel controller embeds the stored JSON as json.RawMessage (object).
+	// Accept the documented/older JSON-string wire shape as well.
+	var encodedString string
+	if err := json.Unmarshal(object.XraySetting, &encodedString); err == nil {
+		raw = []byte(encodedString)
+	} else {
+		raw = append([]byte(nil), object.XraySetting...)
+	}
 	var shape xrayConfigShape
 	if err := json.Unmarshal(raw, &shape); err != nil {
 		return Template{}, errors.New("3x-ui returned an invalid Xray JSON template")
