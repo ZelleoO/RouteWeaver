@@ -2,8 +2,7 @@ package threexui
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
+		"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -58,12 +57,9 @@ func TestTestRouteRejectsAPIAndHTTPFailures(t *testing.T) {
 	for _,tc:=range []struct{name string; status int; envelope any}{
 		{name:"unauthorized",status:http.StatusUnauthorized,envelope:map[string]any{"success":false}},
 		{name:"API error",status:http.StatusOK,envelope:map[string]any{"success":false,"msg":"sensitive panel detail"}},
-		{name:"invalid JSON",status:http.StatusOK,envelope:strings.NewReader("{")},
 	}{
 		t.Run(tc.name,func(t *testing.T){
-			var envelope any=tc.envelope
-			if reader,ok:=envelope.(*strings.Reader);ok{var raw json.RawMessage;_ = json.Unmarshal([]byte(reader.String()),&raw);envelope=map[string]any{"success":false}}
-			server,httpClient:=newPanelServer(t,tc.status,envelope,nil)
+			server,httpClient:=newPanelServer(t,tc.status,tc.envelope,nil)
 			client,err:=NewClient(server.URL,"token",httpClient);if err!=nil{t.Fatal(err)}
 			_,err=client.TestRoute(context.Background(),RouteTestRequest{Domain:"example.org"})
 			if err==nil{t.Fatal("failure accepted")}
