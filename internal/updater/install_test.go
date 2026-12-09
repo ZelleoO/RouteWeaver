@@ -2,6 +2,7 @@ package updater
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -69,6 +70,33 @@ func installTestClient(t *testing.T, tag string, archive, checksums []byte, chec
 	})}
 }
 
+func makeWindowsCLIArchive(t *testing.T, version, arch, entryName string, mode os.FileMode, binary []byte) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	header := &zip.FileHeader{Name: entryName}
+	header.SetMode(mode)
+	file, err := writer.CreateHeader(header)
+	if err != nil { t.Fatal(err) }
+	if _, err := file.Write(binary); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+	return buffer.Bytes()
+}
+
+func TestExtractWindowsBinaryAcceptsExpectedExecutable(t *testing.T) {
+	want := []byte("windows-routeweaver-binary")
+	archive := makeWindowsCLIArchive(t, "v1.2.0", "amd64", "routeweaver-v1.2.0-windows-amd64/routeweaver.exe", 0o755, want)
+	got, err := extractWindowsBinary(archive, "v1.2.0", "amd64")
+	if err != nil { t.Fatal(err) }
+	if !bytes.Equal(got, want) { t.Fatalf("extracted binary = %q, want %q", got, want) }
+}
+
+func TestExtractWindowsBinaryRejectsTraversalAndSymlinks(t *testing.T) {
+	traversal := makeWindowsCLIArchive(t, "v1.2.0", "amd64", "../routeweaver.exe", 0o755, []byte("bad"))
+	if _, err := extractWindowsBinary(traversal, "v1.2.0", "amd64"); err == nil { t.Fatal("expected traversal path rejection") }
+	symlink := makeWindowsCLIArchive(t, "v1.2.0", "amd64", "routeweaver-v1.2.0-windows-amd64/routeweaver.exe", os.ModeSymlink|0o777, []byte("target"))
+	if _, err := extractWindowsBinary(symlink, "v1.2.0", "amd64"); err == nil { t.Fatal("expected symlink entry rejection") }
+}
 func TestChecksumForAssetRejectsMissingAndDuplicateEntries(t *testing.T) {
 	valid := strings.Repeat("a", 64)
 	if _, err := checksumForAsset([]byte(valid+"  other.tar.gz\\n"), "routeweaver.tar.gz"); err == nil {
