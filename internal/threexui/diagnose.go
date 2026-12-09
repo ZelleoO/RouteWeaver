@@ -1,7 +1,6 @@
 package threexui
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -89,6 +88,3 @@ func DiagnoseTemplate(template Template) ([]Diagnostic, error) {
 	return findings, nil
 }
 
-// hasPrivateFinalBlock and hasNumericZeroDNSQType are shared with preview
-// validation so diagnosis and apply gates use identical definitions.
-var _ = bytes.Equal
