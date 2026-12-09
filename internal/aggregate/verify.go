@@ -130,7 +130,8 @@ func VerifyLatest(root string) error {
 		}
 	}
 	bundleHasher := sha256.New()
-	for _, name := range []string{"aggregation.json", "xray-routing.json", "geosite.dat", "geoip.dat"} {
+	bundleFiles := []string{"aggregation.json", "xray-routing.json", "geosite.dat", "geoip.dat"}
+	for i, name := range bundleFiles {
 		if checked[name] {
 			file, err := os.Open(filepath.Join(releaseDir, name))
 			if err != nil { return fmt.Errorf("open %s for bundle hash: %w", name, err) }
@@ -139,7 +140,9 @@ func VerifyLatest(root string) error {
 			if copyErr != nil { return fmt.Errorf("hash %s in bundle: %w", name, copyErr) }
 			if closeErr != nil { return fmt.Errorf("close %s after bundle hash: %w", name, closeErr) }
 		}
-		_, _ = bundleHasher.Write([]byte{0})
+		if i < len(bundleFiles)-1 {
+			_, _ = bundleHasher.Write([]byte{0})
+		}
 	}
 	if hex.EncodeToString(bundleHasher.Sum(nil)) != latest.SHA256 { return fmt.Errorf("release bundle content hash mismatch") }
 	if checkedHashes["aggregation.json"] != manifest.SHA256 {
