@@ -1,0 +1,125 @@
+//go:build windows
+
+// routeweaver-update-helper replaces the CLI only after its parent process exits.
+// Keep this command's argument and file-operation protocol backwards compatible.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+)
+
+const maxBinarySize = 128 << 20
+
+type result struct {
+	Status string `json:"status"`
+	Action string `json:"action"`
+	Error  string `json:"error,omitempty"`
+}
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) != 6 {
+		return errors.New("usage: routeweaver-update-helper <install|rollback> <parent-pid> <target> <staged> <backup> <result>")
+	}
+	action := args[0]
+	if action != "install" && action != "rollback" {
+		return fmt.Errorf("unsupported update action %q", action)
+	}
+	pid, err := strconv.ParseUint(args[1], 10, 32)
+	if err != nil || pid == 0 {
+		return errors.New("invalid parent process ID")
+	}
+	target, err := filepath.Abs(args[2]); if err != nil { return err }
+	staged, err := filepath.Abs(args[3]); if err != nil { return err }
+	backup, err := filepath.Abs(args[4]); if err != nil { return err }
+	resultPath, err := filepath.Abs(args[5]); if err != nil { return err }
+	dir := filepath.Dir(target)
+	if filepath.Dir(staged) != dir || filepath.Dir(backup) != dir || filepath.Dir(resultPath) != dir {
+		return errors.New("target, staged file, backup and result must be in the same directory")
+	}
+	if backup != target+".previous" {
+		return errors.New("backup path does not match the expected executable backup")
+	}
+	if resultPath != target+".update-result.json" {
+		return errors.New("unexpected update result path")
+	}
+	if err := waitForParent(uint32(pid)); err != nil { return fmt.Errorf("wait for RouteWeaver process: %w", err) }
+	if err := validateRegularFile(target, false); err != nil { return fmt.Errorf("validate current executable: %w", err) }
+	if err := validateRegularFile(staged, false); err != nil { return fmt.Errorf("validate staged executable: %w", err) }
+	if err := validateRegularFile(backup, action == "rollback"); err != nil { return fmt.Errorf("validate backup: %w", err) }
+	if action == "install" {
+		if err := copyExclusive(target, backup); err != nil { return fmt.Errorf("preserve previous executable: %w", err) }
+	} else {
+		failed := target+".failed"
+		if err := copyExclusive(target, failed); err != nil { return fmt.Errorf("preserve current executable for rollback recovery: %w", err) }
+	}
+	if err := os.Rename(staged, target); err != nil {
+		return fmt.Errorf("replace executable after parent exit: %w", err)
+	}
+	if action == "rollback" {
+		if err := os.Remove(backup); err != nil {
+			return fmt.Errorf("previous executable restored but backup could not be removed: %w", err)
+		}
+	}
+	return writeResult(resultPath, result{Status:"success", Action:action})
+}
+
+func waitForParent(pid uint32) error {
+	handle, err := syscall.OpenProcess(0x00100000, false, pid) // SYNCHRONIZE
+	if err != nil { return err }
+	defer syscall.CloseHandle(handle)
+	status, err := syscall.WaitForSingleObject(handle, 0xffffffff) // INFINITE
+	if err != nil { return err }
+	if status != 0 { return fmt.Errorf("unexpected process wait status 0x%x", status) }
+	return nil
+}
+
+func validateRegularFile(path string, allowMissing bool) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		if allowMissing && os.IsNotExist(err) { return nil }
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 1 || info.Size() > maxBinarySize {
+		return errors.New("file must be a regular non-symlink file of valid size")
+	}
+	return nil
+}
+
+func copyExclusive(source, destination string) error {
+	in, err := os.Open(source); if err != nil { return err }; defer in.Close()
+	out, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); if err != nil { return err }
+	ok := false
+	defer func(){ _ = out.Close(); if !ok { _ = os.Remove(destination) } }()
+	written, err := io.Copy(out, io.LimitReader(in, maxBinarySize+1))
+	if err != nil { return err }
+	if written < 1 || written > maxBinarySize { return errors.New("file size is invalid or exceeds limit") }
+	if err := out.Sync(); err != nil { return err }
+	if err := out.Close(); err != nil { return err }
+	ok = true
+	return nil
+}
+
+func writeResult(path string, value result) error {
+	valueBytes, err := json.Marshal(value); if err != nil { return err }
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); if err != nil { return err }
+	if _, err := file.Write(append(valueBytes, '\\n')); err != nil { _ = file.Close(); _ = os.Remove(path); return err }
+	if err := file.Sync(); err != nil { _ = file.Close(); _ = os.Remove(path); return err }
+	return file.Close()
+}
+
+func init() { _ = time.Second }
