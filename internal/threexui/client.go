@@ -1,7 +1,6 @@
 package threexui
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -184,6 +183,3 @@ func safeMessage(value string) string {
 	return value
 }
 
-// Keep bytes imported in this package for compile-time API compatibility with
-// future write support; the current adapter intentionally has no write method.
-var _ = bytes.MinRead
