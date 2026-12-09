@@ -173,6 +173,7 @@ jobs:
           go build -trimpath -ldflags="-s -w -X main.version=v0.0.0-ci" -o routeweaver.exe ./cmd/routeweaver
           go build -trimpath -o routeweaver-update-helper.exe ./cmd/routeweaver-update-helper
           if (!(Test-Path .\routeweaver-update-helper.exe)) { throw "Windows update helper build failed" }
+          .\scripts\test_windows_updater.ps1
           if ((.\routeweaver.exe version) -ne "RouteWeaver v0.0.0-ci") { throw "Windows CLI version smoke test failed" }
           .\routeweaver.exe validate-config
           .\routeweaver.exe validate-sources
