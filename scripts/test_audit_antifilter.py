@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.audit_antifilter import analyze, is_domain, normalize_domain
+from scripts.audit_antifilter import analyze, is_domain, normalize_domain, threshold_failures
 
 
 class AntifilterAuditTests(unittest.TestCase):
@@ -50,6 +50,23 @@ class AntifilterAuditTests(unittest.TestCase):
         self.assertEqual(idn_result.duplicates, 1)
         self.assertFalse(is_domain("https://example.org"))
         self.assertFalse(is_domain("*.example.org"))
+
+
+    def test_live_feed_measurements_fit_bounded_skip_thresholds(self):
+        failures = threshold_failures(1_895_641, 1_869, 1_898_679)
+        self.assertEqual(failures, [])
+
+    def test_thresholds_reject_excessive_invalid_count(self):
+        failures = threshold_failures(1_800_000, 2_501, 1_900_000)
+        self.assertTrue(any("max_invalid_entries" in item for item in failures))
+
+    def test_thresholds_reject_excessive_invalid_percentage(self):
+        failures = threshold_failures(1_800_000, 2_000, 1_000_000)
+        self.assertTrue(any("max_invalid_percent" in item for item in failures))
+
+    def test_thresholds_reject_insufficient_unique_entries(self):
+        failures = threshold_failures(999_999, 0, 1_000_000)
+        self.assertTrue(any("below safeguard" in item for item in failures))
 
 
 if __name__ == "__main__":
