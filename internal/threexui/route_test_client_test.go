@@ -39,6 +39,7 @@ func TestTestRouteRejectsUnsafeInputAndMalformedResponses(t *testing.T) {
 		{name:"missing destination",input:RouteTestRequest{}},
 		{name:"bad network",input:RouteTestRequest{Domain:"example.org",Network:"icmp"}},
 		{name:"bad port",input:RouteTestRequest{Domain:"example.org",Port:65536}},
+		{name:"missing matched field",input:RouteTestRequest{Domain:"example.org"},response:map[string]any{"success":true,"obj":map[string]any{}}},
 		{name:"invalid matched result",input:RouteTestRequest{Domain:"example.org"},response:map[string]any{"success":true,"obj":map[string]any{"matched":true}}},
 		{name:"tag without match",input:RouteTestRequest{Domain:"example.org"},response:map[string]any{"success":true,"obj":map[string]any{"matched":false,"outboundTag":"vpn"}}},
 	}{
