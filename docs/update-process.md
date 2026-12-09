@@ -27,7 +27,7 @@ Workflow `.github/workflows/update-sources.yml` запускается:
 8. Выполнить Go tests, vet и build.
 9. Опубликовать GitHub Release с aggregation, Xray routing JSON, manifest, SHA256SUMS и отчётом конфликтов; `geosite.dat` и `geoip.dat` прикладываются независимо, только если они созданы и требуются селекторами маршрутизации.
 
-Перед публикацией workflow повторно запускает `routeweaver verify .` для локального bundle; Release создаётся только если bundle прошёл проверку целостности. Последний успешный routing-data Release не заменяется, пока новый цикл не завершился успешно. Data Releases создаются с `make_latest=false`, чтобы ежедневные обновления данных не перехватывали GitHub latest release, предназначенный для CLI `vX.Y.Z`.
+Генератор проверяет записанный content-addressed bundle (полный набор файлов, SHA256SUMS, manifest и bundle hash) до атомарного переключения `build/latest.json`; повреждённый или содержащий посторонние файлы каталог не становится текущим. Перед публикацией workflow дополнительно запускает `routeweaver verify .` для локального bundle; Release создаётся только если bundle прошёл проверку целостности. Последний успешный routing-data Release не заменяется, пока новый цикл не завершился успешно. Data Releases создаются с `make_latest=false`, чтобы ежедневные обновления данных не перехватывали GitHub latest release, предназначенный для CLI `vX.Y.Z`.
 
 ## Получение данных конечным пользователем
 
