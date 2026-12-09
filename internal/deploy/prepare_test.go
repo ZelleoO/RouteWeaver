@@ -56,11 +56,11 @@ func TestPrepareRejectsExistingRoutingRules(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "existing Xray routing rules") { t.Fatalf("expected existing rules rejection, got %v", err) }
 }
 
-func TestPrepareRequiresEmptyStagingDirectory(t *testing.T) {
+func TestPrepareRejectsExistingStagingDirectory(t *testing.T) {
 	root, config, _ := fixture(t, `{"routing":{"rules":[{"outboundTag":"vpn"}]}}`)
 	stage := t.TempDir()
 	if err := os.WriteFile(filepath.Join(stage, "keep"), []byte("keep"), 0o640); err != nil { t.Fatal(err) }
-	if err := Prepare(root, config, fakeXray(t), stage); err == nil { t.Fatal("expected non-empty staging directory rejection") }
+	if err := Prepare(root, config, fakeXray(t), stage); err == nil || !strings.Contains(err.Error(), "must not already exist") { t.Fatalf("expected existing staging directory rejection, got %v", err) }
 	if _, err := os.Stat(filepath.Join(stage, "keep")); err != nil { t.Fatal("existing staging data was removed") }
 }
 
