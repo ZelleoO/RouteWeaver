@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"strings"
 
 	"github.com/ZelleoO/RouteWeaver/internal/updaterhelper"
 )
@@ -52,6 +55,5 @@ func installWindowsExecutable(ctx context.Context, repository, currentVersion, e
 	if err := stage.Sync(); err != nil { stage.Close(); return fmt.Errorf("sync staged executable: %w", err) }
 	if err := stage.Close(); err != nil { return fmt.Errorf("close staged executable: %w", err) }
 	if err := updaterhelper.Start(helper, target, stagePath, backup, os.Getpid()); err != nil { return err }
-	_ = runtime.GOOS
 	return nil
 }
