@@ -80,6 +80,9 @@ jobs:
           go build -trimpath -o /tmp/x-ui-e2e .
       - name: Build RouteWeaver and isolated routing-data bundle
         working-directory: routeweaver
+        env:
+          # The guarded 3x-ui adapter intentionally fails closed for generated DNS blocks.
+          ROUTEWEAVER_TEST_DISABLE_DNS: "1"
         run: |
           set -euo pipefail
           go mod download
