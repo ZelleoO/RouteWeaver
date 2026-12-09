@@ -23,6 +23,10 @@ type ServiceController interface {
 	Health(context.Context) error
 }
 
+type ServicePathVerifier interface {
+	VerifyPaths(context.Context, string) error
+}
+
 type activationJournal struct {
 	SchemaVersion string `json:"schema_version"`
 	Phase         string `json:"phase"`
@@ -50,6 +54,11 @@ func Activate(ctx context.Context, activeDir, stageDir, backupDir, xrayBinary st
 
 	if err := validateActivationInputs(journal); err != nil {
 		return err
+	}
+	if verifier, ok := service.(ServicePathVerifier); ok {
+		if err := verifier.VerifyPaths(ctx, journal.ActiveDir); err != nil {
+			return fmt.Errorf("systemd unit does not target the managed active directory: %w", err)
+		}
 	}
 	if err := validateBundleWithXray(ctx, journal.StageDir, xrayBinary); err != nil {
 		return fmt.Errorf("staged Xray bundle failed final validation: %w", err)
@@ -177,6 +186,11 @@ func RecoverActivation(ctx context.Context, parent, xrayBinary string, service S
 	_, expectedParent, err := newActivationJournal(journal.ActiveDir, journal.StageDir, journal.BackupDir)
 	if err != nil || expectedParent != parent {
 		return errors.New("activation journal contains paths outside its parent directory")
+	}
+	if verifier, ok := service.(ServicePathVerifier); ok {
+		if err := verifier.VerifyPaths(ctx, journal.ActiveDir); err != nil {
+			return fmt.Errorf("systemd unit does not target the managed active directory: %w", err)
+		}
 	}
 	if journal.Phase == "complete" {
 		if err := validateBundleWithXray(ctx, journal.ActiveDir, xrayBinary); err == nil {
