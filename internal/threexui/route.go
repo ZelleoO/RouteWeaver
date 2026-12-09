@@ -12,6 +12,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
 
 // RouteTestRequest describes a synthetic destination evaluated by the running
@@ -38,8 +40,16 @@ type RouteTestResult struct {
 // It does not send traffic to the destination and does not mutate panel state.
 func (c *Client) TestRoute(ctx context.Context, input RouteTestRequest) (RouteTestResult, error) {
 	if c == nil || c.baseURL == nil { return RouteTestResult{}, errors.New("3x-ui client is required") }
-	if strings.TrimSpace(input.Domain) == "" && strings.TrimSpace(input.IP) == "" {
-		return RouteTestResult{}, errors.New("route test requires a domain or IP")
+	hasDomain := strings.TrimSpace(input.Domain) != ""
+	hasIP := strings.TrimSpace(input.IP) != ""
+	if hasDomain == hasIP {
+		return RouteTestResult{}, errors.New("route test requires exactly one domain or IP")
+	}
+	if hasDomain {
+		if strings.TrimSpace(input.Domain) != input.Domain { return RouteTestResult{}, errors.New("route test domain contains surrounding whitespace") }
+		normalized, err := routing.NormalizeDomain(input.Domain)
+		if err != nil { return RouteTestResult{}, errors.New("route test domain is invalid") }
+		input.Domain = normalized
 	}
 	if input.Port < 0 || input.Port > 65535 {
 		return RouteTestResult{}, errors.New("route test port must be between 0 and 65535")
@@ -50,7 +60,9 @@ func (c *Client) TestRoute(ctx context.Context, input RouteTestRequest) (RouteTe
 		return RouteTestResult{}, errors.New("route test network must be tcp or udp")
 	}
 	if input.IP != "" {
-		if _, err := netip.ParseAddr(input.IP); err != nil { return RouteTestResult{}, errors.New("route test IP is invalid") }
+		addr, err := netip.ParseAddr(input.IP)
+		if err != nil { return RouteTestResult{}, errors.New("route test IP is invalid") }
+		input.IP = addr.String()
 	}
 	form := url.Values{}
 	form.Set("inboundTag", input.InboundTag)
