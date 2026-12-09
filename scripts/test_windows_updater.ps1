@@ -19,7 +19,7 @@ function Invoke-HelperAfterParentExit([string]$action, [string]$staged) {
         "-HelperPidFile", $pidFile, "-ReadyPath", $ready
     )
     $quoted = ($workerArgs | ForEach-Object { '"' + $_.Replace('"','""') + '"' }) -join " "
-    $worker = Start-Process -FilePath (Join-Path $PSHOME "powershell.exe") -ArgumentList $quoted -PassThru -Wait
+    $worker = Start-Process -FilePath (Join-Path $PSHOME "pwsh.exe") -ArgumentList $quoted -PassThru -Wait
     if ($worker.ExitCode -ne 0) { throw "Helper launcher worker failed with exit code $($worker.ExitCode)" }
     $deadline = (Get-Date).AddSeconds(30)
     while (!(Test-Path -LiteralPath $pidFile) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
