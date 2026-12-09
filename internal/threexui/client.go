@@ -95,7 +95,8 @@ func NewClient(baseURL, token string, httpClient *http.Client) (*Client, error) 
 }
 
 // GetXrayTemplate fetches and validates the current full Xray JSON template.
-// It never returns panel credentials or logs the raw configuration.
+// RawConfig may contain client credentials; callers must keep it in memory or
+// store it only in a permission-restricted backup. Never log or print it.
 func (c *Client) GetXrayTemplate(ctx context.Context) (Template, error) {
 	endpoint := *c.baseURL
 	endpoint.Path = path.Join(endpoint.Path, "panel", "api", "xray") + "/"
