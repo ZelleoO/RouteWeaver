@@ -51,7 +51,9 @@ func HTTPSViaSOCKS(ctx context.Context, socksAddress string, probe HTTPSProbe) (
 	if err != nil {
 		return Result{}, err
 	}
-	if err := validateSOCKSAddress(socksAddress); err != nil {
+	var err error
+	socksAddress, err = normalizeSOCKSAddress(socksAddress)
+	if err != nil {
 		return Result{}, err
 	}
 	timeout := probe.Timeout
@@ -166,6 +168,17 @@ func validateProbe(probe HTTPSProbe) (*url.URL, error) {
 		return nil, errors.New("expected response marker exceeds 4096 bytes")
 	}
 	return target, nil
+}
+
+func normalizeSOCKSAddress(address string) (string, error) {
+	if err := validateSOCKSAddress(address); err != nil {
+		return "", err
+	}
+	host, port, _ := net.SplitHostPort(address)
+	if host == "localhost" {
+		return net.JoinHostPort("127.0.0.1", port), nil
+	}
+	return net.JoinHostPort(host, port), nil
 }
 
 func validateSOCKSAddress(address string) error {
