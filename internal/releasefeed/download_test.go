@@ -138,6 +138,43 @@ func TestValidateAssetsRejectsUntrustedURL(t *testing.T) {
 	}
 }
 
+func TestDownloadLatestRecoversAfterPointerPublicationFailure(t *testing.T) {
+	assets := makeTestAssets(t)
+	apiBody := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", assets)
+	root := t.TempDir()
+	buildDir := filepath.Join(root, "build")
+	if err := os.MkdirAll(filepath.Join(buildDir, "releases"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	latestPath := filepath.Join(buildDir, "latest.json")
+	if err := os.Mkdir(latestPath, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	client := testClient(apiBody, assets)
+	if _, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, client); err == nil || !strings.Contains(err.Error(), "latest pointer is not a regular file") {
+		t.Fatalf("expected pointer publication failure, got: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(buildDir, "releases"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("verified content-addressed directory should remain for recovery; entries=%d err=%v", len(entries), err)
+	}
+	if err := os.Remove(latestPath); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, client)
+	if err != nil {
+		t.Fatalf("retry did not recover the verified staged release: %v", err)
+	}
+	if result.Tag != "routing-data-17" {
+		t.Fatalf("unexpected recovered release: %+v", result)
+	}
+	if err := aggregate.VerifyLatest(root); err != nil {
+		t.Fatalf("recovered latest pointer does not verify: %v", err)
+	}
+}
+
 func TestDownloadLatestPreservesExistingLastKnownGood(t *testing.T) {
 	goodAssets := makeTestAssets(t)
 	goodAPI := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", goodAssets)
