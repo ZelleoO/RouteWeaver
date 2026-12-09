@@ -140,7 +140,7 @@ func main() {
 		if err := updater.Install(ctx, repository, version, executable, runtime.GOOS, runtime.GOARCH, nil); err != nil {
 			fail(err)
 		}
-		fmt.Printf("RouteWeaver updated to the latest stable release. Previous binary retained at %s.previous\\n", executable)
+		fmt.Printf("RouteWeaver updated to the latest stable release. Previous binary retained at %s.previous\n", executable)
 	case "rollback-self-update":
 		if len(os.Args) != 2 {
 			usage()
