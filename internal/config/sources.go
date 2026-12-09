@@ -39,6 +39,9 @@ type Source struct {
 	OnError        string        `yaml:"on_error"`
 	MinEntries     int           `yaml:"min_entries"`
 	MaxChangePercent float64     `yaml:"max_change_percent"`
+	InvalidEntriesPolicy string  `yaml:"invalid_entries"`
+	MaxInvalidEntries int        `yaml:"max_invalid_entries"`
+	MaxInvalidPercent float64    `yaml:"max_invalid_percent"`
 	License        SourceLicense `yaml:"license"`
 }
 
@@ -146,6 +149,29 @@ func (f SourceFile) Validate() error {
 		}
 		if source.MaxChangePercent < 0 || source.MaxChangePercent > 1000 {
 			return fmt.Errorf("%s: max_change_percent must be between 0 and 1000 (0 disables change detection)", prefix)
+		}
+		invalidPolicy := source.InvalidEntriesPolicy
+		if invalidPolicy == "" {
+			invalidPolicy = "reject"
+		}
+		if invalidPolicy != "reject" && invalidPolicy != "skip" {
+			return fmt.Errorf("%s: invalid_entries must be reject or skip", prefix)
+		}
+		if source.MaxInvalidEntries < 0 || source.MaxInvalidEntries > 100000 {
+			return fmt.Errorf("%s: max_invalid_entries must be between 0 and 100000", prefix)
+		}
+		if source.MaxInvalidPercent < 0 || source.MaxInvalidPercent > 1 {
+			return fmt.Errorf("%s: max_invalid_percent must be between 0 and 1", prefix)
+		}
+		if invalidPolicy == "skip" {
+			if source.Format != "domain-list" {
+				return fmt.Errorf("%s: invalid_entries: skip is currently supported only for domain-list", prefix)
+			}
+			if source.MaxInvalidEntries < 1 || source.MaxInvalidPercent <= 0 {
+				return fmt.Errorf("%s: skip policy requires max_invalid_entries > 0 and max_invalid_percent in (0, 1]", prefix)
+			}
+		} else if source.MaxInvalidEntries != 0 || source.MaxInvalidPercent != 0 {
+			return fmt.Errorf("%s: invalid-entry limits require invalid_entries: skip", prefix)
 		}
 		if strings.TrimSpace(source.License.Name) == "" {
 			return fmt.Errorf("%s: license.name is required", prefix)
