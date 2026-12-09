@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"strings"
 	"os"
@@ -111,8 +112,7 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		fmt.Printf("OK: downloaded and verified %s routing data from %s. Files: %d; bytes: %d; bundle: %s\n",
-			result.Tag, result.Repository, result.Files, result.Bytes, result.BundleSHA256)
+		printDownloadResult(os.Stdout, result)
 	case "verify":
 		root := "."
 		if len(os.Args) == 3 { root = os.Args[2] } else if len(os.Args) > 3 { usage(); os.Exit(2) }
@@ -325,6 +325,11 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 	fmt.Printf("OK: build completed. Sources: %d; resolved conflicts: %d\nAggregation: %s\nXray routing: %s\nGeoSite: %s\nGeoIP: %s\nManifest: %s\nChecksums: %s\n",
 		len(inputs), resolved, written.AggregationPath, written.XrayRoutingPath, written.GeoSitePath, written.GeoIPPath, written.ManifestPath, written.ChecksumsPath)
 	return nil
+}
+
+func printDownloadResult(w io.Writer, result releasefeed.Result) {
+	fmt.Fprintf(w, "OK: downloaded and verified %s routing data from %s. Files: %d; bytes: %d; bundle: %s\\n",
+		result.Tag, result.Repository, result.Files, result.Bytes, result.BundleSHA256)
 }
 
 func fail(err error) {
