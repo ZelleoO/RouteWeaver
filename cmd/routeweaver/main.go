@@ -299,7 +299,7 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		fmt.Printf("OK: override lists loaded and validated. Private prefixes: %d.\\n", len(policy.PrivatePrefixes))
+		fmt.Printf("OK: override lists loaded and validated. Private prefixes: %d.\n", len(policy.PrivatePrefixes))
 	case "explain":
 		kind, value, policyPath, err := parseExplainArgs(os.Args[2:])
 		if err != nil {
