@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/ZelleoO/RouteWeaver/internal/config"
@@ -81,8 +82,12 @@ func validateSourceQuality(root string, source config.Source, current ParsedList
 	}
 	previous, err := LoadSourceState(root, source.ID)
 	if err != nil {
-		// First successful ingestion has no baseline to compare with.
-		return nil
+		// A missing state means this is the first ingestion. A present but
+		// unreadable state is not a safe baseline and must stop publication.
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("load previous quality baseline: %w", err)
 	}
 	previousCount := previous.Parsed.Stats.UniqueEntries
 	if previousCount <= 0 {
