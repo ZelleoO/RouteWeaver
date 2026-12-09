@@ -31,7 +31,7 @@ Workflow `.github/workflows/update-sources.yml` запускается:
 
 ## Получение данных конечным пользователем
 
-После успешной публикации routing-data Release пользователь запускает `routeweaver download-data [owner/repo] [data-root]`. По умолчанию используется `ZelleoO/RouteWeaver`. Команда выбирает самый новый опубликованный тег `routing-data-N`, не путая его с CLI Release `vX.Y.Z`, скачивает фиксированный комплект, проверяет SHA256SUMS и manifest, а затем атомарно переключает локальный `build/latest.json`. При ошибке скачивания или проверки предыдущая локальная сборка сохраняется. `routeweaver verify [data-root]` можно запускать отдельно для повторной проверки.
+После успешной публикации routing-data Release пользователь запускает `routeweaver download-data [owner/repo] [data-root]`. По умолчанию используется `ZelleoO/RouteWeaver`. Команда выбирает самый новый опубликованный тег `routing-data-<run-id>-<attempt>` (старые числовые теги `routing-data-N` также поддерживаются), не путая его с CLI Release `vX.Y.Z`, скачивает фиксированный комплект, проверяет SHA256SUMS и manifest, а затем атомарно переключает локальный `build/latest.json`. При ошибке скачивания или проверки предыдущая локальная сборка сохраняется. `routeweaver verify [data-root]` можно запускать отдельно для повторной проверки.
 
 Команда не изменяет live Xray и не перезапускает 3x-ui. Развёртывание остаётся отдельным staging/apply процессом.
 
