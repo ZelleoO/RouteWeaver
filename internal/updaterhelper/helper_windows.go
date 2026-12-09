@@ -161,9 +161,9 @@ func RunRollback(args []string) error {
 		return fmt.Errorf("restore previous executable: %w (restore current executable error: %v)", err, restoreErr)
 	}
 	if err := requireRegular(target); err != nil {
-		_ = os.Remove(target)
+		backupRestoreErr := os.Rename(target, backup)
 		restoreErr := os.Rename(displaced, target)
-		return fmt.Errorf("restored executable failed post-check: %w (restore current executable error: %v)", err, restoreErr)
+		return fmt.Errorf("restored executable failed post-check: %w (preserve backup error: %v; restore current executable error: %v)", err, backupRestoreErr, restoreErr)
 	}
 	if err := os.Remove(displaced); err != nil { return fmt.Errorf("previous executable restored but old executable cleanup failed: %w", err) }
 	return nil
@@ -183,6 +183,8 @@ func readinessPath(target string) string {
 }
 
 func startWithArgs(helper, dir string, args []string) error {
+	if err := requireRegular(helper); err != nil { return fmt.Errorf("update helper: %w", err) }
+	if err := rejectReparsePoint(helper); err != nil { return fmt.Errorf("update helper: %w", err) }
 	ready := args[len(args)-1]
 	cmd := exec.Command(helper, args...)
 	cmd.Dir = dir
