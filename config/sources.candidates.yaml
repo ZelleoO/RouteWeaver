@@ -1,0 +1,43 @@
+schema_version: "1.0"
+settings:
+  fetch_timeout: "60s"
+  max_download_size_mb: 50
+  verify_tls: true
+  retain_raw_snapshots: true
+
+# Candidate feeds only. Do not copy this file to config/sources.yaml or enable
+# these entries until the data redistribution scope is explicitly confirmed.
+sources:
+  - id: "refilter-rkn-domains"
+    name: "Re:filter — filtered RKN domains"
+    enabled: false
+    url: "https://raw.githubusercontent.com/1andrevich/Re-filter-lists/main/domains_all.lst"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "24h"
+    on_error: "keep_previous"
+    min_entries: 100
+    max_change_percent: 50
+    license:
+      name: "MIT (repository license; data scope unconfirmed)"
+      url: "https://github.com/1andrevich/Re-filter-lists/blob/main/LICENSE"
+      redistribution_allowed: false
+      attribution_required: true
+      attribution: "Source candidate: Re:filter (1andrevich/Re-filter-lists). Do not publish until data licensing is confirmed."
+
+  - id: "refilter-community-domains"
+    name: "Re:filter — community geoblock domains"
+    enabled: false
+    url: "https://raw.githubusercontent.com/1andrevich/Re-filter-lists/main/community.lst"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "24h"
+    on_error: "keep_previous"
+    min_entries: 10
+    max_change_percent: 50
+    license:
+      name: "MIT (repository license; data scope unconfirmed)"
+      url: "https://github.com/1andrevich/Re-filter-lists/blob/main/LICENSE"
+      redistribution_allowed: false
+      attribution_required: true
+      attribution: "Source candidate: Re:filter community list (1andrevich/Re-filter-lists). Do not publish until data licensing is confirmed."
