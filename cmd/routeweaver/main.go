@@ -175,7 +175,7 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		fmt.Printf("OK: read-only 3x-ui preview created: %s\\nRules added: %d; outbounds: %s\\nNo changes were sent to the panel. Protect this file: it contains the full Xray config.\\n",
+		fmt.Printf("OK: read-only 3x-ui preview created: %s\nRules added: %d; outbounds: %s\nNo changes were sent to the panel. Protect this file: it contains the full Xray config.\n",
 			outputPath, preview.AddedRules, strings.Join(preview.OutboundTags, ", "))
 	case "prepare-xray":
 		if len(os.Args) != 6 { usage(); os.Exit(2) }
