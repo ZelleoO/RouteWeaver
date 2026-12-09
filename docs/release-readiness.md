@@ -25,7 +25,10 @@
 - [x] Isolated real-panel E2E на 3x-ui 3.12.0 + Xray-core 26.11.9, включая негативный rollback сценарий.
 - [x] CLI update-check: latest stable Release, SemVer и наличие platform archive + SHA256SUMS.
 - [x] CLI self-update для Linux/macOS: HTTPS download, asset size checks, SHA256SUMS verification, безопасное извлечение ожидаемого бинарного файла, atomic replacement и сохранение предыдущей версии.
-- [x] CLI rollback-self-update: атомарное восстановление предыдущего бинарного файла.
+- [x] Windows self-update через отдельный `routeweaver-update-helper.exe`: readiness handshake, ожидание завершения родительского процесса, staged SHA-256 verification, backup и failed-version preservation.
+- [x] Linux CLI executable lifecycle: обновление собранного бинарника из synthetic Release fixture, запуск новой версии и rollback отдельной командой CLI.
+- [x] Windows production updater lifecycle E2E: `updater.Install` и `updater.Rollback` заменяют реально запущенный/заблокированный executable.
+- [x] Synthetic routing-data Release lifecycle: реальный publisher script → fake GitHub CLI → production downloader → repeat update → corrupted update rejected with LKG preserved.
 - [x] Unit tests updater: успешная установка/rollback, checksum mismatch, duplicate/missing checksum, path traversal, symlink/special archive entries, symlink executable, сохранение существующего backup и platform guards.
 
 ## Обязательные условия до объявления v1.0.0
@@ -33,11 +36,11 @@
 - [x] Зафиксировать границы v1: самостоятельный CLI/Builder, routing-data automation, Xray routing JSON и GeoSite/GeoIP, bundle verification, безопасная подготовка staging, ограниченный Linux/systemd guarded activation и экспериментальный 3x-ui apply.
 - [ ] Подтвердить права на публичное распространение и коммерческое использование каждого production feed; неподтверждённые источники не включать.
 - [ ] Подготовить рабочий production config/sources.yaml только из допущенных источников.
-- [ ] Провести полный end-to-end routing-data цикл: сборка, manifest, checksums, публикация Release, скачивание конечным CLI и повторная проверка.
+- [ ] Провести полный production end-to-end routing-data цикл на разрешённых feeds: сборка, manifest, checksums, публикация реального GitHub Release, скачивание конечным CLI, повторное обновление и failure/LKG recovery. Synthetic lifecycle test уже проходит, но не заменяет production Release.
 - [ ] Проверить негативные сценарии обновления: недоступный источник, пустой/повреждённый список, превышение quality thresholds, конфликт и сохранение LKG.
 - [ ] Подготовить и проверить тестовый prerelease CLI: реальные опубликованные архивы, SHA256SUMS и запуск на целевых ОС.
-- [ ] Проверить clean install и обновление/rollback на поддерживаемых Linux, macOS и Windows.
-- [ ] Реализовать отдельный Windows self-update helper и проверить его lifecycle/E2E; пока Windows self-update намеренно отказывает и поддерживается ручная установка.
+- [ ] Проверить clean install и обновление/rollback на реальных опубликованных prerelease archives и чистых Linux/macOS/Windows системах.
+- [x] Реализовать отдельный Windows self-update helper и проверить production updater.Install/updater.Rollback lifecycle на реально запущенном executable.
 - [ ] Усилить provenance CLI releases: подпись/attestation и проверяемый источник доверия. SHA256SUMS из того же Release обнаруживает повреждение, но не аутентифицирует издателя.
 - [ ] Закрыть production-интеграцию Xray/3x-ui: расширить deployment matrix, проверить реальные DIRECT/VPN egress, DNS, DNS leaks и QUIC; сохранить безопасный отказ при несовместимых unmanaged rules.
 - [ ] Реализовать полный DNS policy/config generation либо явно ограничить v1 обещание текущими DNS routing capabilities.
@@ -48,8 +51,9 @@
 ## Текущие ограничения
 
 - В репозитории нет допущенного рабочего config/sources.yaml; scheduled data workflow безопасно пропускает сборку без него.
-- Реальный routing-data Release ещё не опубликован. Downloader и publisher проверены на синтетических fixtures, но не на реальном production bundle.
-- Self-update работает только на Linux/macOS. Windows 10/11 пока использует ручное обновление до появления отдельного helper process и E2E.
+- Реальный routing-data Release ещё не опубликован. Publisher/downloader прошли воспроизводимый synthetic lifecycle, включая repeat update и LKG recovery, но production bundle на разрешённых feeds ещё не проверен.
+- Windows self-update поддерживается через helper; helper должен находиться рядом с CLI. Старые установки без helper требуют однократного ручного обновления полным каталогом. Linux и Windows updater lifecycle E2E прошли; macOS lifecycle CI пока queued.
+- Реальные опубликованные prerelease CLI archives и clean-machine install/update/rollback ещё не проверены.
 - SHA256SUMS загружается с того же GitHub Release, что и архив; это не подпись издателя и не независимая attestation.
 - RouteWeaver не генерирует полный DNS-блок Xray и не заменяет DNS-сервер.
 - Обычный Xray guarded activation ограничен Linux/systemd. Не закрыты другие init systems/OS, отдельные service user/group сценарии, backup systemd unit и Xray binary, а также полные DNS/QUIC/egress проверки.
@@ -58,17 +62,18 @@
 
 ## Последняя проверка GitHub
 
-Проверенный checkpoint ветки `release/v1.0.0-prep`: `8bba2f76fcdf7f4aa2b2cce93ffda8d1db5f1dc502d72ba81dd6945a40eed86f`.
+Проверенный HEAD ветки `release/v1.0.0-prep`: `6151ad386c817a7754b411f624a1541a8d99a0e0c231c056d4ca705663bf7fea`.
 
-Для этого commit GitHub Actions завершились успешно:
-- Go Test run #1219: Go tests, vet, build, CLI smoke, Xray-core routing validation, prepare-xray integration и cross-platform release packaging;
-- Windows tests в составе Go Test run #1219: tests, vet, build и Windows CLI smoke;
-- Antifilter read-only audit run #490;
-- isolated 3x-ui E2E run #358: pinned 3x-ui 3.12.0 + Xray-core 26.11.9, включая сборку панели, настройку disposable instance, live panel API, guarded apply и active Xray routing assertions.
+Для этого HEAD:
+- Go Test push run #48409756578: Linux Test job SUCCESS, включая Go tests/vet/build, actionlint, synthetic routing-data publisher→downloader lifecycle, Linux real CLI binary update/rollback, Xray-core routing validation и cross-platform packaging.
+- Windows tests в Go Test run #48409756578: SUCCESS, включая build и production updater.Install/updater.Rollback E2E на реально запущенном/заблокированном executable.
+- macOS updater lifecycle job в этом run: QUEUED; не считать успешным до завершения.
+- Antifilter read-only audit PR run #48409770904: SUCCESS; это не является разрешением на распространение данных.
+- isolated 3x-ui E2E PR run #48409770891: SUCCESS, pinned 3x-ui 3.12.0 + Xray-core 26.11.9, live panel API, guarded apply и active routing assertions.
 
-Результаты подтверждают только указанные CI-сценарии. Они **не** подтверждают Windows self-update helper, установку/обновление/rollback реальных опубликованных CLI archives, полный routing-data Release lifecycle на опубликованном bundle, права на распространение внешних feeds, реальные внешние DIRECT/VPN egress, DNS leak, QUIC handshake или production deployment matrix.
+Эти результаты подтверждают synthetic updater/release fixtures и конкретные CI-сценарии. Они **не** подтверждают реальный опубликованный prerelease CLI archive, production routing-data Release, права на распространение feeds, внешние DIRECT/VPN egress, DNS leak, QUIC handshake или полную production deployment matrix.
 
-Windows self-update остаётся незавершённым: текущая реализация намеренно отказывает на Windows, пока не появятся отдельный helper executable, lifecycle tests и Windows E2E. Внешние feeds остаются выключенными до подтверждения прав на распространение. Реальный routing-data Release не опубликован; publisher/downloader пока проверены на synthetic fixtures. DNS generation и внешние DNS/QUIC/egress проверки остаются ограниченными. 3x-ui apply остаётся экспериментальным и подтверждён только на одной закреплённой версии панели и Xray-core.
+Production feeds остаются выключенными до подтверждения прав на распространение. Реальный routing-data Release не опубликован. DNS policy/config generation и внешние DNS/QUIC/egress проверки остаются открытыми. 3x-ui apply остаётся экспериментальным и подтверждён только на одной закреплённой версии панели и Xray-core.
 
 PR #1 остаётся открытым и не слитым; `main` не изменялась. Stable Release и production deployment не выполнялись.
 
