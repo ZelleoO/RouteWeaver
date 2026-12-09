@@ -100,7 +100,15 @@ def prepare_compatible_test_template():
     if len(api_rules) != 1:
         raise RuntimeError("pinned stock panel template did not contain exactly one internal API rule")
 
-    # Replace the stock GeoData only after the stock panel has booted; its initial\n    # template references the built-in geoip:private category.\n    latest = json.loads((DATA_ROOT / "build" / "latest.json").read_text())\n    release_dir = DATA_ROOT / "build" / latest["release_dir"]\n    asset_dir = pathlib.Path(os.environ["XUI_BIN_FOLDER"])\n    for asset in ("geoip.dat", "geosite.dat"):\n        shutil.copyfile(release_dir / asset, asset_dir / asset)\n\n    # This is a disposable panel. The test deliberately performs the manual
+    # Replace stock GeoData only after the stock panel has booted; its initial
+    # template references the built-in geoip:private category.
+    latest = json.loads((DATA_ROOT / "build" / "latest.json").read_text())
+    release_dir = DATA_ROOT / "build" / latest["release_dir"]
+    asset_dir = pathlib.Path(os.environ["XUI_BIN_FOLDER"])
+    for asset in ("geoip.dat", "geosite.dat"):
+        shutil.copyfile(release_dir / asset, asset_dir / asset)
+
+    # This is a disposable panel. The test deliberately performs the manual
     # migration described in docs/three-x-ui-migration.md: retain API routing,
     # remove stock rules/finalRules only after recording the original template,
     # then add isolated, non-networking route targets.
