@@ -29,7 +29,7 @@
 ```bash
 VERSION=v1.0.0
 ARCHIVE="routeweaver-${VERSION}-linux-amd64.tar.gz"
-sha256sum --check SHA256SUMS --ignore-missing
+grep -F "  $ARCHIVE" SHA256SUMS | sha256sum --check
 tar -xzf "$ARCHIVE"
 sudo install -m 0755 "routeweaver-${VERSION}-linux-amd64/routeweaver" /usr/local/bin/routeweaver
 routeweaver version
