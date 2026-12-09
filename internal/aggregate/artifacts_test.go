@@ -195,6 +195,23 @@ func TestVerifyLatestRejectsModifiedLatestPointer(t *testing.T) {
 }
 
 
+
+func TestVerifyLatestRejectsUnchecksummedReleaseFile(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true}
+	written, err := WriteArtifacts(root, result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := filepath.Join(filepath.Dir(written.ManifestPath), "unexpected.txt")
+	if err := os.WriteFile(extra, []byte("not covered by SHA256SUMS"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyLatest(root); err == nil || !strings.Contains(err.Error(), "unverified file") {
+		t.Fatalf("expected unchecksummed file to be rejected, got: %v", err)
+	}
+}
+
 func TestVerifyLatestRejectsSymlinkedReleaseFile(t *testing.T) {
 	root := t.TempDir()
 	result := Result{Domains: map[string][]string{"force-vpn": {"example.org"}}, Prefixes: map[string][]string{}, CanPublish: true}
