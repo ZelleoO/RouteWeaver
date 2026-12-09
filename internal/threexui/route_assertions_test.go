@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -47,12 +48,16 @@ func TestValidateRouteAssertionsEnforcesCountLimit(t *testing.T) {
 
 func TestCaptureAndVerifyRouteBaseline(t *testing.T) {
 	outbound := "vpn"
+	var outboundMu sync.RWMutex
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/panel/api/xray/routeTest" { http.NotFound(w,r); return }
 		if err:=r.ParseForm();err!=nil { http.Error(w,"bad form",400); return }
+		outboundMu.RLock()
+		currentOutbound := outbound
+		outboundMu.RUnlock()
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"success":true,
-			"obj":map[string]any{"matched":true,"outboundTag":outbound,"groupTags":[]string{"selector-a"}},
+			"obj":map[string]any{"matched":true,"outboundTag":currentOutbound,"groupTags":[]string{"selector-a"}},
 		})
 	}))
 	defer server.Close()
@@ -65,7 +70,9 @@ func TestCaptureAndVerifyRouteBaseline(t *testing.T) {
 		t.Fatalf("unexpected baseline: %+v",baseline)
 	}
 	if err:=VerifyRouteBaseline(context.Background(),client,baseline);err!=nil{t.Fatalf("unchanged baseline rejected: %v",err)}
+	outboundMu.Lock()
 	outbound="direct"
+	outboundMu.Unlock()
 	if err:=VerifyRouteBaseline(context.Background(),client,baseline);err==nil||!strings.Contains(err.Error(),"route baseline 1 changed"){
 		t.Fatalf("changed route baseline was accepted: %v",err)
 	}
