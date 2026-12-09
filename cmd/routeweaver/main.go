@@ -18,6 +18,7 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 	"github.com/ZelleoO/RouteWeaver/internal/releasefeed"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
+	"github.com/ZelleoO/RouteWeaver/internal/threexui"
 	"github.com/ZelleoO/RouteWeaver/internal/xray"
 )
 
@@ -118,6 +119,25 @@ func main() {
 		if len(os.Args) == 3 { root = os.Args[2] } else if len(os.Args) > 3 { usage(); os.Exit(2) }
 		if err := aggregate.VerifyLatest(root); err != nil { fail(err) }
 		fmt.Printf("OK: latest artifact release in %s passed checksum and bundle verification.\n", root)
+	case "inspect-3xui":
+		if len(os.Args) != 3 {
+			usage()
+			os.Exit(2)
+		}
+		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
+		client, err := threexui.NewClient(os.Args[2], token, nil)
+		if err != nil {
+			fail(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		template, err := client.GetXrayTemplate(ctx)
+		if err != nil {
+			fail(err)
+		}
+		fmt.Printf("OK: connected to 3x-ui. Inbounds: %d; outbounds: %d; existing routing rules: %d\\n",
+			template.InboundCount, len(template.OutboundTags), template.RoutingRuleCount)
+		fmt.Printf("Outbound tags: %s\\n", strings.Join(template.OutboundTags, ", "))
 	case "prepare-xray":
 		if len(os.Args) != 6 { usage(); os.Exit(2) }
 		if err := deploy.Prepare(os.Args[2], os.Args[3], os.Args[4], os.Args[5]); err != nil { fail(err) }
@@ -350,6 +370,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver verify [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
+	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <https-panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
 }
