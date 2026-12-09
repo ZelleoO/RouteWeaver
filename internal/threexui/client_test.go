@@ -1,0 +1,178 @@
+package threexui
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func newPanelServer(t *testing.T, status int, envelope any, check func(*http.Request)) (*httptest.Server, *http.Client) {
+	t.Helper()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if check != nil {
+			check(r)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		if envelope != nil {
+			_ = json.NewEncoder(w).Encode(envelope)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server, server.Client()
+}
+
+func TestGetXrayTemplateReadsPanelTemplateWithoutChangingIt(t *testing.T) {
+	config := `{"log":{"loglevel":"warning"},"inbounds":[{"tag":"in-443"}],"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","outboundTag":"direct"}]},"dns":{"servers":["1.1.1.1"]}}`
+	envelope := map[string]any{
+		"success": true,
+		"obj": map[string]any{
+			"xraySetting": config,
+			"outboundTestUrl": "https://example.com/check",
+		},
+	}
+	server, client := newPanelServer(t, http.StatusOK, envelope, func(r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/secret/panel/api/xray/" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer test-token" {
+			t.Errorf("authorization header = %q, want Bearer token", got)
+		}
+	})
+	panel, err := NewClient(server.URL+"/secret", "test-token", client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template, err := panel.GetXrayTemplate(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if template.InboundCount != 1 || template.RoutingRuleCount != 1 {
+		t.Fatalf("unexpected template counts: %+v", template)
+	}
+	if len(template.OutboundTags) != 2 || template.OutboundTags[0] != "direct" || template.OutboundTags[1] != "vpn" {
+		t.Fatalf("unexpected outbound tags: %#v", template.OutboundTags)
+	}
+	if template.OutboundTestURL != "https://example.com/check" {
+		t.Fatalf("outbound test URL = %q", template.OutboundTestURL)
+	}
+	if string(template.RawConfig) != config {
+		t.Fatal("adapter changed the Xray template during read")
+	}
+}
+
+func TestNewClientRequiresHTTPSAndToken(t *testing.T) {
+	for _, test := range []struct {
+		name, baseURL, token string
+	}{
+		{name: "plain HTTP", baseURL: "http://panel.example", token: "secret"},
+		{name: "missing token", baseURL: "https://panel.example", token: ""},
+		{name: "URL credentials", baseURL: "https://user:pass@panel.example", token: "secret"},
+		{name: "query string", baseURL: "https://panel.example/?token=secret", token: "secret"},
+		{name: "fragment", baseURL: "https://panel.example/#panel", token: "secret"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := NewClient(test.baseURL, test.token, nil); err == nil {
+				t.Fatal("unsafe panel configuration was accepted")
+			}
+		})
+	}
+}
+
+func TestGetXrayTemplateRejectsUnsuccessfulEnvelope(t *testing.T) {
+	server, httpClient := newPanelServer(t, http.StatusOK, map[string]any{
+		"success": false, "msg": "unauthorized",
+	}, nil)
+	panel, err := NewClient(server.URL, "bad-token", httpClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := panel.GetXrayTemplate(context.Background()); err == nil || !strings.Contains(err.Error(), "unauthorized") {
+		t.Fatalf("expected API rejection, got %v", err)
+	}
+}
+
+func TestGetXrayTemplateRejectsInvalidConfig(t *testing.T) {
+	for _, test := range []struct {
+		name, config string
+	}{
+		{name: "invalid JSON", config: "{broken"},
+		{name: "array instead of object", config: "[]"},
+		{name: "missing outbounds", config: `{"inbounds":[]}`},
+		{name: "empty outbound tag", config: `{"outbounds":[{"tag":""}]}`},
+		{name: "duplicate outbound tag", config: `{"outbounds":[{"tag":"direct"},{"tag":"direct"}]}`},
+		{name: "invalid routing", config: `{"outbounds":[{"tag":"direct"}],"routing":[]}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server, httpClient := newPanelServer(t, http.StatusOK, map[string]any{
+				"success": true,
+				"obj": map[string]any{"xraySetting": test.config},
+			}, nil)
+			panel, err := NewClient(server.URL, "test-token", httpClient)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := panel.GetXrayTemplate(context.Background()); err == nil {
+				t.Fatal("invalid panel config was accepted")
+			}
+		})
+	}
+}
+
+func TestGetXrayTemplateDoesNotFollowRedirect(t *testing.T) {
+	requests := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		http.Redirect(w, r, "/redirected", http.StatusFound)
+	}))
+	t.Cleanup(server.Close)
+	panel, err := NewClient(server.URL, "test-token", server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := panel.GetXrayTemplate(context.Background()); err == nil {
+		t.Fatal("redirect response should not be followed or accepted")
+	}
+	if requests != 1 {
+		t.Fatalf("got %d requests, want exactly one", requests)
+	}
+}
+
+func TestGetXrayTemplateRejectsOversizedResponse(t *testing.T) {
+	large := strings.Repeat("x", maxResponseBytes+1)
+	server, httpClient := newPanelServer(t, http.StatusOK, map[string]any{
+		"success": true,
+		"obj": map[string]any{"xraySetting": large},
+	}, nil)
+	panel, err := NewClient(server.URL, "test-token", httpClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = panel.GetXrayTemplate(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "4 MiB") {
+		t.Fatalf("expected response size rejection, got %v", err)
+	}
+}
+
+func TestGetXrayTemplateRejectsNonOKStatus(t *testing.T) {
+	server, httpClient := newPanelServer(t, http.StatusUnauthorized, map[string]any{
+		"success": false, "msg": "unauthorized",
+	}, nil)
+	panel, err := NewClient(server.URL, "test-token", httpClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := panel.GetXrayTemplate(context.Background()); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("expected HTTP status error, got %v", err)
+	}
+}
+
+func ExampleNewClient() {
+	_, err := NewClient("https://panel.example", "token-from-env", nil)
+	fmt.Println(err == nil)
+	// Output: true
+}
