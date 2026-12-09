@@ -144,3 +144,30 @@ func TestActivateRejectsStageWhenFinalXrayValidationFails(t *testing.T) {
 	if service.stops != 0 { t.Fatal("service was stopped before staging passed Xray validation") }
 	if _, err := os.Stat(backup); !os.IsNotExist(err) { t.Fatalf("backup should not exist after preflight failure: %v", err) }
 }
+
+
+func TestActivateRejectsGroupWritableStagingAssets(t *testing.T) {
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "old")
+	makeActivationBundle(t, stage, "new")
+	if err := os.Chmod(filepath.Join(stage, "assets"), 0o770); err != nil { t.Fatal(err) }
+	service := &fakeService{}
+	if err := Activate(context.Background(), active, stage, backup, fakeXrayWithAssets(t), service); err == nil {
+		t.Fatal("group-writable staging assets directory was accepted")
+	}
+	if service.stops != 0 { t.Fatal("service was stopped despite insecure staging permissions") }
+}
+
+func TestActivateRejectsGroupWritableParent(t *testing.T) {
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "old")
+	makeActivationBundle(t, stage, "new")
+	if err := os.Chmod(parent, 0o770); err != nil { t.Fatal(err) }
+	service := &fakeService{}
+	if err := Activate(context.Background(), active, stage, backup, fakeXrayWithAssets(t), service); err == nil {
+		t.Fatal("group-writable activation parent was accepted")
+	}
+	if service.stops != 0 { t.Fatal("service was stopped despite insecure parent permissions") }
+}
