@@ -64,6 +64,9 @@ func ApplyWithRouteAssertions(ctx context.Context, client *Client, desired Templ
 	if initialState != "running" && initialState != "stop" {
 		return ApplyResult{}, fmt.Errorf("refusing to apply while initial Xray state is %q", initialState)
 	}
+	if len(assertions) > 0 && initialState != "running" {
+		return ApplyResult{}, errors.New("live route assertions require Xray to be running before apply")
+	}
 
 	backup, err := makeBackup(before)
 	if err != nil { return ApplyResult{}, err }
