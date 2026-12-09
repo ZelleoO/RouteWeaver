@@ -241,6 +241,11 @@ func rollbackActivation(ctx context.Context, journalPath string, journal activat
 			return fmt.Errorf("current Xray bundle failed validation and no backup exists: %w", err)
 		}
 	}
+	if backupExists && pathExists(journal.ActiveDir) && pathExists(journal.StageDir) {
+		journal.Phase = "rollback_failed"
+		_ = writeActivationJournal(journalPath, journal)
+		return errors.New("cannot preserve failed active directory because staging path already exists; filesystem and service were left unchanged")
+	}
 	if err := service.Stop(ctx); err != nil {
 		journal.Phase = "rollback_failed"
 		_ = writeActivationJournal(journalPath, journal)
