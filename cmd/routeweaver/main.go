@@ -766,7 +766,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver verify [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
-	fmt.Fprintln(os.Stderr, "  routeweaver activate-xray --confirm <active-dir> <stage-dir> <new-backup-dir> <xray-binary> <systemd-unit>")
+	fmt.Fprintln(os.Stderr, "  routeweaver activate-xray --confirm <active-dir> <stage-dir> <new-backup-dir> <xray-binary> <systemd-unit> [traffic-checks.json]")
 	fmt.Fprintln(os.Stderr, "  routeweaver recover-xray --confirm <activation-parent-dir> <xray-binary> <systemd-unit> (rolls back interrupted activation unless completed version is healthy)")
 	fmt.Fprintln(os.Stderr, "  routeweaver rollback-xray --confirm <active-dir> <backup-dir> <failed-dir> <xray-binary> <systemd-unit>")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-3xui-preview <data-root> <preview.json> <xray-binary>")
