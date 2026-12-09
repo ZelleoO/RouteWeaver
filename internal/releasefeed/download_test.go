@@ -290,7 +290,7 @@ func TestDownloadLatestFailsWhenNoRoutingDataReleaseExists(t *testing.T) {
 	}
 	root := t.TempDir()
 	_, err = downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(apiBody, map[string][]byte{}))
-	if err == nil || !strings.Contains(err.Error(), "no published routing-data-N release") {
+	if err == nil || !strings.Contains(err.Error(), "no published routing-data release") {
 		t.Fatalf("expected missing routing-data release error, got: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "build", "latest.json")); !os.IsNotExist(err) {
