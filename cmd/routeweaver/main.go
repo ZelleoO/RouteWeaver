@@ -140,6 +140,34 @@ func main() {
 			fmt.Printf("%s [%s] %s\n", finding.Level, finding.Code, finding.Message)
 		}
 		fmt.Println("No changes were sent to the panel. Resolve findings manually, then run diagnose-3xui again.")
+	case "route-test-3xui":
+		if len(os.Args) < 6 || len(os.Args) > 8 { usage(); os.Exit(2) }
+		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
+		client, err := threexui.NewClient(os.Args[2], token, nil)
+		if err != nil { fail(err) }
+		destination := os.Args[4]
+		request := threexui.RouteTestRequest{Port:443,Network:"tcp"}
+		if os.Args[3] == "domain" { request.Domain = destination } else if os.Args[3] == "ip" { request.IP = destination } else { fail(errors.New("destination type must be domain or ip")) }
+		if len(os.Args) >= 7 { request.Network = os.Args[6] }
+		if len(os.Args) == 8 {
+			port, parseErr := strconv.Atoi(os.Args[7])
+			if parseErr != nil || port < 1 || port > 65535 { fail(errors.New("port must be between 1 and 65535")) }
+			request.Port = port
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		template, err := client.GetXrayTemplate(ctx)
+		if err != nil { fail(err) }
+		result, err := client.TestRoute(ctx, request)
+		if err != nil { fail(err) }
+		selected := result.OutboundTag
+		if !result.Matched {
+			if len(template.OutboundTags) == 0 { fail(errors.New("panel template has no default outbound")) }
+			selected = template.OutboundTags[0]
+		}
+		fmt.Printf("Live Xray decision: %s; matched rule: %t; balancers: %s\\n", selected, result.Matched, strings.Join(result.GroupTags, ", "))
+		if selected != os.Args[5] { fail(fmt.Errorf("expected outbound %q, got %q", os.Args[5], selected)) }
+		fmt.Println("OK: active Xray router selected the expected outbound. No traffic was sent to the destination.")
 	case "inspect-3xui":
 		if len(os.Args) != 3 {
 			usage()
@@ -563,6 +591,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-3xui-preview <data-root> <preview.json> <xray-binary>")
 	fmt.Fprintln(os.Stderr, "  routeweaver apply-3xui --confirm <panel-url> <data-root> <preview.json> <xray-binary> <new-backup.json>")
 	fmt.Fprintln(os.Stderr, "  routeweaver diagnose-3xui <https-panel-base-url> (read-only; token: ROUTEWEAVER_3XUI_TOKEN)")
+	fmt.Fprintln(os.Stderr, "  routeweaver route-test-3xui <https-panel-base-url> <domain|ip> <destination> <expected-outbound-tag> [tcp|udp] [port]")
 	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <https-panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <https-panel-base-url> <data-root> <new-preview.json> (read-only)")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
