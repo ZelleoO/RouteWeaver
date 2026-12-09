@@ -218,3 +218,20 @@ func TestRuntimeStatusReturnsOnlyValidatedState(t *testing.T) {
 	state, err := panel.RuntimeStatus(context.Background())
 	if err != nil || state != "running" { t.Fatalf("state=%q err=%v", state, err) }
 }
+
+
+func TestGetXrayTemplateAcceptsControllerRawObjectResponse(t *testing.T) {
+	config := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[]}}`
+	server, httpClient := newPanelServer(t, http.StatusOK, map[string]any{
+		"success": true,
+		"obj": map[string]any{
+			"xraySetting": json.RawMessage(config),
+			"outboundTestUrl": "https://probe.example/",
+		},
+	}, nil)
+	panel, err := NewClient(server.URL, "test-token", httpClient)
+	if err != nil { t.Fatal(err) }
+	template, err := panel.GetXrayTemplate(context.Background())
+	if err != nil { t.Fatal(err) }
+	if !sameJSON(template.RawConfig, []byte(config)) { t.Fatal("raw object template was not preserved") }
+}
