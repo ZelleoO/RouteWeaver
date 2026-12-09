@@ -390,3 +390,35 @@ func TestParseExplainArgs(t *testing.T) {
 		t.Fatal("expected excess explain arguments to be rejected")
 	}
 }
+
+
+func TestLoadTrafficProbes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "traffic-checks.json")
+	content := `{"socks_address":"127.0.0.1:10808","probes":[{"url":"https://health.example.net/routeweaver","expected_status":200,"expected_body_contains":"northbit-ok","timeout_seconds":5}]}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil { t.Fatal(err) }
+	address, probes, err := loadTrafficProbes(path)
+	if err != nil { t.Fatal(err) }
+	if address != "127.0.0.1:10808" || len(probes) != 1 || probes[0].Timeout != 5*time.Second {
+		t.Fatalf("unexpected traffic probe config: %q %+v", address, probes)
+	}
+}
+
+func TestLoadTrafficProbesRejectsUnsafeOrMalformedFiles(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct{name, content string}{
+		{name:"public SOCKS proxy",content:`{"socks_address":"203.0.113.8:1080","probes":[{"url":"https://health.example.net","expected_status":200}]}`},
+		{name:"HTTP URL",content:`{"socks_address":"127.0.0.1:1080","probes":[{"url":"http://health.example.net","expected_status":200}]}`},
+		{name:"unknown field",content:`{"socks_address":"127.0.0.1:1080","probes":[{"url":"https://health.example.net","expected_status":200,"unexpected":true}]}`},
+		{name:"too many probes",content:`{"socks_address":"127.0.0.1:1080","probes":[{},{},{},{},{},{},{},{},{}]}`},
+		{name:"invalid timeout",content:`{"socks_address":"127.0.0.1:1080","probes":[{"url":"https://health.example.net","expected_status":200,"timeout_seconds":31}]}`},
+		{name:"empty probes",content:`{"socks_address":"127.0.0.1:1080","probes":[]}`},
+		{name:"trailing JSON",content:`{"socks_address":"127.0.0.1:1080","probes":[{"url":"https://health.example.net","expected_status":200}]} {}`},
+	}
+	for _,tc:=range cases {
+		t.Run(tc.name,func(t *testing.T){
+			path:=filepath.Join(dir,strings.ReplaceAll(tc.name," ","-")+".json")
+			if err:=os.WriteFile(path,[]byte(tc.content),0o600);err!=nil{t.Fatal(err)}
+			if _,_,err:=loadTrafficProbes(path);err==nil{t.Fatal("invalid traffic probe config was accepted")}
+		})
+	}
+}
