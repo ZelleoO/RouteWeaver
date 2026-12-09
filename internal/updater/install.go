@@ -1,0 +1,358 @@
+package updater
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const maxExtractedBinarySize = 128 << 20
+
+// Install downloads the latest stable platform archive, verifies its SHA256
+// against the same release's SHA256SUMS, and atomically replaces the executable.
+// The previous executable is retained at <executable>.previous for rollback.
+// Windows is deliberately excluded until a separate-process replacement helper
+// can safely replace a running .exe.
+func Install(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client) error {
+	if goos == "windows" {
+		return fmt.Errorf("self-update is not supported on Windows yet; download and verify the release archive manually")
+	}
+	if goos != "linux" && goos != "darwin" {
+		return fmt.Errorf("self-update is supported only on Linux and macOS; current platform is %s", goos)
+	}
+	if client == nil {
+		return fmt.Errorf("HTTP client is required")
+	}
+	release, err := check(ctx, repository, currentVersion, goos, goarch, client)
+	if err != nil {
+		return err
+	}
+	if !release.UpdateAvailable {
+		return fmt.Errorf("RouteWeaver %s is already up to date", currentVersion)
+	}
+	archive, err := downloadReleaseAsset(ctx, client, release.AssetURL, release.AssetSize)
+	if err != nil {
+		return fmt.Errorf("download release archive: %w", err)
+	}
+	checksums, err := downloadReleaseAsset(ctx, client, release.ChecksumsURL, 1<<20)
+	if err != nil {
+		return fmt.Errorf("download release checksums: %w", err)
+	}
+	expected, err := checksumForAsset(checksums, release.AssetName)
+	if err != nil {
+		return err
+	}
+	actual := sha256.Sum256(archive)
+	if !strings.EqualFold(hex.EncodeToString(actual[:]), expected) {
+		return fmt.Errorf("release archive SHA256 checksum mismatch")
+	}
+	binary, err := extractUnixBinary(archive, release.LatestVersion, goos, goarch)
+	if err != nil {
+		return fmt.Errorf("extract verified RouteWeaver binary: %w", err)
+	}
+	return replaceExecutable(executablePath, binary)
+}
+
+func downloadReleaseAsset(ctx context.Context, client *http.Client, assetURL string, maxSize int64) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create asset request: %w", err)
+	}
+	request.Header.Set("User-Agent", "RouteWeaver-Updater/1.0")
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("asset server returned %s", response.Status)
+	}
+	if response.ContentLength > maxSize {
+		return nil, fmt.Errorf("asset exceeds size limit")
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxSize+1))
+	if err != nil {
+		return nil, fmt.Errorf("read release asset: %w", err)
+	}
+	if int64(len(data)) > maxSize {
+		return nil, fmt.Errorf("asset exceeds size limit")
+	}
+	if response.ContentLength >= 0 && int64(len(data)) != response.ContentLength {
+		return nil, fmt.Errorf("asset content length mismatch")
+	}
+	return data, nil
+}
+
+func checksumForAsset(data []byte, assetName string) (string, error) {
+	var result string
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			return "", fmt.Errorf("SHA256SUMS contains a malformed line")
+		}
+		name := strings.TrimPrefix(fields[1], "*")
+		if name != assetName {
+			continue
+		}
+		if result != "" {
+			return "", fmt.Errorf("SHA256SUMS contains duplicate entries for %s", assetName)
+		}
+		if len(fields[0]) != 64 {
+			return "", fmt.Errorf("SHA256SUMS contains an invalid digest for %s", assetName)
+		}
+		if _, err := hex.DecodeString(fields[0]); err != nil {
+			return "", fmt.Errorf("SHA256SUMS contains an invalid digest for %s: %w", assetName, err)
+		}
+		result = strings.ToLower(fields[0])
+	}
+	if result == "" {
+		return "", fmt.Errorf("SHA256SUMS does not contain %s", assetName)
+	}
+	return result, nil
+}
+
+func extractUnixBinary(archive []byte, version, goos, goarch string) ([]byte, error) {
+	if goos != "linux" && goos != "darwin" {
+		return nil, fmt.Errorf("unsupported archive platform %s", goos)
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		return nil, fmt.Errorf("open gzip archive: %w", err)
+	}
+	defer gz.Close()
+	reader := tar.NewReader(gz)
+	expected := fmt.Sprintf("routeweaver-%s-%s-%s/routeweaver", version, goos, goarch)
+	var binary []byte
+	entries := 0
+	var totalUncompressed int64
+	for {
+		header, err := reader.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read tar archive: %w", err)
+		}
+		entries++
+		if entries > 10000 {
+			return nil, fmt.Errorf("archive contains too many entries")
+		}
+		name := filepath.ToSlash(header.Name)
+		clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(name)))
+		if name == "" || strings.HasPrefix(name, "/") || clean == "." || clean == ".." ||
+			strings.HasPrefix(clean, "../") || clean != name {
+			return nil, fmt.Errorf("archive contains an unsafe path %q", header.Name)
+		}
+		if header.Size < 0 || header.Size > maxExtractedBinarySize {
+			return nil, fmt.Errorf("archive entry %q has an invalid or excessive size", name)
+		}
+		totalUncompressed += header.Size
+		if totalUncompressed > 512<<20 {
+			return nil, fmt.Errorf("archive uncompressed size exceeds limit")
+		}
+		switch header.Typeflag {
+		case tar.TypeDir:
+			continue
+		case tar.TypeReg, tar.TypeRegA:
+			if name != expected {
+				continue
+			}
+			if binary != nil {
+				return nil, fmt.Errorf("archive contains duplicate RouteWeaver binaries")
+			}
+			data, err := io.ReadAll(io.LimitReader(reader, maxExtractedBinarySize+1))
+			if err != nil {
+				return nil, fmt.Errorf("read RouteWeaver binary: %w", err)
+			}
+			if len(data) == 0 || len(data) > maxExtractedBinarySize || int64(len(data)) != header.Size {
+				return nil, fmt.Errorf("RouteWeaver binary has an invalid size")
+			}
+			binary = data
+		case tar.TypeSymlink, tar.TypeLink, tar.TypeChar, tar.TypeBlock, tar.TypeFifo:
+			return nil, fmt.Errorf("archive contains unsupported link or special file %q", name)
+		default:
+			return nil, fmt.Errorf("archive contains unsupported entry type for %q", name)
+		}
+	}
+	if binary == nil {
+		return nil, fmt.Errorf("archive does not contain expected binary %s", expected)
+	}
+	return binary, nil
+}
+
+func replaceExecutable(executablePath string, replacement []byte) error {
+	absolute, err := filepath.Abs(executablePath)
+	if err != nil {
+		return fmt.Errorf("resolve executable path: %w", err)
+	}
+	parent := filepath.Dir(absolute)
+	parentInfo, err := os.Lstat(parent)
+	if err != nil {
+		return fmt.Errorf("inspect executable directory: %w", err)
+	}
+	if !parentInfo.IsDir() || parentInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("executable parent must be a real directory")
+	}
+	currentInfo, err := os.Lstat(absolute)
+	if err != nil {
+		return fmt.Errorf("inspect current executable: %w", err)
+	}
+	if !currentInfo.Mode().IsRegular() || currentInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("current executable must be a regular non-symlink file")
+	}
+	if currentInfo.Size() < 1 || currentInfo.Size() > maxExtractedBinarySize {
+		return fmt.Errorf("current executable has an invalid or excessive size")
+	}
+	if currentInfo.Mode().Perm()&0o111 == 0 {
+		return fmt.Errorf("current executable has no execute permission")
+	}
+	backupPath := absolute + ".previous"
+	if _, err := os.Lstat(backupPath); err == nil {
+		return fmt.Errorf("previous-version backup already exists at %s; rollback or move it before updating again", backupPath)
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("inspect previous-version backup: %w", err)
+	}
+	current, err := os.ReadFile(absolute)
+	if err != nil {
+		return fmt.Errorf("read current executable: %w", err)
+	}
+	if len(replacement) == 0 || len(replacement) > maxExtractedBinarySize {
+		return fmt.Errorf("replacement executable has an invalid or excessive size")
+	}
+	stage, err := os.CreateTemp(parent, ".routeweaver-update-*")
+	if err != nil {
+		return fmt.Errorf("create staged executable: %w", err)
+	}
+	stagePath := stage.Name()
+	defer os.Remove(stagePath)
+	if err := stage.Chmod(currentInfo.Mode().Perm()); err != nil {
+		_ = stage.Close()
+		return fmt.Errorf("set staged executable permissions: %w", err)
+	}
+	if _, err := stage.Write(replacement); err != nil {
+		_ = stage.Close()
+		return fmt.Errorf("write staged executable: %w", err)
+	}
+	if err := stage.Sync(); err != nil {
+		_ = stage.Close()
+		return fmt.Errorf("sync staged executable: %w", err)
+	}
+	if err := stage.Close(); err != nil {
+		return fmt.Errorf("close staged executable: %w", err)
+	}
+	if err := writeExclusiveFile(backupPath, current, currentInfo.Mode().Perm()); err != nil {
+		return fmt.Errorf("create previous-version backup: %w", err)
+	}
+	if err := os.Rename(stagePath, absolute); err != nil {
+		return fmt.Errorf("atomically replace executable: %w", err)
+	}
+	if err := syncDirectory(parent); err != nil {
+		restoreErr := restoreFromBackup(absolute, backupPath, currentInfo.Mode().Perm())
+		return fmt.Errorf("sync executable directory after update: %w (restore error: %v)", err, restoreErr)
+	}
+	return nil
+}
+
+// Rollback restores the retained previous executable and consumes the backup
+// only after the replacement has been durably written.
+func Rollback(executablePath string) error {
+	absolute, err := filepath.Abs(executablePath)
+	if err != nil {
+		return fmt.Errorf("resolve executable path: %w", err)
+	}
+	info, err := os.Lstat(absolute)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("current executable must be a regular non-symlink file")
+	}
+	backupPath := absolute + ".previous"
+	backupInfo, err := os.Lstat(backupPath)
+	if err != nil {
+		return fmt.Errorf("inspect previous-version backup: %w", err)
+	}
+	if !backupInfo.Mode().IsRegular() || backupInfo.Mode()&os.ModeSymlink != 0 ||
+		backupInfo.Size() < 1 || backupInfo.Size() > maxExtractedBinarySize {
+		return fmt.Errorf("previous-version backup must be a regular non-symlink file of valid size")
+	}
+	if err := restoreFromBackup(absolute, backupPath, info.Mode().Perm()); err != nil {
+		return fmt.Errorf("restore previous executable: %w", err)
+	}
+	if err := os.Remove(backupPath); err != nil {
+		return fmt.Errorf("previous executable restored but backup could not be removed: %w", err)
+	}
+	return syncDirectory(filepath.Dir(absolute))
+}
+
+func restoreFromBackup(executablePath, backupPath string, mode os.FileMode) error {
+	backup, err := os.ReadFile(backupPath)
+	if err != nil {
+		return err
+	}
+	if len(backup) == 0 || len(backup) > maxExtractedBinarySize {
+		return fmt.Errorf("backup has an invalid or excessive size")
+	}
+	dir := filepath.Dir(executablePath)
+	stage, err := os.CreateTemp(dir, ".routeweaver-rollback-*")
+	if err != nil {
+		return err
+	}
+	stagePath := stage.Name()
+	defer os.Remove(stagePath)
+	if err := stage.Chmod(mode); err != nil {
+		_ = stage.Close()
+		return err
+	}
+	if _, err := stage.Write(backup); err != nil {
+		_ = stage.Close()
+		return err
+	}
+	if err := stage.Sync(); err != nil {
+		_ = stage.Close()
+		return err
+	}
+	if err := stage.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(stagePath, executablePath); err != nil {
+		return err
+	}
+	return syncDirectory(dir)
+}
+
+func writeExclusiveFile(path string, data []byte, mode os.FileMode) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return err
+	}
+	return file.Close()
+}
+
+func syncDirectory(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
