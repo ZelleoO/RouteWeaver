@@ -9,6 +9,7 @@
 - [x] Проверка workflow-файлов через actionlint.
 - [x] Проверка сгенерированного routing JSON реальным Xray-core v26.11.9.
 - [x] End-to-end проверка `prepare-xray` на тестовой конфигурации и GeoData.
+- [x] Реальная проверка через закреплённый Xray-core для bundle с обоими GeoData-файлами, IP-only и domain-only; staging копирует только присутствующие файлы.
 - [x] Сборка CLI для Windows amd64 в CI.
 - [x] Проверки качества источников: минимальный размер, резкое изменение, некорректные записи и last-known-good.
 - [x] Staging не изменяет live-конфигурацию Xray.
