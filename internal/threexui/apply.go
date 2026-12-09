@@ -220,8 +220,12 @@ func rollback(ctx context.Context, client *Client, original Template, expectedSt
 	if healthErr := waitForRuntimeState(rollbackCtx, client, expectedState); healthErr != nil {
 		return fmt.Errorf("%s; original template restored but Xray health could not be confirmed; backup at %s", reason, backupPath)
 	}
-	if routeErr := VerifyRouteBaseline(rollbackCtx, client, baseline); routeErr != nil {
-		return fmt.Errorf("%s; original template and runtime restored but route baseline could not be verified: %v; backup at %s", reason, routeErr, backupPath)
+	verification := "original template and runtime state verified"
+	if len(baseline) > 0 {
+		if routeErr := VerifyRouteBaseline(rollbackCtx, client, baseline); routeErr != nil {
+			return fmt.Errorf("%s; original template and runtime restored but route baseline could not be verified: %v; backup at %s", reason, routeErr, backupPath)
+		}
+		verification += " and route baseline verified"
 	}
-	return fmt.Errorf("%s; original template, runtime state and route baseline verified; backup retained at %s", reason, backupPath)
+	return fmt.Errorf("%s; %s; backup retained at %s", reason, verification, backupPath)
 }
