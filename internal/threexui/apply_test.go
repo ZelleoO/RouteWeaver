@@ -25,6 +25,11 @@ func applyPanel(t *testing.T, initial string, status string, update func(string,
 			_ = json.NewEncoder(w).Encode(map[string]any{"success":true,"obj":map[string]any{"xraySetting":json.RawMessage(current),"outboundTestUrl":"https://check.example/"}})
 		case r.Method == http.MethodGet && r.URL.Path == "/panel/api/server/status":
 			_ = json.NewEncoder(w).Encode(map[string]any{"success":true,"obj":map[string]any{"xray":map[string]any{"state":runtime}}})
+		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/routeTest":
+			if err := r.ParseForm(); err != nil { http.Error(w,"bad form",400); return }
+			outbound := "direct"
+			if r.Form.Get("domain") == "vpn.example" { outbound = "vpn" }
+			_ = json.NewEncoder(w).Encode(map[string]any{"success":true,"obj":map[string]any{"matched":true,"outboundTag":outbound}})
 		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/update":
 			if err := r.ParseForm(); err != nil { http.Error(w,"bad form",400); return }
 			next := r.Form.Get("xraySetting")
@@ -112,4 +117,43 @@ func TestApplyRollsBackWhenUpdateResponseIsUncertain(t *testing.T) {
 		t.Fatalf("expected rollback after uncertain API response, got %v", err)
 	}
 	if *current != original { t.Fatal("uncertain update was not rolled back") }
+}
+
+
+func TestApplyWithRouteAssertionsVerifiesActiveRouter(t *testing.T) {
+	original := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}}`
+	desired := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"vpn","domain":["domain:vpn.example"]}]}}`
+	_, client, current, _ := applyPanel(t, original, "running", nil)
+	backupPath := filepath.Join(t.TempDir(), "backup.json")
+	assertions := []RouteAssertion{{Domain:"vpn.example",Port:443,Network:"tcp",ExpectedOutboundTag:"vpn"}}
+	result, err := ApplyWithRouteAssertions(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath, assertions)
+	if err != nil { t.Fatal(err) }
+	if *current != desired { t.Fatal("panel did not retain asserted template") }
+	if result.RuntimeState != "running" { t.Fatalf("unexpected runtime state: %+v",result) }
+}
+
+func TestApplyRollsBackWhenLiveRouteAssertionFails(t *testing.T) {
+	original := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}}`
+	desired := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"vpn","domain":["domain:wrong.example"]}]}}`
+	_, client, current, _ := applyPanel(t, original, "running", nil)
+	backupPath := filepath.Join(t.TempDir(), "backup.json")
+	assertions := []RouteAssertion{{Domain:"wrong.example",Port:443,Network:"tcp",ExpectedOutboundTag:"vpn"}}
+	_, err := ApplyWithRouteAssertions(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath, assertions)
+	if err == nil || !strings.Contains(err.Error(),"active Xray route assertion failed") || !strings.Contains(err.Error(),"original template restored and runtime state verified") {
+		t.Fatalf("expected verified rollback after route assertion failure, got %v",err)
+	}
+	if *current != original { t.Fatal("route assertion failure did not restore original template") }
+	if _, err := os.Stat(backupPath); err != nil { t.Fatalf("backup missing after route assertion rollback: %v",err) }
+}
+
+func TestApplyRejectsInvalidRouteAssertionsBeforeBackup(t *testing.T) {
+	original := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}}`
+	desired := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"vpn","domain":["domain:vpn.example"]}]}}`
+	_, client, current, _ := applyPanel(t, original, "running", nil)
+	backupPath := filepath.Join(t.TempDir(), "backup.json")
+	assertions := []RouteAssertion{{Domain:"vpn.example",ExpectedOutboundTag:"missing"}}
+	_, err := ApplyWithRouteAssertions(context.Background(), client, Template{RawConfig:[]byte(desired)}, backupPath, assertions)
+	if err == nil || !strings.Contains(err.Error(),"missing outbound tag") { t.Fatalf("expected preflight refusal, got %v",err) }
+	if *current != original { t.Fatal("invalid route assertion caused panel write") }
+	if _, err := os.Stat(backupPath); !os.IsNotExist(err) { t.Fatalf("backup should not exist before preflight, stat err=%v",err) }
 }
