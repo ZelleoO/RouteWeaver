@@ -17,6 +17,10 @@ on:
       - ".github/workflows/three-x-ui-e2e.yml"
   workflow_dispatch:
 
+concurrency:
+  group: routeweaver-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
