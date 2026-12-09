@@ -36,6 +36,8 @@ func TestTestRouteReportsDefaultWhenNoRuleMatches(t *testing.T) {
 func TestTestRouteRejectsUnsafeInputAndMalformedResponses(t *testing.T) {
 	for _,tc:=range []struct{name string; input RouteTestRequest; response any}{
 		{name:"missing destination",input:RouteTestRequest{}},
+		{name:"both destinations",input:RouteTestRequest{Domain:"example.org",IP:"192.0.2.1"}},
+		{name:"invalid IP",input:RouteTestRequest{IP:"not-an-ip"}},
 		{name:"bad network",input:RouteTestRequest{Domain:"example.org",Network:"icmp"}},
 		{name:"bad port",input:RouteTestRequest{Domain:"example.org",Port:65536}},
 		{name:"missing matched field",input:RouteTestRequest{Domain:"example.org"},response:map[string]any{"success":true,"obj":map[string]any{}}},
@@ -66,4 +68,16 @@ func TestTestRouteRejectsAPIAndHTTPFailures(t *testing.T) {
 			if strings.Contains(err.Error(),"sensitive panel detail"){t.Fatal("server error leaked")}
 		})
 	}
+}
+
+
+func TestTestRouteNormalizesInternationalDomain(t *testing.T) {
+	server, httpClient := newPanelServer(t, http.StatusOK, map[string]any{
+		"success": true, "obj": map[string]any{"matched":true,"outboundTag":"vpn"},
+	}, func(r *http.Request) {
+		if err:=r.ParseForm();err!=nil { t.Errorf("parse form: %v",err) }
+		if got:=r.Form.Get("domain");got!="xn--e1afmkfd.xn--p1ai" { t.Errorf("normalized domain=%q",got) }
+	})
+	client,err:=NewClient(server.URL,"token",httpClient);if err!=nil{t.Fatal(err)}
+	if _,err:=client.TestRoute(context.Background(),RouteTestRequest{Domain:"пример.рф"});err!=nil{t.Fatal(err)}
 }
