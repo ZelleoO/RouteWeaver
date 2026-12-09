@@ -11,6 +11,7 @@ import (
 
 	"github.com/ZelleoO/RouteWeaver/internal/config"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
+	"github.com/ZelleoO/RouteWeaver/internal/releasefeed"
 )
 
 func TestParseBuildArgs(t *testing.T) {
@@ -270,5 +271,20 @@ func TestParseDownloadArgs(t *testing.T) {
 	}
 	if _, _, err := parseDownloadArgs([]string{"invalid", "too", "many"}); err == nil {
 		t.Fatal("expected too many arguments error")
+	}
+}
+
+func TestPrintDownloadResultEndsWithNewline(t *testing.T) {
+	var output bytes.Buffer
+	printDownloadResult(&output, releasefeed.Result{
+		Tag: "routing-data-42", Repository: "owner/repo", Files: 5, Bytes: 1234,
+		BundleSHA256: strings.Repeat("a", 64),
+	})
+	got := output.String()
+	if !strings.HasSuffix(got, "\n") {
+		t.Fatalf("download result output must end with a newline: %q", got)
+	}
+	if strings.Contains(got, `\n`) {
+		t.Fatalf("download result output contains a literal backslash-n: %q", got)
 	}
 }
