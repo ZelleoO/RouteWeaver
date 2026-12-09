@@ -40,6 +40,12 @@ func VerifyLatest(root string) error {
 	expectedDir := filepath.ToSlash(filepath.Join("releases", latest.SHA256))
 	if latest.ReleaseDir != expectedDir { return fmt.Errorf("latest release path does not match its content hash") }
 	releaseDir := filepath.Join(buildDir, filepath.FromSlash(latest.ReleaseDir))
+	return verifyReleaseDirectory(releaseDir, latest)
+}
+
+// verifyReleaseDirectory validates a content-addressed bundle without relying on latest.json.
+// The publisher uses it before atomically advancing the latest pointer.
+func verifyReleaseDirectory(releaseDir string, latest LatestArtifact) error {
 	if err := requireDirectory(releaseDir); err != nil {
 		return fmt.Errorf("release directory: %w", err)
 	}
