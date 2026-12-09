@@ -138,6 +138,34 @@ func TestValidateAssetsRejectsUntrustedURL(t *testing.T) {
 	}
 }
 
+func TestDownloadLatestRefusesExistingCorruptContentAddressedDirectory(t *testing.T) {
+	assets := makeTestAssets(t)
+	var meta manifest
+	if err := json.Unmarshal(assets["manifest.json"], &meta); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	releaseDir := filepath.Join(root, "build", "releases", meta.BundleSHA256)
+	if err := os.MkdirAll(releaseDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(releaseDir, "unexpected.txt"), []byte("not part of bundle"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	apiBody := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", assets)
+	_, err := downloadLatest(context.Background(), "acme/RouteWeaver", root, testClient(apiBody, assets))
+	if err == nil || !strings.Contains(err.Error(), "different or unverified contents") {
+		t.Fatalf("expected corrupt existing directory to be rejected, got: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "build", "latest.json")); !os.IsNotExist(err) {
+		t.Fatalf("corrupt existing directory must not advance latest pointer: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(releaseDir, "unexpected.txt")); err != nil {
+		t.Fatalf("existing directory was unexpectedly modified: %v", err)
+	}
+}
+
 func TestDownloadLatestRecoversAfterPointerPublicationFailure(t *testing.T) {
 	assets := makeTestAssets(t)
 	apiBody := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", assets)
