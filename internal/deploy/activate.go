@@ -239,7 +239,52 @@ func rollbackActivation(ctx context.Context, journalPath string, journal activat
 // validateBundleWithXray re-runs the pinned Xray validator immediately before
 // activation or rollback. Validator output is discarded because configs may
 // contain credentials and private keys.
+func validateBundleDirectory(label, path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("inspect %s directory: %w", label, err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s path must be a real directory", label)
+	}
+	configInfo, err := os.Lstat(filepath.Join(path, "config.json"))
+	if err != nil {
+		return fmt.Errorf("%s bundle is missing config.json: %w", label, err)
+	}
+	if !configInfo.Mode().IsRegular() || configInfo.Mode()&os.ModeSymlink != 0 || configInfo.Size() > 32<<20 {
+		return fmt.Errorf("%s config.json must be a regular non-symlink file no larger than 32 MiB", label)
+	}
+	assetsPath := filepath.Join(path, "assets")
+	assetsInfo, err := os.Lstat(assetsPath)
+	if err != nil {
+		return fmt.Errorf("%s bundle is missing assets: %w", label, err)
+	}
+	if !assetsInfo.IsDir() || assetsInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s assets must be a real directory", label)
+	}
+	assets, err := os.ReadDir(assetsPath)
+	if err != nil {
+		return fmt.Errorf("read %s assets: %w", label, err)
+	}
+	for _, asset := range assets {
+		if asset.Name() != "geosite.dat" && asset.Name() != "geoip.dat" {
+			return fmt.Errorf("%s assets contains unsupported file %q", label, asset.Name())
+		}
+		assetInfo, err := os.Lstat(filepath.Join(assetsPath, asset.Name()))
+		if err != nil {
+			return fmt.Errorf("inspect %s asset %s: %w", label, asset.Name(), err)
+		}
+		if !assetInfo.Mode().IsRegular() || assetInfo.Mode()&os.ModeSymlink != 0 || assetInfo.Size() > 512<<20 {
+			return fmt.Errorf("%s asset %s must be a regular non-symlink file no larger than 512 MiB", label, asset.Name())
+		}
+	}
+	return nil
+}
+
 func validateBundleWithXray(parent context.Context, bundleDir, xrayBinary string) error {
+	if err := validateBundleDirectory("Xray", bundleDir); err != nil {
+		return err
+	}
 	binaryInfo, err := os.Lstat(xrayBinary)
 	if err != nil {
 		return fmt.Errorf("inspect Xray binary: %w", err)
@@ -297,43 +342,8 @@ func validateActivationInputs(journal activationJournal) error {
 		return errors.New("activation parent must be a real directory")
 	}
 	for label, path := range map[string]string{"active": journal.ActiveDir, "staging": journal.StageDir} {
-		info, err := os.Lstat(path)
-		if err != nil {
-			return fmt.Errorf("inspect %s directory: %w", label, err)
-		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%s path must be a real directory", label)
-		}
-		configInfo, err := os.Lstat(filepath.Join(path, "config.json"))
-		if err != nil {
-			return fmt.Errorf("%s bundle is missing config.json: %w", label, err)
-		}
-		if !configInfo.Mode().IsRegular() || configInfo.Mode()&os.ModeSymlink != 0 || configInfo.Size() > 32<<20 {
-			return fmt.Errorf("%s config.json must be a regular non-symlink file no larger than 32 MiB", label)
-		}
-		assetsPath := filepath.Join(path, "assets")
-		assetsInfo, err := os.Lstat(assetsPath)
-		if err != nil {
-			return fmt.Errorf("%s bundle is missing assets: %w", label, err)
-		}
-		if !assetsInfo.IsDir() || assetsInfo.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%s assets must be a real directory", label)
-		}
-		assets, err := os.ReadDir(assetsPath)
-		if err != nil {
-			return fmt.Errorf("read %s assets: %w", label, err)
-		}
-		for _, asset := range assets {
-			if asset.Name() != "geosite.dat" && asset.Name() != "geoip.dat" {
-				return fmt.Errorf("%s assets contains unsupported file %q", label, asset.Name())
-			}
-			assetInfo, err := os.Lstat(filepath.Join(assetsPath, asset.Name()))
-			if err != nil {
-				return fmt.Errorf("inspect %s asset %s: %w", label, asset.Name(), err)
-			}
-			if !assetInfo.Mode().IsRegular() || assetInfo.Mode()&os.ModeSymlink != 0 || assetInfo.Size() > 512<<20 {
-				return fmt.Errorf("%s asset %s must be a regular non-symlink file no larger than 512 MiB", label, asset.Name())
-			}
+		if err := validateBundleDirectory(label, path); err != nil {
+			return err
 		}
 	}
 	if _, err := os.Lstat(journal.BackupDir); err == nil {
