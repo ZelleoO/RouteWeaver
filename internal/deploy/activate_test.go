@@ -218,3 +218,25 @@ func TestActivateRollbackSurvivesCallerContextCancellation(t *testing.T) {
 		t.Fatalf("journal should be removed after successful rollback: %v", err)
 	}
 }
+
+
+func TestRecoverActivationRejectsRollbackCollisionBeforeStoppingService(t *testing.T) {
+	parent := t.TempDir()
+	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
+	makeActivationBundle(t, active, "new")
+	makeActivationBundle(t, stage, "unexpected")
+	makeActivationBundle(t, backup, "old")
+	journal := activationJournal{SchemaVersion: "1.0", Phase: "new_active", ActiveDir: active, StageDir: stage, BackupDir: backup}
+	if err := writeActivationJournal(filepath.Join(parent, activationJournalName), journal); err != nil { t.Fatal(err) }
+	service := &fakeService{}
+	err := RecoverActivation(context.Background(), parent, fakeXrayWithAssets(t), service)
+	if err == nil || !strings.Contains(err.Error(), "staging path already exists") {
+		t.Fatalf("expected rollback path collision error, got %v", err)
+	}
+	if service.stops != 0 || service.starts != 0 {
+		t.Fatalf("service was touched despite rollback collision: %+v", service)
+	}
+	got, readErr := os.ReadFile(filepath.Join(active, "config.json"))
+	if readErr != nil { t.Fatal(readErr) }
+	if string(got) != "new" { t.Fatalf("active config changed after rejected rollback: %q", got) }
+}
