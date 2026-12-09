@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"os"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/deploy"
 	"github.com/ZelleoO/RouteWeaver/internal/geodata"
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
+	"github.com/ZelleoO/RouteWeaver/internal/releasefeed"
 	"github.com/ZelleoO/RouteWeaver/internal/sources"
 	"github.com/ZelleoO/RouteWeaver/internal/xray"
 )
@@ -99,6 +101,18 @@ func main() {
 		if err := runBuild(sourcesPath, root, policyPath, updateSources); err != nil {
 			fail(err)
 		}
+	case "download-data":
+		repository, root, err := parseDownloadArgs(os.Args[2:])
+		if err != nil {
+			usage()
+			os.Exit(2)
+		}
+		result, err := releasefeed.DownloadLatest(context.Background(), repository, root)
+		if err != nil {
+			fail(err)
+		}
+		fmt.Printf("OK: downloaded and verified %s routing data from %s. Files: %d; bytes: %d; bundle: %s\\n",
+			result.Tag, result.Repository, result.Files, result.Bytes, result.BundleSHA256)
 	case "verify":
 		root := "."
 		if len(os.Args) == 3 { root = os.Args[2] } else if len(os.Args) > 3 { usage(); os.Exit(2) }
@@ -169,6 +183,24 @@ func parseBuildArgs(args []string) (sourcesPath, root, policyPath string, err er
 		policyPath = args[2]
 	}
 	return sourcesPath, root, policyPath, nil
+}
+
+func parseDownloadArgs(args []string) (repository, root string, err error) {
+	if len(args) > 2 {
+		return "", "", fmt.Errorf("too many download-data arguments")
+	}
+	repository = "ZelleoO/RouteWeaver"
+	root = "."
+	if len(args) >= 1 {
+		repository = args[0]
+	}
+	if len(args) == 2 {
+		root = args[1]
+	}
+	if !strings.Contains(repository, "/") {
+		return "", "", fmt.Errorf("repository must be in owner/name form")
+	}
+	return repository, root, nil
 }
 
 func sourceNeedsUpdate(root string, source config.Source, now time.Time) (bool, error) {
@@ -301,6 +333,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver update [sources.yaml] [data-root] [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-lists")
 	fmt.Fprintln(os.Stderr, "  routeweaver verify [data-root]")
+	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name>")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address>")
