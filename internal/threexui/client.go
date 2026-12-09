@@ -128,9 +128,19 @@ func (c *Client) GetXrayTemplate(ctx context.Context) (Template, error) {
 	if !envelope.Success {
 		return Template{}, errors.New("3x-ui rejected the Xray template request")
 	}
+	objectBytes := envelope.Object
+	if len(objectBytes) == 0 || string(objectBytes) == "null" {
+		return Template{}, errors.New("3x-ui response does not contain obj.xraySetting")
+	}
+	// The pinned controller calls jsonObj(c, string(result), nil), so the
+	// outer obj is a JSON string containing the xray response object. Some
+	// documented/older clients expose obj directly as an object; accept both.
+	var wrappedObject string
+	if err := json.Unmarshal(objectBytes, &wrappedObject); err == nil {
+		objectBytes = []byte(wrappedObject)
+	}
 	var object xraySettingsObject
-	if len(envelope.Object) == 0 || string(envelope.Object) == "null" ||
-		json.Unmarshal(envelope.Object, &object) != nil {
+	if json.Unmarshal(objectBytes, &object) != nil {
 		return Template{}, errors.New("3x-ui response does not contain obj.xraySetting")
 	}
 	var raw []byte
