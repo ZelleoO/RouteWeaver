@@ -34,7 +34,7 @@ func main() {
 			"blocked-domains": {"geo.routeweaver.net"},
 		},
 		Prefixes: map[string][]string{
-			"blocked": {"198.51.100.0/24"},
+			"blocked": {"198.51.100.0/24", "2001:db8:ffff::/48"},
 			"force-vpn": {"203.0.113.0/24"},
 			"force-direct": {"192.0.2.0/24"},
 			"blocked-ipv4": {"100.64.0.0/10"},
@@ -76,7 +76,7 @@ func main() {
 		Inbounds: []map[string]any{
 			{"tag": "smoke-in", "listen": "127.0.0.1", "port": 10808, "protocol": "socks", "settings": map[string]any{"auth": "noauth", "udp": true}},
 		},
-		DNS: map[string]any{"hosts": map[string]string{"direct.routeweaver.net": "100.64.1.1", "geo.routeweaver.net": "100.64.1.1"}},
+		DNS: map[string]any{"hosts": map[string]string{"direct.routeweaver.net": "100.64.1.1", "geo.routeweaver.net": "100.64.1.1", "unmatched.routeweaver.net": "1.1.1.1"}},
 		Outbounds: []map[string]any{
 			{"tag": "direct-out", "protocol": "freedom", "settings": map[string]any{}},
 			{"tag": "vpn-out", "protocol": "socks", "settings": map[string]any{"servers": []map[string]any{{"address": "127.0.0.1", "port": 1}}}},
