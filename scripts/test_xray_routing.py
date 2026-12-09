@@ -300,6 +300,25 @@ def main() -> None:
             fail("TLS SNI Force VPN route unexpectedly fell back to DIRECT", process, all_logs)
         print("PASS: TLS SNI sniffing selects Force VPN without DIRECT fallback")
 
+        before = len(all_logs)
+        http_request = f"GET / HTTP/1.1\r\nHost: {sniff_domain}\r\nConnection: close\r\n\r\n".encode("ascii")
+        with socket.create_connection(("127.0.0.1", 10809), timeout=2) as sniff_client:
+            sniff_client.settimeout(1.0)
+            sniff_client.sendall(http_request)
+            try:
+                sniff_client.recv(1)
+            except (TimeoutError, OSError):
+                pass
+        collect(0.5)
+        http_sniff_logs = all_logs[before:]
+        if not any(f"sniffed domain: {sniff_domain}" in line for line in http_sniff_logs):
+            fail("Xray did not extract HTTP Host from the sniffing inbound", process, all_logs)
+        if not any("taking detour [vpn-out]" in line and sniff_domain in line for line in http_sniff_logs):
+            fail("HTTP Host sniffing did not select the Force VPN outbound", process, all_logs)
+        if any("taking detour [direct-out]" in line and sniff_domain in line for line in http_sniff_logs):
+            fail("HTTP Host Force VPN route unexpectedly fell back to DIRECT", process, all_logs)
+        print("PASS: HTTP Host sniffing selects Force VPN without DIRECT fallback")
+
         udp_cases = [
             ("direct.routeweaver.net", "direct-out", "UDP/443 Force Direct beats blocked-ipv4 after DNS"),
             ("geo.routeweaver.net", "vpn-out", "UDP/443 geographically blocked domain"),
