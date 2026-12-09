@@ -415,7 +415,7 @@ func writeActivationJournal(path string, journal activationJournal) error {
 	if err != nil {
 		return fmt.Errorf("encode activation journal: %w", err)
 	}
-	data = append(data, '\\n')
+	data = append(data, '\n')
 	file, err := os.CreateTemp(filepath.Dir(path), ".routeweaver-journal-*")
 	if err != nil {
 		return fmt.Errorf("create temporary activation journal: %w", err)
