@@ -144,7 +144,11 @@ func main() {
 			}
 			fail(err)
 		}
-		fmt.Printf("RouteWeaver updated to the latest stable release. Previous binary retained at %s.previous\n", executable)
+		if runtime.GOOS == "windows" {
+			fmt.Printf("Update staged. The helper will replace RouteWeaver after this process exits. Previous binary will be retained at %s.previous\n", executable)
+		} else {
+			fmt.Printf("RouteWeaver updated to the latest stable release. Previous binary retained at %s.previous\n", executable)
+		}
 	case "rollback-self-update":
 		if len(os.Args) != 2 {
 			usage()
@@ -157,7 +161,11 @@ func main() {
 		if err := updater.Rollback(executable); err != nil {
 			fail(err)
 		}
-		fmt.Println("Previous RouteWeaver binary restored.")
+		if runtime.GOOS == "windows" {
+			fmt.Println("Rollback scheduled. The helper will restore the previous RouteWeaver binary after this process exits.")
+		} else {
+			fmt.Println("Previous RouteWeaver binary restored.")
+		}
 	case "download-data":
 		repository, root, err := parseDownloadArgs(os.Args[2:])
 		if err != nil {
