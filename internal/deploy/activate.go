@@ -1,0 +1,309 @@
+package deploy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const activationJournalName = ".routeweaver-activation.json"
+const activationLockName = ".routeweaver-activation.lock"
+
+type ServiceController interface {
+	Stop(context.Context) error
+	Start(context.Context) error
+	Health(context.Context) error
+}
+
+type activationJournal struct {
+	SchemaVersion string `json:"schema_version"`
+	Phase         string `json:"phase"`
+	ActiveDir     string `json:"active_dir"`
+	StageDir      string `json:"stage_dir"`
+	BackupDir     string `json:"backup_dir"`
+}
+
+// Activate replaces one complete Xray directory with a previously validated
+// staging directory. The old directory is retained at backupDir until the
+// operator removes it. All directories must be siblings on one filesystem.
+func Activate(ctx context.Context, activeDir, stageDir, backupDir string, service ServiceController) error {
+	if service == nil {
+		return errors.New("service controller is required")
+	}
+	journal, parent, err := newActivationJournal(activeDir, stageDir, backupDir)
+	if err != nil {
+		return err
+	}
+	unlock, err := acquireActivationLock(parent)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	if err := validateActivationInputs(journal); err != nil {
+		return err
+	}
+	journalPath := filepath.Join(parent, activationJournalName)
+	if _, err := os.Lstat(journalPath); err == nil {
+		return errors.New("an unfinished Xray activation journal exists; run recovery before starting another activation")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect activation journal: %w", err)
+	}
+	if err := writeActivationJournal(journalPath, journal); err != nil {
+		return err
+	}
+	setPhase := func(phase string) error {
+		journal.Phase = phase
+		return writeActivationJournal(journalPath, journal)
+	}
+
+	if err := setPhase("stopping"); err != nil {
+		return err
+	}
+	if err := service.Stop(ctx); err != nil {
+		_ = service.Start(ctx)
+		return fmt.Errorf("stop Xray service: %w", err)
+	}
+	if err := setPhase("stopped"); err != nil {
+		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("record stopped state: %w", err))
+	}
+	if err := os.Rename(journal.ActiveDir, journal.BackupDir); err != nil {
+		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("move active Xray directory to backup: %w", err))
+	}
+	if err := setPhase("old_moved"); err != nil {
+		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("record backup state: %w", err))
+	}
+	if err := os.Rename(journal.StageDir, journal.ActiveDir); err != nil {
+		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("activate staged Xray directory: %w", err))
+	}
+	if err := setPhase("new_active"); err != nil {
+		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("record new active state: %w", err))
+	}
+	if err := service.Start(ctx); err != nil {
+		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("start updated Xray service: %w", err))
+	}
+	if err := service.Health(ctx); err != nil {
+		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("updated Xray health check failed: %w", err))
+	}
+	if err := setPhase("complete"); err != nil {
+		return restoreActivation(ctx, journalPath, journal, service, fmt.Errorf("record completed activation: %w", err))
+	}
+	if err := os.Remove(journalPath); err != nil {
+		return fmt.Errorf("activation succeeded but its journal could not be removed; keep backup %s and run recovery: %w", journal.BackupDir, err)
+	}
+	return nil
+}
+
+// RecoverActivation rolls back an interrupted activation. If the journal says
+// the new version was fully activated, it first rechecks health and keeps it
+// only when the service is healthy. A stale lock left by a process crash must
+// be removed manually after confirming that no RouteWeaver process is active.
+func RecoverActivation(ctx context.Context, parent string, service ServiceController) error {
+	if service == nil {
+		return errors.New("service controller is required")
+	}
+	parent = filepath.Clean(parent)
+	info, err := os.Lstat(parent)
+	if err != nil {
+		return fmt.Errorf("inspect activation parent: %w", err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("activation parent must be a real directory")
+	}
+	unlock, err := acquireActivationLock(parent)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	journalPath := filepath.Join(parent, activationJournalName)
+	data, err := os.ReadFile(journalPath)
+	if err != nil {
+		return fmt.Errorf("read activation journal: %w", err)
+	}
+	if len(data) > 16<<10 {
+		return errors.New("activation journal exceeds 16 KiB")
+	}
+	var journal activationJournal
+	if err := json.Unmarshal(data, &journal); err != nil {
+		return fmt.Errorf("decode activation journal: %w", err)
+	}
+	if journal.SchemaVersion != "1.0" {
+		return errors.New("unsupported activation journal schema")
+	}
+	_, expectedParent, err := newActivationJournal(journal.ActiveDir, journal.StageDir, journal.BackupDir)
+	if err != nil || expectedParent != parent {
+		return errors.New("activation journal contains paths outside its parent directory")
+	}
+	if journal.Phase == "complete" {
+		if err := service.Start(ctx); err == nil {
+			if healthErr := service.Health(ctx); healthErr == nil {
+				return os.Remove(journalPath)
+			}
+		}
+	}
+	return rollbackActivation(ctx, journalPath, journal, service)
+}
+
+func restoreActivation(ctx context.Context, journalPath string, journal activationJournal, service ServiceController, cause error) error {
+	if rollbackErr := rollbackActivation(ctx, journalPath, journal, service); rollbackErr != nil {
+		return errors.Join(cause, fmt.Errorf("automatic rollback failed: %w", rollbackErr))
+	}
+	return cause
+}
+
+func rollbackActivation(ctx context.Context, journalPath string, journal activationJournal, service ServiceController) error {
+	var failures []error
+	if err := service.Stop(ctx); err != nil {
+		failures = append(failures, fmt.Errorf("stop Xray before rollback: %w", err))
+	}
+	activeExists := pathExists(journal.ActiveDir)
+	backupExists := pathExists(journal.BackupDir)
+	stageExists := pathExists(journal.StageDir)
+
+	if backupExists {
+		if activeExists {
+			if stageExists {
+				failures = append(failures, errors.New("cannot preserve failed active directory because staging path already exists"))
+			} else if err := os.Rename(journal.ActiveDir, journal.StageDir); err != nil {
+				failures = append(failures, fmt.Errorf("preserve failed active directory: %w", err))
+			}
+		}
+		if !pathExists(journal.ActiveDir) {
+			if err := os.Rename(journal.BackupDir, journal.ActiveDir); err != nil {
+				failures = append(failures, fmt.Errorf("restore previous Xray directory: %w", err))
+			}
+		}
+	}
+	if len(failures) == 0 {
+		if err := service.Start(ctx); err != nil {
+			failures = append(failures, fmt.Errorf("start restored Xray service: %w", err))
+		} else if err := service.Health(ctx); err != nil {
+			failures = append(failures, fmt.Errorf("restored Xray health check failed: %w", err))
+		}
+	}
+	if len(failures) != 0 {
+		journal.Phase = "rollback_failed"
+		_ = writeActivationJournal(journalPath, journal)
+		return errors.Join(failures...)
+	}
+	if err := os.Remove(journalPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove recovered activation journal: %w", err)
+	}
+	return nil
+}
+
+func newActivationJournal(activeDir, stageDir, backupDir string) (activationJournal, string, error) {
+	paths := []*string{&activeDir, &stageDir, &backupDir}
+	for _, path := range paths {
+		absolute, err := filepath.Abs(*path)
+		if err != nil {
+			return activationJournal{}, "", fmt.Errorf("resolve activation path: %w", err)
+		}
+		*path = filepath.Clean(absolute)
+	}
+	parent := filepath.Dir(activeDir)
+	if filepath.Dir(stageDir) != parent || filepath.Dir(backupDir) != parent {
+		return activationJournal{}, "", errors.New("active, staging, and backup directories must share one parent directory")
+	}
+	if activeDir == stageDir || activeDir == backupDir || stageDir == backupDir {
+		return activationJournal{}, "", errors.New("active, staging, and backup directories must be distinct")
+	}
+	return activationJournal{SchemaVersion: "1.0", Phase: "prepared", ActiveDir: activeDir, StageDir: stageDir, BackupDir: backupDir}, parent, nil
+}
+
+func validateActivationInputs(journal activationJournal) error {
+	parentInfo, err := os.Lstat(filepath.Dir(journal.ActiveDir))
+	if err != nil {
+		return fmt.Errorf("inspect activation parent: %w", err)
+	}
+	if !parentInfo.IsDir() || parentInfo.Mode()&os.ModeSymlink != 0 {
+		return errors.New("activation parent must be a real directory")
+	}
+	for label, path := range map[string]string{"active": journal.ActiveDir, "staging": journal.StageDir} {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return fmt.Errorf("inspect %s directory: %w", label, err)
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s path must be a real directory", label)
+		}
+		for _, file := range []string{"config.json", "assets"} {
+			child := filepath.Join(path, file)
+			childInfo, err := os.Lstat(child)
+			if err != nil {
+				return fmt.Errorf("%s bundle is missing %s: %w", label, file, err)
+			}
+			if file == "config.json" && (!childInfo.Mode().IsRegular() || childInfo.Mode()&os.ModeSymlink != 0) {
+				return fmt.Errorf("%s config.json must be a regular non-symlink file", label)
+			}
+			if file == "assets" && (!childInfo.IsDir() || childInfo.Mode()&os.ModeSymlink != 0) {
+				return fmt.Errorf("%s assets must be a real directory", label)
+			}
+		}
+	}
+	if _, err := os.Lstat(journal.BackupDir); err == nil {
+		return errors.New("backup destination already exists; refusing to overwrite it")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect backup destination: %w", err)
+	}
+	return nil
+}
+
+func acquireActivationLock(parent string) (func(), error) {
+	path := filepath.Join(parent, activationLockName)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return nil, errors.New("another activation may be running, or a stale activation lock exists; inspect processes before removing the lock")
+		}
+		return nil, fmt.Errorf("create activation lock: %w", err)
+	}
+	_, writeErr := file.WriteString(fmt.Sprintf("pid=%d\n", os.Getpid()))
+	syncErr := file.Sync()
+	closeErr := file.Close()
+	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
+		_ = os.Remove(path)
+		return nil, fmt.Errorf("write activation lock: %w", err)
+	}
+	return func() { _ = os.Remove(path) }, nil
+}
+
+func writeActivationJournal(path string, journal activationJournal) error {
+	data, err := json.Marshal(journal)
+	if err != nil {
+		return fmt.Errorf("encode activation journal: %w", err)
+	}
+	data = append(data, '\n')
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("open activation journal: %w", err)
+	}
+	if err := file.Chmod(0o600); err != nil {
+		_ = file.Close()
+		return fmt.Errorf("protect activation journal: %w", err)
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return fmt.Errorf("write activation journal: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return fmt.Errorf("sync activation journal: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("close activation journal: %w", err)
+	}
+	return nil
+}
+
+func pathExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+var _ = strings.TrimSpace
