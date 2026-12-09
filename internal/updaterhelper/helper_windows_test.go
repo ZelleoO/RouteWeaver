@@ -13,6 +13,18 @@ import (
 	"time"
 )
 
+func TestRunHelperSubprocess(t *testing.T) {
+	raw := os.Getenv("ROUTEWEAVER_TEST_HELPER_ARGS")
+	if raw == "" {
+		return
+	}
+	if err := Run(strings.Split(raw, "\n")); err != nil {
+		fmt.Fprintln(os.Stderr, "helper subprocess Run failed:", err)
+		os.Exit(2)
+	}
+	os.Exit(0)
+}
+
 func startHeldParent(t *testing.T) *exec.Cmd {
 	t.Helper()
 	// Use a separate OS process rather than another Go test process. The
