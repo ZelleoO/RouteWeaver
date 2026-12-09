@@ -77,7 +77,7 @@ go run ./cmd/routeweaver explain domain example.com
 go run ./cmd/routeweaver explain ip 1.1.1.1
 
 # Скачать последний опубликованный routing-data bundle и проверить его
- go run ./cmd/routeweaver download-data ZelleoO/RouteWeaver .
+go run ./cmd/routeweaver download-data ZelleoO/RouteWeaver .
 
 # Проверка локальной сборки
 go run ./cmd/routeweaver verify .
