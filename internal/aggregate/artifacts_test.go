@@ -164,14 +164,35 @@ func TestWriteArtifactsRejectsRoutingSelectorsWithoutGeoData(t *testing.T) {
 	}
 }
 
-func TestWriteArtifactsRejectsPartialGeoDataPair(t *testing.T) {
+func TestWriteArtifactsAllowsGeoSiteOnlyWhenReferenced(t *testing.T) {
 	root := t.TempDir()
 	result := Result{Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true}
-	if _, err := WriteArtifactsWithAssets(root, result, []byte("{}"), []byte{1}, nil); err == nil {
-		t.Fatal("expected incomplete GeoData pair to be rejected")
+	routing := []byte(`{"routing":{"rules":[{"domain":["geosite:ROUTEWEAVER_FORCE_VPN"]}]}}`)
+	written, err := WriteArtifactsWithAssets(root, result, routing, []byte{1}, nil)
+	if err != nil {
+		t.Fatalf("GeoSite-only deployment should publish: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "build", "latest.json")); !os.IsNotExist(err) {
-		t.Fatalf("latest pointer should not be published, stat error: %v", err)
+	if written.GeoSitePath == "" || written.GeoIPPath != "" {
+		t.Fatalf("unexpected GeoData paths: %+v", written)
+	}
+	if err := VerifyLatest(root); err != nil {
+		t.Fatalf("GeoSite-only release failed verification: %v", err)
+	}
+}
+
+func TestWriteArtifactsAllowsGeoIPOnlyWhenReferenced(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true}
+	routing := []byte(`{"routing":{"rules":[{"ip":["geoip:ROUTEWEAVER_PRIVATE"]}]}}`)
+	written, err := WriteArtifactsWithAssets(root, result, routing, nil, []byte{2})
+	if err != nil {
+		t.Fatalf("GeoIP-only deployment should publish: %v", err)
+	}
+	if written.GeoSitePath != "" || written.GeoIPPath == "" {
+		t.Fatalf("unexpected GeoData paths: %+v", written)
+	}
+	if err := VerifyLatest(root); err != nil {
+		t.Fatalf("GeoIP-only release failed verification: %v", err)
 	}
 }
 
