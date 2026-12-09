@@ -1,7 +1,9 @@
 package releasefeed
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"runtime"
