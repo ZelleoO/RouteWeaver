@@ -66,6 +66,18 @@ func TestPrepareStagesAndValidatesWithoutChangingSourceConfig(t *testing.T) {
 	}
 }
 
+func TestPrepareRejectsOversizedConfigBeforeReading(t *testing.T) {
+	root, config, _ := fixture(t, `{"routing":{"rules":[{"outboundTag":"vpn"}]}}`)
+	file, err := os.OpenFile(config, os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil { t.Fatal(err) }
+	if err := file.Truncate((32 << 20) + 1); err != nil { _ = file.Close(); t.Fatal(err) }
+	if err := file.Close(); err != nil { t.Fatal(err) }
+	err = Prepare(root, config, fakeXray(t), filepath.Join(t.TempDir(), "stage"))
+	if err == nil || !strings.Contains(err.Error(), "exceeds 32 MiB") {
+		t.Fatalf("expected oversized config rejection, got %v", err)
+	}
+}
+
 func TestPrepareHandlesNullRoutingObject(t *testing.T) {
 	root, config, _ := fixture(t, `{"routing":{"domainStrategy":"IPOnDemand","rules":[{"outboundTag":"vpn"}]}}`)
 	if err := os.WriteFile(config, []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}],"routing":null}`), 0o640); err != nil {
