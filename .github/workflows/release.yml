@@ -72,11 +72,11 @@ jobs:
             -o "dist/$name/routeweaver" ./cmd/routeweaver
           if [ "$GOOS" = "windows" ]; then
             mv "dist/$name/routeweaver" "dist/$name/routeweaver.exe"
-            cp README.md LICENSE "dist/$name/"
+            cp README.md LICENSE NOTICE "dist/$name/"
             cp -R docs config "dist/$name/"
             (cd dist && zip -qr "$name.zip" "$name")
           else
-            cp README.md LICENSE "dist/$name/"
+            cp README.md LICENSE NOTICE "dist/$name/"
             cp -R docs config "dist/$name/"
             tar -C dist -czf "dist/$name.tar.gz" "$name"
           fi
