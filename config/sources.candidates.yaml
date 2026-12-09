@@ -8,8 +8,8 @@ settings:
 # Candidate feeds only. Do not copy this file to config/sources.yaml or enable
 # these entries until the data redistribution scope is explicitly confirmed.
 sources:
-  - id: "russiafancylists-rkn-domains"
-    name: "RussiaFancyLists — aggregated restricted domains"
+  - id: "russiafancylists-blocked-domains"
+    name: "RussiaFancyLists — aggregated blacklist domains"
     enabled: false
     url: "https://raw.githubusercontent.com/Noktomezo/RussiaFancyLists/main/lists/blacklist/domains/full.lst"
     format: "domain-list"
