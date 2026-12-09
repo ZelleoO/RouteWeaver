@@ -131,13 +131,13 @@ func TestActivateRejectsSymlinkedGeoDataAsset(t *testing.T) {
 
 
 func TestActivateRejectsStageWhenFinalXrayValidationFails(t *testing.T) {
-	if os.PathSeparator == '\\\\' { t.Skip("fake executable test uses a POSIX shell") }
+	if os.PathSeparator == '\\' { t.Skip("fake executable test uses a POSIX shell") }
 	parent := t.TempDir()
 	active, stage, backup := filepath.Join(parent, "current"), filepath.Join(parent, "stage"), filepath.Join(parent, "backup")
 	makeActivationBundle(t, active, "old")
 	makeActivationBundle(t, stage, "new")
 	xray := filepath.Join(t.TempDir(), "xray-reject")
-	if err := os.WriteFile(xray, []byte("#!/bin/sh\\nexit 9\\n"), 0o750); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(xray, []byte("#!/bin/sh\nexit 9\n"), 0o750); err != nil { t.Fatal(err) }
 	service := &fakeService{}
 	err := Activate(context.Background(), active, stage, backup, xray, service)
 	if err == nil || !strings.Contains(err.Error(), "final validation") { t.Fatalf("expected final Xray validation failure, got %v", err) }
