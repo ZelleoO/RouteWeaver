@@ -50,6 +50,7 @@ func Apply(ctx context.Context, client *Client, desired Template, backupPath str
 	before, err := client.GetXrayTemplate(ctx)
 	if err != nil { return ApplyResult{}, fmt.Errorf("read current 3x-ui template: %w", err) }
 	if err := ValidatePreviewForCurrent(before, desired.RawConfig); err != nil { return ApplyResult{}, fmt.Errorf("preview preflight: %w", err) }
+	desired.OutboundTestURL = before.OutboundTestURL
 	initialState, err := client.RuntimeStatus(ctx)
 	if err != nil { return ApplyResult{}, fmt.Errorf("read initial Xray runtime state: %w", err) }
 	if initialState != "running" && initialState != "stop" {
