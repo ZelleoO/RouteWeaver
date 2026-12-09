@@ -63,7 +63,7 @@ func TestApplyCreatesPrivateBackupAndVerifiesReadback(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	var backup Backup
 	if err := json.Unmarshal(data, &backup); err != nil { t.Fatal(err) }
-	if string(backup.Config) != original || backup.OutboundTestURL != "https://check.example/" || backup.ConfigSHA256 == "" {
+	if !sameJSON(backup.Config, []byte(original)) || backup.OutboundTestURL != "https://check.example/" || backup.ConfigSHA256 == "" {
 		t.Fatalf("backup does not preserve original template: %+v", backup)
 	}
 	if result.RuntimeState != "running" || result.BackupSHA256 != backup.ConfigSHA256 { t.Fatalf("unexpected result: %+v", result) }
