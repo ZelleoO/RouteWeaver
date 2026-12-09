@@ -73,6 +73,7 @@ jobs:
           mkdir -p "$root/data"
           go run ./internal/deploy/testdata "$root/data" "$root/xray-config.json"
           go build -o "$root/routeweaver" ./cmd/routeweaver
+          "$root/routeweaver" verify "$root/data"
           "$root/routeweaver" prepare-xray "$root/data" "$root/xray-config.json" /tmp/routeweaver-xray/xray "$root/stage"
           test -s "$root/stage/config.json"
           test -s "$root/stage/assets/geosite.dat"
