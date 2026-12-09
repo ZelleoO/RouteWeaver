@@ -191,3 +191,24 @@ func writeTestSourceState(t *testing.T, root string, updatedAt time.Time, catego
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(path, encoded, 0o640); err != nil { t.Fatal(err) }
 }
+
+
+func TestParseDownloadArgs(t *testing.T) {
+	repository, root, err := parseDownloadArgs(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repository != "ZelleoO/RouteWeaver" || root != "." {
+		t.Fatalf("unexpected defaults: %q %q", repository, root)
+	}
+	repository, root, err = parseDownloadArgs([]string{"example/project", "data"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repository != "example/project" || root != "data" {
+		t.Fatalf("unexpected custom arguments: %q %q", repository, root)
+	}
+	if _, _, err := parseDownloadArgs([]string{"invalid", "too", "many"}); err == nil {
+		t.Fatal("expected too many arguments error")
+	}
+}
