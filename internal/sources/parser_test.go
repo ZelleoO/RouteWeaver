@@ -76,6 +76,12 @@ func TestParseDomainListSkipRejectsExceededCount(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "exceeds max_invalid_percent") {
 		t.Fatalf("expected invalid percentage limit rejection, got %v", err)
 	}
+	_, err = ParseDomainListWithOptions(strings.NewReader("good.example\n"), ParseOptions{
+		InvalidEntries: "skip", MaxInvalidEntries: 1, MaxInvalidPercent: 1.01,
+	})
+	if err == nil || !strings.Contains(err.Error(), "requires max_invalid_entries") {
+		t.Fatalf("expected percentages above one to be rejected, got %v", err)
+	}
 }
 
 func TestParseDomainListSkipRejectsExceededAbsoluteLimit(t *testing.T) {
