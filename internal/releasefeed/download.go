@@ -254,7 +254,7 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 	if err := replaceAtomic(filepath.Join(buildDir, "latest.json"), append(pointerBytes, '\n')); err != nil {
 		return Result{}, fmt.Errorf("advance latest routing-data pointer: %w", err)
 	}
-	return Result{Repository: repository, Tag: selected.TagName, BundleSHA256: meta.BundleSHA256, Files: len(requiredAssets), Bytes: total}, nil
+	return Result{Repository: repository, Tag: selected.TagName, BundleSHA256: meta.BundleSHA256, Files: len(downloaded), Bytes: total}, nil
 }
 
 func newestDataRelease(releases []Release) (Release, error) {
