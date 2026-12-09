@@ -290,15 +290,15 @@ func main() {
 		if err := deploy.Prepare(os.Args[2], os.Args[3], os.Args[4], os.Args[5]); err != nil { fail(err) }
 		fmt.Printf("OK: staged Xray config validated in %s. Live configuration was not changed.\n", os.Args[5])
 	case "activate-xray":
-		if len(os.Args) != 7 || os.Args[2] != "--confirm" {
+		if len(os.Args) != 8 || os.Args[2] != "--confirm" {
 			usage()
 			os.Exit(2)
 		}
-		service, err := deploy.NewSystemdServiceController(os.Args[6])
+		service, err := deploy.NewSystemdServiceController(os.Args[7])
 		if err != nil { fail(err) }
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		if err := deploy.Activate(ctx, os.Args[3], os.Args[4], os.Args[5], service); err != nil { fail(err) }
+		if err := deploy.Activate(ctx, os.Args[3], os.Args[4], os.Args[5], os.Args[6], service); err != nil { fail(err) }
 		fmt.Printf("OK: Xray directory activated and systemd health check passed. Previous complete bundle retained at %s.\n", os.Args[5])
 	case "rollback-xray":
 		if len(os.Args) != 7 || os.Args[2] != "--confirm" {
@@ -312,15 +312,15 @@ func main() {
 		if err := deploy.Activate(ctx, os.Args[3], os.Args[4], os.Args[5], service); err != nil { fail(err) }
 		fmt.Printf("OK: previous Xray bundle restored. The replaced bundle was retained at %s.\n", os.Args[5])
 	case "recover-xray":
-		if len(os.Args) != 5 || os.Args[2] != "--confirm" {
+		if len(os.Args) != 6 || os.Args[2] != "--confirm" {
 			usage()
 			os.Exit(2)
 		}
-		service, err := deploy.NewSystemdServiceController(os.Args[4])
+		service, err := deploy.NewSystemdServiceController(os.Args[5])
 		if err != nil { fail(err) }
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		if err := deploy.RecoverActivation(ctx, os.Args[3], service); err != nil { fail(err) }
+		if err := deploy.RecoverActivation(ctx, os.Args[3], os.Args[4], service); err != nil { fail(err) }
 		fmt.Println("OK: interrupted Xray activation was recovered and service health was checked.")
 	case "validate-lists":
 		policyPath, err := parsePolicyPath(os.Args[2:])
@@ -676,9 +676,9 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver verify [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver download-data [owner/repo] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver prepare-xray <data-root> <xray-config> <xray-binary> <empty-stage-dir>")
-	fmt.Fprintln(os.Stderr, "  routeweaver activate-xray --confirm <active-dir> <stage-dir> <new-backup-dir> <systemd-unit>")
-	fmt.Fprintln(os.Stderr, "  routeweaver recover-xray --confirm <activation-parent-dir> <systemd-unit> (rolls back interrupted activation unless completed version is healthy)")
-	fmt.Fprintln(os.Stderr, "  routeweaver rollback-xray --confirm <active-dir> <backup-dir> <failed-dir> <systemd-unit>")
+	fmt.Fprintln(os.Stderr, "  routeweaver activate-xray --confirm <active-dir> <stage-dir> <new-backup-dir> <xray-binary> <systemd-unit>")
+	fmt.Fprintln(os.Stderr, "  routeweaver recover-xray --confirm <activation-parent-dir> <xray-binary> <systemd-unit> (rolls back interrupted activation unless completed version is healthy)")
+	fmt.Fprintln(os.Stderr, "  routeweaver rollback-xray --confirm <active-dir> <backup-dir> <failed-dir> <xray-binary> <systemd-unit>")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-3xui-preview <data-root> <preview.json> <xray-binary>")
 	fmt.Fprintln(os.Stderr, "  routeweaver apply-3xui --confirm <panel-url> <data-root> <preview.json> <xray-binary> <new-backup.json> [route-checks.json]")
 	fmt.Fprintln(os.Stderr, "  routeweaver diagnose-3xui <https-panel-base-url> (read-only; token: ROUTEWEAVER_3XUI_TOKEN)")
