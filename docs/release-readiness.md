@@ -58,15 +58,19 @@
 
 ## Последняя проверка GitHub
 
-Проверенный HEAD ветки release/v1.0.0-prep: 3cae53c2a0921d124e4f9944dfbdd0981b6032986be033106e5c76f025fc5638.
+Проверенный checkpoint ветки `release/v1.0.0-prep`: `8bba2f76fcdf7f4aa2b2cce93ffda8d1db5f1dc502d72ba81dd6945a40eed86f`.
 
-Для этого HEAD завершились успешно:
-- Go tests / vet / build и Linux integration job;
-- Windows tests;
-- Antifilter read-only parser audit;
-- isolated 3x-ui 3.12.0 + Xray-core 26.11.9 E2E.
+Для этого commit GitHub Actions завершились успешно:
+- Go Test run #1219: Go tests, vet, build, CLI smoke, Xray-core routing validation, prepare-xray integration и cross-platform release packaging;
+- Windows tests в составе Go Test run #1219: tests, vet, build и Windows CLI smoke;
+- Antifilter read-only audit run #490;
+- isolated 3x-ui E2E run #358: pinned 3x-ui 3.12.0 + Xray-core 26.11.9, включая сборку панели, настройку disposable instance, live panel API, guarded apply и active Xray routing assertions.
 
-Эти результаты не снимают перечисленные production и licensing blockers. PR #1 остаётся открытым и не слитым; main не изменялась. Stable Release и production deployment не выполнялись.
+Результаты подтверждают только указанные CI-сценарии. Они **не** подтверждают Windows self-update helper, установку/обновление/rollback реальных опубликованных CLI archives, полный routing-data Release lifecycle на опубликованном bundle, права на распространение внешних feeds, реальные внешние DIRECT/VPN egress, DNS leak, QUIC handshake или production deployment matrix.
+
+Windows self-update остаётся незавершённым: текущая реализация намеренно отказывает на Windows, пока не появятся отдельный helper executable, lifecycle tests и Windows E2E. Внешние feeds остаются выключенными до подтверждения прав на распространение. Реальный routing-data Release не опубликован; publisher/downloader пока проверены на synthetic fixtures. DNS generation и внешние DNS/QUIC/egress проверки остаются ограниченными. 3x-ui apply остаётся экспериментальным и подтверждён только на одной закреплённой версии панели и Xray-core.
+
+PR #1 остаётся открытым и не слитым; `main` не изменялась. Stable Release и production deployment не выполнялись.
 
 ## Решение о выпуске
 
