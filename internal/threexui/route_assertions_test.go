@@ -1,6 +1,10 @@
 package threexui
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -37,5 +41,45 @@ func TestValidateRouteAssertionsEnforcesCountLimit(t *testing.T) {
 	for i:=range checks { checks[i]=RouteAssertion{Domain:"example.org",ExpectedOutboundTag:"vpn"} }
 	if err:=ValidateRouteAssertionsForTemplate(checks,[]byte(assertionTemplate));err==nil||!strings.Contains(err.Error(),"count exceeds"){
 		t.Fatalf("expected count limit error, got %v",err)
+	}
+}
+
+
+func TestCaptureAndVerifyRouteBaseline(t *testing.T) {
+	outbound := "vpn"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/panel/api/xray/routeTest" { http.NotFound(w,r); return }
+		if err:=r.ParseForm();err!=nil { http.Error(w,"bad form",400); return }
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success":true,
+			"obj":map[string]any{"matched":true,"outboundTag":outbound,"groupTags":[]string{"selector-a"}},
+		})
+	}))
+	defer server.Close()
+	client,err:=NewClient(server.URL,"token",server.Client())
+	if err!=nil{t.Fatal(err)}
+	assertions:=[]RouteAssertion{{Domain:"vpn.example.net",Port:443,Network:"tcp",ExpectedOutboundTag:"vpn"}}
+	baseline,err:=CaptureRouteBaseline(context.Background(),client,assertions)
+	if err!=nil{t.Fatal(err)}
+	if len(baseline)!=1||!baseline[0].Result.Matched||baseline[0].Result.OutboundTag!="vpn"{
+		t.Fatalf("unexpected baseline: %+v",baseline)
+	}
+	if err:=VerifyRouteBaseline(context.Background(),client,baseline);err!=nil{t.Fatalf("unchanged baseline rejected: %v",err)}
+	outbound="direct"
+	if err:=VerifyRouteBaseline(context.Background(),client,baseline);err==nil||!strings.Contains(err.Error(),"route baseline 1 changed"){
+		t.Fatalf("changed route baseline was accepted: %v",err)
+	}
+}
+
+func TestCaptureRouteBaselineRejectsUnmatchedAPIResultShape(t *testing.T) {
+	server:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		_ = json.NewEncoder(w).Encode(map[string]any{"success":true,"obj":map[string]any{"matched":false,"outboundTag":"unexpected"}})
+	}))
+	defer server.Close()
+	client,err:=NewClient(server.URL,"token",server.Client())
+	if err!=nil{t.Fatal(err)}
+	_,err=CaptureRouteBaseline(context.Background(),client,[]RouteAssertion{{Domain:"example.org",ExpectedOutboundTag:"direct"}})
+	if err==nil||!strings.Contains(err.Error(),"route test returned an outbound tag without a matching rule"){
+		t.Fatalf("invalid baseline API response accepted: %v",err)
 	}
 }
