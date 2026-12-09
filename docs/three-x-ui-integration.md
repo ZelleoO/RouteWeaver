@@ -1,0 +1,83 @@
+# Интеграция RouteWeaver с 3x-ui
+
+Статус: проектирование адаптера; live-изменения панели не реализованы.
+
+## Цель
+
+Адаптер должен применять только управляемую RouteWeaver часть Xray routing policy через официальный API 3x-ui, не перезаписывая inbounds, outbounds, DNS, transport/security settings, subscriptions и другие настройки панели.
+
+Интеграция с 3x-ui — самостоятельный deployment target. Она не должна быть обязательной для использования RouteWeaver с обычным Xray-core.
+
+## Проверенный API-контракт
+
+Проверена официальная документация и реализация репозитория [MHSanaei/3x-ui](https://github.com/MHSanaei/3x-ui) на commit `03f9c1da16edaa772e1687cc0e76859e6a373a80` (9 декабря 2026).
+
+В API docs на этом commit указано:
+
+- programmatic authentication через Bearer token, создаваемый в Settings → Security → API Token;
+- получение текущего Xray config template: `POST /panel/api/xray/`;
+- ответ содержит envelope `success` и `obj.xraySetting`, где `xraySetting` — JSON-конфигурация в виде строки;
+- сохранение полного Xray JSON template: `POST /panel/api/xray/update`;
+- `update` принимает form fields `xraySetting` и необязательный `outboundTestUrl`.
+
+В исходном коде контроллера `internal/web/controller/xray_setting.go` на том же commit подтверждено, что `updateSetting` сначала сохраняет переданный полный JSON через `SaveXraySetting`, затем при запущенном Xray вызывает `RestartXray(false)`. Это означает, что API write не является безопасной транзакцией: сохранение в базе и перезапуск — отдельные операции, а ошибка перезапуска не гарантирует автоматического восстановления прежнего шаблона.
+
+API docs и реализация должны быть повторно проверены перед поддержкой каждой новой версии 3x-ui. Нельзя считать внутренние endpoint names стабильным публичным контрактом без version pinning.
+
+## Принципы безопасности
+
+1. **Read before write.** Никогда не отправлять шаблон, собранный только из примера RouteWeaver. Сначала получить фактический полный template из панели.
+2. **Preserve unknown fields.** Парсить JSON как структуру с сохранением неизвестных полей; менять только согласованные поля routing.
+3. **No silent replacement.** Если существующие routing rules есть и безопасная область их владения не доказана, адаптер должен отказаться от изменения. Нельзя без предупреждения удалять пользовательские правила.
+4. **Outbound validation.** Проверить, что outbound tags, на которые ссылаются generated rules, существуют в актуальном panel template.
+5. **Preview first.** По умолчанию выполнять read-only plan/diff. Live write требует отдельного явного флага/подтверждения.
+6. **Backup before write.** Сохранить исходный полный template в локальный backup до отправки изменений. Файл содержит чувствительные данные и должен создаваться с ограниченными правами, исключаться из Git и никогда не отправляться в логи.
+7. **TLS required.** Bearer token передаётся только по HTTPS с проверкой сертификата. Не поддерживать отключение проверки TLS в production adapter.
+8. **No credentials in args/logs.** Token считывается из переменной окружения или защищённого файла; никогда не передаётся как CLI positional argument и не печатается.
+9. **Bounded HTTP.** Таймауты, лимит response body, запрет redirect на другой origin, только HTTP methods/paths из allowlist.
+10. **Verify after apply.** После write повторно прочитать конфигурацию, сравнить её с ожидаемым результатом, проверить состояние Xray через доступный panel status endpoint и подтвердить runtime readiness.
+11. **Rollback is explicit.** При неуспехе отправить сохранённый прежний template обратно и повторно проверить результат. Если rollback не подтверждён, завершиться с отдельным критическим кодом и оставить backup для ручного восстановления.
+
+## Предлагаемый workflow
+
+1. Проверить base URL, HTTPS, API token и версию 3x-ui.
+2. Получить текущий template через `POST /panel/api/xray/`.
+3. Проверить envelope, разобрать `obj.xraySetting`, сохранить точную копию для backup.
+4. Загрузить проверенный RouteWeaver bundle и сформировать generated routing fragment.
+5. Сверить outbound tags с текущим template.
+6. Сравнить текущие routing rules с целевыми. При существующих пользовательских rules остановиться и запросить отдельную стратегию миграции; не перезаписывать их автоматически.
+7. Сформировать diff и preview. Без apply-флага завершить read-only.
+8. При явном apply-флаге сохранить backup с правами владельца-only.
+9. Отправить полный обновлённый JSON через `POST /panel/api/xray/update`, сохранив все прочие поля и `outboundTestUrl`.
+10. Повторно прочитать template и проверить сохранённые значения.
+11. Проверить runtime status. Если apply или health check неуспешен, восстановить backup через тот же endpoint и проверить rollback.
+12. Вывести понятный итог: applied, rolled_back или rollback_failed.
+
+## Важное ограничение
+
+У API `/panel/api/xray/update` наблюдаемое поведение — сохранение полного Xray template и перезапуск работающего Xray. Сам endpoint не предоставляет транзакцию «сохранить → проверить → автоматически вернуть предыдущее значение». Поэтому гарантию rollback должен обеспечивать RouteWeaver, а не предполагать её наличие в панели.
+
+До реализации и тестирования rollback адаптер остаётся read-only/preview. Никаких production API write calls в ходе разработки не выполняются.
+
+## Обязательные тесты до live-интеграции
+
+- корректная обработка Bearer auth и отказа 401/403;
+- корректная обработка API envelope и JSON-string config;
+- отказ при пустом, невалидном или чрезмерно большом ответе;
+- сохранение неизвестных полей, inbounds, outbounds, DNS и outboundTestUrl;
+- отказ при отсутствующих outbound tags;
+- отказ при существующих неуправляемых routing rules;
+- diff без изменения исходного config;
+- backup создаётся до write, с безопасными permissions;
+- write timeout / connection reset / API error;
+- read-after-write mismatch;
+- health check failure;
+- rollback success и rollback failure;
+- отсутствие token, UUID и приватных значений в логах;
+- end-to-end тест на изолированной тестовой 3x-ui панели с закреплённой версией.
+
+## Источники контракта
+
+- [3x-ui API endpoint documentation](https://github.com/MHSanaei/3x-ui/blob/03f9c1da16edaa772e1687cc0e76859e6a373a80/frontend/src/pages/api-docs/endpoints.ts)
+- [3x-ui Xray settings controller](https://github.com/MHSanaei/3x-ui/blob/03f9c1da16edaa772e1687cc0e76859e6a373a80/internal/web/controller/xray_setting.go)
+- [3x-ui outbound/routing operations](https://github.com/MHSanaei/3x-ui/blob/03f9c1da16edaa772e1687cc0e76859e6a373a80/docs/content/docs/en/operations/outbounds-routing.mdx)
