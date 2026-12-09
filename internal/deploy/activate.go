@@ -191,7 +191,7 @@ func RecoverActivation(ctx context.Context, parent, xrayBinary string, service S
 		return errors.New("activation journal contains paths outside its parent directory")
 	}
 	if verifier, ok := service.(ServicePathVerifier); ok {
-		if err := verifier.VerifyPaths(ctx, journal.ActiveDir); err != nil {
+		if err := verifier.VerifyPaths(ctx, journal.ActiveDir, xrayBinary); err != nil {
 			return fmt.Errorf("systemd unit does not target the managed active directory: %w", err)
 		}
 	}
