@@ -1,0 +1,48 @@
+# Внешняя network acceptance matrix
+
+Этот набор нужен для **реального** тестирования RouteWeaver/Xray на клиенте, где уже включён Xray TUN/transparent routing или другой UDP-capable datapath. Он намеренно не запускается в обычном GitHub CI: без контролируемого DIRECT/VPN egress CI не может подтвердить правильность внешнего IP и отсутствие утечек.
+
+## Подготовка
+
+1. Запусти Xray с конфигурацией, собранной RouteWeaver.
+2. Убедись, что весь системный TCP/UDP трафик проходит через тестируемый Xray datapath.
+3. Определи ожидаемый внешний IPv4 адрес для текущего профиля (DIRECT или VPN).
+4. Установи curl с поддержкой HTTP/3 и утилиту dig.
+5. Запусти скрипт из корня репозитория:
+
+```bash
+EXPECTED_EGRESS_IPV4=203.0.113.10 \
+EXPECTED_DNS_EGRESS_IPV4=203.0.113.10 \
+EXPECTED_QUIC_EGRESS_IPV4=203.0.113.10 \
+./scripts/network_acceptance.sh
+```
+
+Укажи реальные адреса тестируемого egress; 203.0.113.10 — только документационный placeholder из TEST-NET-3.
+
+## Что проверяет скрипт
+
+- HTTPS egress: api.ipify.org должен вернуть ожидаемый внешний IPv4.
+- DNS egress: TXT query к whoami.cloudflare.com через Cloudflare authoritative DNS должен показать ожидаемый source IP. Это помогает выявить DNS-трафик, ушедший мимо VPN.
+- QUIC: curl выполняет HTTP/3-only запрос к Cloudflare trace endpoint; скрипт проверяет negotiated HTTP version 3 и egress IP в ответе.
+- Опционально IPv6 egress и DNS source IP можно проверить, задав EXPECTED_EGRESS_IPV6 и EXPECTED_DNS_EGRESS_IPV6.
+
+Скрипт нужно запускать отдельно для DIRECT и VPN профилей, меняя ожидаемые адреса и активную policy. Для DNS source check используется специальный TXT endpoint; см. Cloudflare debug endpoint docs и VPNalyzer DNS-leak test example:
+- https://developers.cloudflare.com/dns/troubleshooting/dns-debug-endpoints/
+- https://www.ndss-symposium.org/wp-content/uploads/F285-VPNalyzer-Slides.pdf#page=46
+Для HTTP/3-only curl см. https://curl.se/docs/http3.html.
+
+## Критерии приёмки
+
+| Проверка | Успех |
+|---|---|
+| HTTPS IPv4 | совпадает с ожидаемым DIRECT/VPN IP |
+| DNS source IP | совпадает с ожидаемым DNS egress IP, не ISP IP |
+| QUIC | curl сообщает HTTP/3 (version 3), ответ содержит ожидаемый egress IP |
+| IPv6 (если включён) | совпадает с ожидаемым IPv6 egress |
+| VPN outage | трафик VPN policy завершается ошибкой; не появляется DIRECT fallback |
+
+Важно: curl --socks5-hostname предназначен для TCP proxying и не является доказательством QUIC через UDP. Для QUIC запускай тест через Xray TUN/transparent routing или другой проверенный UDP-capable datapath. Локальные route assertions и UDP/443 tests не заменяют реальный QUIC handshake.
+
+## Ограничения
+
+Этот скрипт пока является manual acceptance tool. Он не был выполнен против production VPN endpoints RouteWeaver, поэтому внешние egress, DNS leak и QUIC handshake остаются открытыми release gates. Сохраняй вывод скрипта вместе с версией Xray, RouteWeaver, policy и ожидаемыми адресами.

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${EXPECTED_EGRESS_IPV4:?Set EXPECTED_EGRESS_IPV4 to the expected DIRECT or VPN public IPv4}"
+EXPECTED_DNS_EGRESS_IPV4="${EXPECTED_DNS_EGRESS_IPV4:-$EXPECTED_EGRESS_IPV4}"
+EXPECTED_QUIC_EGRESS_IPV4="${EXPECTED_QUIC_EGRESS_IPV4:-$EXPECTED_EGRESS_IPV4}"
+DNS_AUTH_NS="${DNS_AUTH_NS:-ns3.cloudflare.com}"
+DNS_WHOAMI_NAME="${DNS_WHOAMI_NAME:-whoami.cloudflare.com}"
+QUIC_URL="${QUIC_URL:-https://cloudflare.com/cdn-cgi/trace}"
+
+command -v curl >/dev/null || { echo "curl is required" >&2; exit 2; }
+command -v dig >/dev/null || { echo "dig is required" >&2; exit 2; }
+
+echo "== HTTPS egress =="
+https_ip="$(curl --fail --silent --show-error https://api.ipify.org)"
+printf 'Observed HTTPS egress: %s\n' "$https_ip"
+if [[ "$https_ip" != "$EXPECTED_EGRESS_IPV4" ]]; then
+  echo "FAIL: HTTPS egress does not match EXPECTED_EGRESS_IPV4" >&2
+  exit 1
+fi
+
+echo
+echo "== DNS source IP =="
+dns_ip="$(dig +short TXT "$DNS_WHOAMI_NAME" @"$DNS_AUTH_NS" | sed -E 's/^"([^"]+)".*/\1/' | head -n1)"
+if [[ -z "$dns_ip" ]]; then
+  echo "FAIL: DNS whoami query returned no TXT answer" >&2
+  exit 1
+fi
+printf 'Observed DNS query source: %s\n' "$dns_ip"
+if [[ "$dns_ip" != "$EXPECTED_DNS_EGRESS_IPV4" ]]; then
+  echo "FAIL: DNS query source does not match EXPECTED_DNS_EGRESS_IPV4" >&2
+  exit 1
+fi
+
+echo
+echo "== QUIC / HTTP/3 =="
+if ! curl --version | grep -q 'HTTP3'; then
+  echo "FAIL: installed curl was built without HTTP/3 support" >&2
+  exit 2
+fi
+trace_file="$(mktemp)"
+trap 'rm -f "$trace_file"' EXIT
+http_version="$(curl --fail --silent --show-error --http3-only --output "$trace_file" --write-out '%{http_version}' "$QUIC_URL")"
+if [[ "$http_version" != "3" ]]; then
+  echo "FAIL: expected HTTP/3, curl negotiated HTTP version $http_version" >&2
+  exit 1
+fi
+quic_ip="$(sed -n 's/^ip=//p' "$trace_file" | head -n1)"
+printf 'Negotiated HTTP version: %s\nQUIC egress: %s\n' "$http_version" "$quic_ip"
+if [[ "$quic_ip" != "$EXPECTED_QUIC_EGRESS_IPV4" ]]; then
+  echo "FAIL: QUIC egress does not match EXPECTED_QUIC_EGRESS_IPV4" >&2
+  exit 1
+fi
+
+if [[ -n "${EXPECTED_EGRESS_IPV6:-}" ]]; then
+  echo
+  echo "== HTTPS IPv6 egress =="
+  ip6="$(curl --ipv6 --fail --silent --show-error https://api64.ipify.org)"
+  printf 'Observed IPv6 egress: %s\n' "$ip6"
+  [[ "$ip6" == "$EXPECTED_EGRESS_IPV6" ]] || { echo "FAIL: IPv6 egress mismatch" >&2; exit 1; }
+fi
+
+if [[ -n "${EXPECTED_DNS_EGRESS_IPV6:-}" ]]; then
+  echo
+  echo "== DNS IPv6 source IP =="
+  dns_ip6="$(dig -6 +short TXT "$DNS_WHOAMI_NAME" @"$DNS_AUTH_NS" | sed -E 's/^"([^"]+)".*/\1/' | head -n1)"
+  printf 'Observed DNS IPv6 source: %s\n' "$dns_ip6"
+  [[ "$dns_ip6" == "$EXPECTED_DNS_EGRESS_IPV6" ]] || { echo "FAIL: DNS IPv6 source mismatch" >&2; exit 1; }
+fi
+
+echo
+echo "PASS: HTTPS, DNS source IP and QUIC/HTTP3 egress match expected values"
