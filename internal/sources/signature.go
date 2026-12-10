@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -181,6 +182,24 @@ func validateCachedSignedSourceIntegrity(root string, source config.Source, stat
 	verifier, ok := signatureVerifiers[stored.Type]
 	if !ok || !verifier.ValidatePayload(*stored, state.RawSHA256, state.Parsed) {
 		return fmt.Errorf("cached signed source parsed payload does not match verified envelope")
+	}
+	return nil
+}
+
+
+// ErrCachedSourceStale indicates that a cryptographically valid signed source
+// has exceeded the freshness window configured by its current source policy.
+var ErrCachedSourceStale = errors.New("cached signed source is stale")
+
+// ValidateCachedSourceState verifies trust configuration, the immutable raw
+// envelope, its Ed25519 signature, parsed-payload binding and max_age before a
+// persisted state may be consumed by build or update workflows.
+func ValidateCachedSourceState(root string, source config.Source, state SourceState, now time.Time) error {
+	if err := validateCachedSignedSourceIntegrity(root, source, state); err != nil {
+		return err
+	}
+	if err := validateCachedSourceFreshness(source, state, now); err != nil {
+		return err
 	}
 	return nil
 }
