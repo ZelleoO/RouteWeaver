@@ -1,9 +1,7 @@
 package sources
 
 import (
-	"crypto/sha256"
 	"errors"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -133,22 +131,19 @@ func validSourceVerification(value *SignatureMetadata, rawSHA256 string, parsed 
 	if value == nil {
 		return true
 	}
-	if !validSignatureMetadata(value) || value.EnvelopeSHA256 != rawSHA256 || len(parsed.Prefixes) != 0 {
+	if !validSignatureMetadata(value) {
 		return false
 	}
-	digest := sha256.Sum256([]byte(strings.Join(parsed.Domains, "\n") + "\n"))
-	return hex.EncodeToString(digest[:]) == value.DomainsSHA256
+	verifier, ok := signatureVerifiers[value.Type]
+	return ok && verifier.ValidatePayload(*value, rawSHA256, parsed)
 }
 
 func validSignatureMetadata(value *SignatureMetadata) bool {
 	if value == nil {
 		return true
 	}
-	return value.Type == "ed25519-snyfer-exact-list" &&
-		value.Version > 0 && validStateTimestamp(value.BuiltAt) && value.Version == value.BuiltAt.Unix() &&
-		validStateTimestamp(value.VerifiedAt) &&
-		validSHA256(value.KeySHA256) && validSHA256(value.EnvelopeSHA256) &&
-		validSHA256(value.DomainsSHA256)
+	verifier, ok := signatureVerifiers[value.Type]
+	return ok && verifier.ValidateMetadata(*value)
 }
 
 func validateParsedStats(parsed ParsedList) error {
