@@ -330,3 +330,23 @@ CI: Go tests / Run #477 и отдельный workflow **Antifilter Go parser au
 - No relevant public issue or maintainer statement clarifying redistribution scope was found in the inspected candidate repositories.
 
 Decision unchanged: candidate feeds remain disabled. This is an evidence review, not a legal opinion; obtain explicit rights before enabling a feed or publishing its data.
+
+
+### Повторный read-only аудит Antifilter domains.lst (CI, 2026-12-10)
+
+После внедрения IDNA Lookup нормализации выполнен новый read-only снимок. Raw feed не сохранялся в репозитории, workflow artifacts или Release; значения отклонённых строк не выводились.
+
+| Метрика | Результат |
+|---|---:|
+| Размер | 37,434,613 байт |
+| SHA-256 | `560e835ed864ff6e77496d6b21dc3fd49324a6f610548c8a7156626aea91ee5a` |
+| Физические строки / записи | 1,904,724 / 1,904,724 |
+| Уникальные валидные домены после IDNA нормализации | 1,901,686 |
+| Дубликаты | 1,169 |
+| Отклонённые записи | 1,869 (0.0981%) |
+| IP-like / URL-like / wildcard-like | 2 / 0 / 0 |
+| Записи с underscore | 1,839 |
+
+Все 8,125 IDN/Unicode записей, которые ранее не проходили ASCII-only parser, теперь нормализуются в punycode. Оставшиеся отклонения в основном связаны с underscore и прочими неподдерживаемыми символами. Bounded-skip policy прошла: 1,869 отклонений при лимитах 2,500 записей и 0.2%.
+
+**Это только технический результат.** Он подтверждает пригодность feed к текущему parser/quality gate, но не меняет лицензионное решение: Antifilter остаётся выключенным, `redistribution_allowed: false`, production Release не создаётся.
