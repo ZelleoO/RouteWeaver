@@ -54,8 +54,8 @@ func ingestFetchedSource(root string, source config.Source, fetched FetchResult)
 		return IngestResult{}, fmt.Errorf("load previous source trust baseline: %w", stateErr)
 	}
 	if hasPrevious {
-		if err := ValidateSourceStateTrust(source, previous); err != nil {
-			return IngestResult{}, err
+		if err := validateCachedSignedSourceIntegrity(root, source, previous); err != nil {
+			return IngestResult{}, fmt.Errorf("validate previous source trust baseline: %w", err)
 		}
 	}
 
@@ -218,8 +218,8 @@ func IngestWithFallback(ctx context.Context, root string, source config.Source, 
 	if stateErr != nil {
 		return IngestResult{}, fmt.Errorf("source %q failed (%v) and no usable previous state exists: %w", source.ID, err, stateErr)
 	}
-	if err := ValidateSourceStateTrust(source, previous); err != nil {
-		return IngestResult{}, fmt.Errorf("source %q failed and cached state trust does not match configuration: %w", source.ID, err)
+	if err := validateCachedSignedSourceIntegrity(root, source, previous); err != nil {
+		return IngestResult{}, fmt.Errorf("source %q failed and cached state integrity does not match its signed envelope: %w", source.ID, err)
 	}
 	if err := validateCachedSourceFreshness(source, previous, time.Now().UTC()); err != nil {
 		return IngestResult{}, fmt.Errorf("source %q failed and cached state is not fresh enough for fallback: %w", source.ID, err)
