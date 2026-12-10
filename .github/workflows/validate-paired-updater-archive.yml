@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   source-tests:
@@ -59,6 +59,8 @@ jobs:
   windows-updater-e2e:
     name: Windows paired updater crash and recovery matrix
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -311,7 +313,7 @@ jobs:
           Set-Location $env:RW_ROOT
           .\scripts\test_windows_updater_crash_matrix.ps1
       - name: Publish verified source snapshot to PR branch
-        if: success()
+        if: success() && github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'test: publish verified source snapshot')
         uses: actions/github-script@v7
         with:
           script: |
@@ -323,5 +325,5 @@ jobs:
             const content = fs.readFileSync(archive).toString('base64');
             const current = await github.rest.repos.getContent({owner: context.repo.owner, repo: context.repo.repo, path: 'RouteWeaver-paired-updater-journal-integrity.zip', ref: 'feature/windows-paired-updater-v2'});
             if (current.data.sha === undefined) throw new Error('Could not resolve current archive SHA');
-            const result = await github.rest.repos.createOrUpdateFileContents({owner: context.repo.owner, repo: context.repo.repo, path: 'RouteWeaver-paired-updater-journal-integrity.zip', message: 'fix: retain verified failed pair after rollback', content, sha: current.data.sha, branch: 'feature/windows-paired-updater-v2'});
+            const result = await github.rest.repos.createOrUpdateFileContents({owner: context.repo.owner, repo: context.repo.repo, path: 'RouteWeaver-paired-updater-journal-integrity.zip', message: 'test: publish verified source snapshot', content, sha: current.data.sha, branch: 'feature/windows-paired-updater-v2'});
             core.info('Committed tested source snapshot: ' + result.data.commit.sha);
