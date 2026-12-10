@@ -387,3 +387,17 @@ Decision unchanged: candidate feeds remain disabled. This is an evidence review,
 - Репозиторий создан в конце 2025 года и на момент проверки не показывает достаточной истории измерений, критериев включения, регулярности проверки или независимого подтверждения геоблокировок.
 
 **Решение:** не добавлять в `config/sources.candidates.yaml` и не включать в production. MIT badge сам по себе недостаточен при placeholder правообладателе и неясном охвате лицензии на dataset; качество и provenance 45 записей также пока недостаточны. Кандидат можно пересмотреть после исправления LICENSE с идентифицируемым правообладателем, явного подтверждения прав на data redistribution и предоставления воспроизводимых evidence для записей. Содержимое списка не копировалось в RouteWeaver.
+
+
+
+### Проверка downstream-агрегатора RU Route Lists — 2026-12-10
+
+Проверен [jutsu-dev/ru-route-lists](https://github.com/jutsu-dev/ru-route-lists), который публикует отдельные RKN и foreign-geoblock domain/IP files и rolling GitHub Release.
+
+- Проверенный HEAD: `f98659d7b4d60d05b3fa3ffec55c7c6db8933cc4` (2026-08-09, unsigned commit).
+- README прямо указывает, что наборы собираются из [Noktomezo/RussiaFancyLists](https://github.com/Noktomezo/RussiaFancyLists). Поэтому этот проект — downstream mirror/transform, а не независимый источник данных и не дополнительное подтверждение прав на upstream records.
+- README отдельно разграничивает MIT License кода агрегатора и лицензию данных: данные сохраняют лицензию и авторство источника. `THIRD_PARTY_LICENSES/RussiaFancyLists-LICENSE` содержит копию MIT текста с copyright Noktomezo, но не отдельную data-specific grant и не подтверждение прав на исходные компоненты RussiaFancyLists.
+- Автоматический workflow обновляет и перепубликует производные списки каждые три часа. Такая автоматизация подтверждает технический pipeline downstream, но сама по себе не доказывает право перепубликовать исходные записи или производные наборы.
+- IP-диапазоны агрегатора отдельно помечены его README как потенциально общие CDN ranges с риском затрагивания несвязанных сервисов; для RouteWeaver это не снимает ранее установленный fail-closed запрет на сомнительные shared IP aggregates.
+
+**Решение:** не добавлять RU Route Lists как новый источник и не использовать его Release URL как обход лицензирования RussiaFancyLists. Продолжать проверку первичных upstream owners и прав на каждый входящий feed. Не скачивать/копировать эти данные в RouteWeaver до подтверждения redistribution scope.
