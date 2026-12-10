@@ -1,0 +1,160 @@
+name: Validate paired updater archive
+
+on:
+  push:
+    branches: [feature/windows-paired-updater-v2]
+    paths:
+      - ".github/workflows/validate-paired-updater-archive.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "RouteWeaver-paired-updater-journal-integrity.zip"
+      - ".github/workflows/validate-paired-updater-archive.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-tests:
+    name: Go source tests (archive snapshot)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Download exact archive from GitHub Contents API
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const response = await github.rest.repos.getContent({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              path: 'RouteWeaver-paired-updater-journal-integrity.zip',
+              ref: 'feature/windows-paired-updater-v2'
+            });
+            if (Array.isArray(response.data) || response.data.encoding !== 'base64') {
+              throw new Error('Expected a base64-encoded archive file');
+            }
+            const destination = path.join(process.env.RUNNER_TEMP, 'routeweaver.zip');
+            fs.writeFileSync(destination, Buffer.from(response.data.content, 'base64'));
+            core.info(`Downloaded archive: ${response.data.size} bytes`);
+      - name: Preserve exact input archive for source inspection
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: paired-updater-exact-input-archive
+          path: ${{ runner.temp }}/routeweaver.zip
+          if-no-files-found: error
+          retention-days: 1
+      - name: Extract source snapshot (normalize Windows ZIP paths)
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import zipfile
+
+          runner_temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          archive = runner_temp / "routeweaver.zip"
+          destination = (runner_temp / "routeweaver").resolve()
+          destination.mkdir(parents=True, exist_ok=True)
+
+          with zipfile.ZipFile(archive) as zf:
+              entries = []
+              for item in zf.infolist():
+                  normalized = item.filename.replace("\\", "/")
+                  relative = pathlib.PurePosixPath(normalized)
+                  if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
+                      raise SystemExit(f"unsafe ZIP entry: {item.filename!r}")
+                  entries.append((item, relative, normalized.endswith("/")))
+
+              files = {str(path) for item, path, is_dir in entries if not is_dir}
+              conflicts = sorted({
+                  (str(parent), str(path))
+                  for _, path, _ in entries
+                  for parent in path.parents
+                  if str(parent) in files
+              })
+              if conflicts:
+                  print("ZIP file/directory path conflicts after separator normalization:")
+                  for parent, path in conflicts:
+                      print(f"  file={parent!r} blocks={path!r}")
+                  raise SystemExit("archive contains paths that cannot be represented as a directory tree")
+
+              for item, relative, is_dir in sorted(entries, key=lambda pair: (len(pair[1].parts), str(pair[1]))):
+                  target = (destination / pathlib.Path(*relative.parts)).resolve()
+                  if destination not in target.parents and target != destination:
+                      raise SystemExit(f"ZIP entry escapes destination: {item.filename!r}")
+                  if is_dir:
+                      target.mkdir(parents=True, exist_ok=True)
+                  else:
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      with zf.open(item) as source, target.open("wb") as output:
+                          output.write(source.read())
+
+          expected = destination / "RouteWeaver-release-v1.0.0-prep"
+          if not expected.is_dir():
+              raise SystemExit(f"expected source root not found: {expected}")
+          print(f"Extracted source snapshot to {expected}")
+          PY
+          echo "RW_ROOT=$RUNNER_TEMP/routeweaver/RouteWeaver-release-v1.0.0-prep" >> "$GITHUB_ENV"
+      - name: Run full Go test suite
+        shell: bash
+        run: |
+          cd "$RW_ROOT"
+          go test ./...
+
+  windows-updater-e2e:
+    name: Windows paired updater crash and recovery matrix
+    runs-on: windows-latest
+    steps:
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Download exact archive from GitHub Contents API
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const response = await github.rest.repos.getContent({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              path: 'RouteWeaver-paired-updater-journal-integrity.zip',
+              ref: 'feature/windows-paired-updater-v2'
+            });
+            if (Array.isArray(response.data) || response.data.encoding !== 'base64') {
+              throw new Error('Expected a base64-encoded archive file');
+            }
+            const destination = path.join(process.env.RUNNER_TEMP, 'routeweaver.zip');
+            fs.writeFileSync(destination, Buffer.from(response.data.content, 'base64'));
+            core.info(`Downloaded archive: ${response.data.size} bytes`);
+      - name: Extract source snapshot
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP "routeweaver"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -LiteralPath (Join-Path $env:RUNNER_TEMP "routeweaver.zip") -DestinationPath $dest -Force
+          "RW_ROOT=$(Join-Path $dest 'RouteWeaver-release-v1.0.0-prep')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Run Windows Go test suite
+        shell: pwsh
+        run: |
+          Set-Location $env:RW_ROOT
+          go test ./...
+      - name: Run Windows updater unit and smoke tests
+        shell: pwsh
+        run: |
+          Set-Location $env:RW_ROOT
+          .\scripts\test_windows_updater.ps1
+      - name: Run paired install and rollback crash matrix
+        shell: pwsh
+        run: |
+          Set-Location $env:RW_ROOT
+          .\scripts\test_windows_updater_crash_matrix.ps1
