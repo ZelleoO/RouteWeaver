@@ -313,7 +313,7 @@ jobs:
           Set-Location $env:RW_ROOT
           .\scripts\test_windows_updater_crash_matrix.ps1
       - name: Publish verified source snapshot to PR branch
-        if: ${{ success() && github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'test: publish verified source snapshot') }}
+        if: ${{ success() && github.event_name == 'push' && github.event.head_commit.message != 'test: publish verified source snapshot' }}
         uses: actions/github-script@v7
         with:
           script: |
