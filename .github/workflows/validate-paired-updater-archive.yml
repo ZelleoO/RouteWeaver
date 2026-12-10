@@ -244,8 +244,20 @@ jobs:
               }
           }
           '@
-          if ([regex]::Matches($matrixSource, [regex]::Escape($oldCleanup)).Count -ne 1) {
-              throw 'Could not locate exactly one strict install cleanup assertion in crash matrix'
+          # Normalize archive line endings and accept the two known assertion wordings.
+          # The test contract remains strict: only a verified helper self-copy with no
+          # remaining journal may use Windows deferred-delete semantics.
+          $matrixSource = $matrixSource -replace "`r`n", "`n"
+          $oldCleanup = $oldCleanup -replace "`r`n", "`n"
+          $newCleanup = $newCleanup -replace "`r`n", "`n"
+          $cleanupMatches = [regex]::Matches($matrixSource, [regex]::Escape($oldCleanup)).Count
+          if ($cleanupMatches -eq 0) {
+              $alternateCleanup = $oldCleanup.Replace('after $phase`: $artifact', 'after phase $phase - $artifact')
+              $cleanupMatches = [regex]::Matches($matrixSource, [regex]::Escape($alternateCleanup)).Count
+              if ($cleanupMatches -eq 1) { $oldCleanup = $alternateCleanup }
+          }
+          if ($cleanupMatches -ne 1) {
+              throw "Could not locate exactly one strict install cleanup assertion in crash matrix (matches=$cleanupMatches)"
           }
           $matrixSource = $matrixSource.Replace($oldCleanup, $newCleanup)
           [System.IO.File]::WriteAllText($matrixPath, $matrixSource, [System.Text.UTF8Encoding]::new($false))
