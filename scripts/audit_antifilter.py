@@ -90,6 +90,8 @@ def invalid_reason(value: str) -> str:
         return "domain-too-long"
     labels = value.lower().removesuffix(".").split(".")
     for label in labels:
+        if len(label) >= 4 and label[2:4] == "--" and not label.startswith("xn--"):
+            return "invalid-dns-label"
         if not label or len(label) > 63 or label.startswith("-") or label.endswith("-"):
             return "invalid-dns-label"
     return "unsupported-character"

@@ -52,6 +52,9 @@ func NormalizeDomain(input string) (string, error) {
 		return "", fmt.Errorf("domain is longer than 253 characters")
 	}
 	for _, label := range strings.Split(value, ".") {
+		if len(label) >= 4 && label[2:4] == "--" && !strings.HasPrefix(label, "xn--") {
+			return "", fmt.Errorf("invalid IDNA hyphen placement in %q", input)
+		}
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return "", fmt.Errorf("invalid DNS label in %q", input)
 		}
