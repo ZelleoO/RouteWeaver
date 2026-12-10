@@ -184,3 +184,36 @@ func TestSaveSourceStateRejectsFutureTimestamp(t *testing.T) {
 		t.Fatal("future source-state timestamp was accepted")
 	}
 }
+
+
+func TestValidateSourceTrustTransition(t *testing.T) {
+	base := &SignatureMetadata{
+		Type: "ed25519-snyfer-exact-list", Version: 100,
+		KeySHA256: strings.Repeat("a", 64),
+		EnvelopeSHA256: strings.Repeat("b", 64),
+	}
+	tests := []struct {
+		name string
+		previous *SignatureMetadata
+		next *SignatureMetadata
+		wantErr bool
+	}{
+		{"unsigned to unsigned", nil, nil, false},
+		{"signed to unsigned", base, nil, true},
+		{"unsigned to signed", nil, base, true},
+		{"same signed version and envelope", base, base, false},
+		{"higher signed version", base, &SignatureMetadata{Type: base.Type, Version: 101, KeySHA256: base.KeySHA256, EnvelopeSHA256: strings.Repeat("c", 64)}, false},
+		{"lower signed version", base, &SignatureMetadata{Type: base.Type, Version: 99, KeySHA256: base.KeySHA256, EnvelopeSHA256: strings.Repeat("c", 64)}, true},
+		{"same version changed envelope", base, &SignatureMetadata{Type: base.Type, Version: 100, KeySHA256: base.KeySHA256, EnvelopeSHA256: strings.Repeat("c", 64)}, true},
+		{"changed key", base, &SignatureMetadata{Type: base.Type, Version: 101, KeySHA256: strings.Repeat("d", 64), EnvelopeSHA256: strings.Repeat("c", 64)}, true},
+		{"changed signature type", base, &SignatureMetadata{Type: "other", Version: 101, KeySHA256: base.KeySHA256, EnvelopeSHA256: strings.Repeat("c", 64)}, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := validateSourceTrustTransition(test.previous, test.next)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("validateSourceTrustTransition() error = %v, wantErr %t", err, test.wantErr)
+			}
+		})
+	}
+}
