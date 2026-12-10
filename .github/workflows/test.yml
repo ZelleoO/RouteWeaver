@@ -270,9 +270,6 @@ jobs:
           - goos: darwin
             goarch: amd64
             runner: macos-26-intel
-          - goos: darwin
-            goarch: arm64
-            runner: macos-15
     steps:
       - name: Download source archive
         if: runner.os != 'Windows'
