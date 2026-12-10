@@ -26,6 +26,14 @@ func main() {
 			IPv6: []string{"fc00::/7"},
 		},
 	}
+	policy.DNS = &config.DNSPolicy{
+		Route: "direct", Tag: "routeweaver-dns", QueryStrategy: "UseIPv4",
+		Servers: []config.DNSServer{
+			{Address: "127.0.0.1", Port: 5353, Domains: []string{"dns-udp.routeweaver.net"}, SkipFallback: true, QueryStrategy: "UseIPv4"},
+			{Address: "tcp://127.0.0.1:5353", Domains: []string{"dns-tcp.routeweaver.net"}, SkipFallback: true, QueryStrategy: "UseIPv4"},
+			{Address: "https://127.0.0.1:8443/dns-query", Domains: []string{"dns-doh.routeweaver.net"}, SkipFallback: true, QueryStrategy: "UseIPv4"},
+		},
+	}
 	data := aggregate.Result{
 		Domains: map[string][]string{
 			"blocked": {"deny.routeweaver.net"},
@@ -56,10 +64,20 @@ func main() {
 	}
 	var routingFragment struct {
 		Routing map[string]any `json:"routing"`
+		DNS map[string]any `json:"dns"`
 	}
 	if err := json.Unmarshal(fragment, &routingFragment); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	if routingFragment.DNS == nil {
+		fmt.Fprintln(os.Stderr, "generated DNS policy is missing")
+		os.Exit(1)
+	}
+	routingFragment.DNS["hosts"] = map[string]string{
+		"direct.routeweaver.net": "100.64.1.1",
+		"geo.routeweaver.net": "100.64.1.1",
+		"unmatched.routeweaver.net": "1.1.1.1",
 	}
 
 	routingJSON, err := json.Marshal(routingFragment.Routing)
@@ -77,7 +95,7 @@ func main() {
 			{"tag": "smoke-in", "listen": "127.0.0.1", "port": 10808, "protocol": "socks", "settings": map[string]any{"auth": "noauth", "udp": true}},
 			{"tag": "sniff-in", "listen": "127.0.0.1", "port": 10809, "protocol": "dokodemo-door", "settings": map[string]any{"network": "tcp", "address": "1.1.1.1", "port": 443}, "sniffing": map[string]any{"enabled": true, "destOverride": []string{"tls", "http"}, "routeOnly": true}},
 		},
-		DNS: map[string]any{"queryStrategy": "UseIPv4", "servers": []map[string]any{{"address": "127.0.0.1", "port": 5353, "domains": []string{"dns-udp.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}, {"address": "tcp://127.0.0.1:5353", "domains": []string{"dns-tcp.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}, {"address": "https://localhost:8443/dns-query", "domains": []string{"dns-doh.routeweaver.net"}, "skipFallback": true, "queryStrategy": "UseIPv4"}}, "hosts": map[string]string{"direct.routeweaver.net": "100.64.1.1", "geo.routeweaver.net": "100.64.1.1", "unmatched.routeweaver.net": "1.1.1.1"}},
+		DNS: routingFragment.DNS,
 		Outbounds: []map[string]any{
 			{"tag": "direct-out", "protocol": "freedom", "settings": map[string]any{}},
 			{"tag": "vpn-out", "protocol": "socks", "settings": map[string]any{"servers": []map[string]any{{"address": "127.0.0.1", "port": 1}}}},
