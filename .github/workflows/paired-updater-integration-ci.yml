@@ -1,0 +1,76 @@
+name: Paired updater integration validation
+
+on:
+  push:
+    branches:
+      - feature/paired-updater-v2-integration
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download exact pushed source through GitHub REST API
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" \
+            --output source.zip
+          mkdir source
+          unzip -q source.zip -d source
+          root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cp -a "$root"/. .
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: true
+      - name: Verify dependencies
+        run: go mod verify
+      - name: Run full Go test suite
+        run: go test ./...
+      - name: Run go vet
+        run: go vet ./...
+      - name: Build Windows CLI and helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/windows-build
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o /tmp/windows-build/routeweaver.exe ./cmd/routeweaver
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o /tmp/windows-build/routeweaver-update-helper.exe ./cmd/routeweaver-update-helper
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Download exact pushed source through GitHub REST API
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
+          $url = "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}"
+          Invoke-WebRequest -Headers $headers -Uri $url -OutFile source.zip
+          Expand-Archive -Path source.zip -DestinationPath source
+          $root = Get-ChildItem source -Directory | Select-Object -First 1
+          Copy-Item (Join-Path $root.FullName "*") . -Recurse -Force
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: true
+      - name: Verify dependencies
+        run: go mod verify
+      - name: Run full Go test suite
+        run: go test ./...
+      - name: Run go vet
+        run: go vet ./...
+      - name: Run updater smoke
+        shell: pwsh
+        run: ./scripts/test_windows_updater.ps1
+      - name: Run paired install and rollback crash matrix
+        shell: pwsh
+        run: ./scripts/test_windows_updater_crash_matrix.ps1
