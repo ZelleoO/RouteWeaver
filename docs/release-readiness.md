@@ -121,3 +121,7 @@ PR #1 остаётся открытым и не слитым; `main` не изм
 Оставшиеся release blockers без изменений: подтверждённые production RKN/foreign-geoblock feeds; production `config/sources.yaml`; реальный routing-data Release lifecycle; настоящие RouteWeaver-tagged prerelease assets и tag-specific provenance acceptance; clean-machine install/update/rollback; внешние DIRECT/VPN egress, DNS leak, QUIC/HTTP3 и VPN outage acceptance; DNS upstream/IPOnDemand; расширенная deployment matrix; release artifact/secrets hygiene.
 
 Не создавать tag/Release, не активировать feeds, не сливать PR и не выполнять production deployment до закрытия gates.
+
+### macOS runner acquisition workaround — 2026-12-10
+
+The macOS updater lifecycle job repeatedly remained queued/cancelled before runner assignment on the `macos-26` label (Apple Silicon arm64; runner_id=0, no steps/logs). GitHub's hosted-runner reference documents `macos-26` as arm64 and `macos-26-intel` as the standard Intel x64 label. The macOS lifecycle job was therefore moved to `macos-26-intel` to avoid depending on the constrained arm64 runner pool while still executing native macOS update/rollback tests. Both Darwin amd64 and arm64 release archives remain cross-built and packaging-smoke-tested on Linux. This changes runner architecture for the native updater lifecycle test, not the product's supported target list. Do not mark macOS acceptance complete until the new job actually runs and passes.
