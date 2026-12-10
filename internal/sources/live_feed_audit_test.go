@@ -142,7 +142,7 @@ func auditDomainCoverage(domains []string) (singleLabel int, publicSuffixes []st
 }
 
 
-type snyferSignedEnvelope struct {
+type snyferAuditEnvelope struct {
 	Version int64 `json:"version"`
 	BuiltAt string `json:"builtAt"`
 	Domains []string `json:"domains"`
@@ -193,7 +193,7 @@ func TestSnyferLiveFeedAudit(t *testing.T) {
 		}
 	}
 
-	var envelope snyferSignedEnvelope
+	var envelope snyferAuditEnvelope
 	if err := json.Unmarshal(signedResponse.Body, &envelope); err != nil {
 		t.Fatalf("decode Snyfer signed envelope fields: %v", err)
 	}
