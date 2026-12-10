@@ -245,3 +245,44 @@ func TestIngestFallbackRejectsUnsignedPreviousStateForSignedSource(t *testing.T)
 		t.Fatalf("unsigned cached state bypassed signed-source requirement: %v", err)
 	}
 }
+
+
+func TestIngestRejectsSigningKeyRotationWithoutReviewedBaseline(t *testing.T) {
+	_, oldPrivate, oldPublicEncoded := newSnyferTestKeys(t)
+	_, newPrivate, newPublicEncoded := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	oldBuiltAt := now.Add(-2 * time.Minute)
+	oldBody := signedSnyferFixture(t, oldPrivate, oldBuiltAt, []string{"a.example"})
+	root := t.TempDir()
+	oldSource := signedTestSource(oldPublicEncoded)
+	seedSignedSourceState(t, root, oldSource, oldBody, now.Add(-time.Minute))
+
+	newBuiltAt := now.Add(-time.Minute)
+	newBody := signedSnyferFixture(t, newPrivate, newBuiltAt, []string{"b.example"})
+	newSource := signedTestSource(newPublicEncoded)
+	_, err := ingestFetchedSource(root, newSource, FetchResult{
+		URL: newSource.URL, StatusCode: 200, Body: newBody, DownloadedAt: now,
+	})
+	if err == nil || !strings.Contains(err.Error(), "signing key changed") {
+		t.Fatalf("unreviewed signing-key rotation was accepted: %v", err)
+	}
+}
+
+func TestIngestFallbackRejectsStateVerifiedByDifferentKey(t *testing.T) {
+	_, oldPrivate, oldPublicEncoded := newSnyferTestKeys(t)
+	_, _, newPublicEncoded := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	oldSource := signedTestSource(oldPublicEncoded)
+	oldBody := signedSnyferFixture(t, oldPrivate, now.Add(-time.Minute), []string{"a.example"})
+	root := t.TempDir()
+	seedSignedSourceState(t, root, oldSource, oldBody, now.Add(-30*time.Second))
+
+	newSource := signedTestSource(newPublicEncoded)
+	newSource.URL = "https://127.0.0.1/list.txt"
+	_, err := IngestWithFallback(t.Context(), root, newSource, config.SourceSettings{
+		FetchTimeout: "1s", MaxDownloadSizeMB: 1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "different signing key") {
+		t.Fatalf("state from old signing key was used as fallback: %v", err)
+	}
+}
