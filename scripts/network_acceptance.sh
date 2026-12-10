@@ -13,7 +13,7 @@ command -v curl >/dev/null || { echo "curl is required" >&2; exit 2; }
 command -v dig >/dev/null || { echo "dig is required" >&2; exit 2; }
 
 probe_timeout="${NETWORK_PROBE_TIMEOUT_SECONDS:-20}"
-if [[ ! "$probe_timeout" =~ ^[1-9][0-9]?$ ]] || (( probe_timeout > 120 )); then
+if [[ ! "$probe_timeout" =~ ^[0-9]+$ ]] || (( probe_timeout < 1 || probe_timeout > 120 )); then
   echo "FAIL: NETWORK_PROBE_TIMEOUT_SECONDS must be an integer from 1 to 120" >&2
   exit 2
 fi
