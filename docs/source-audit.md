@@ -455,3 +455,27 @@ The Roskomnadzor operator portal [398-fz.rkn.gov.ru/tooperators](https://398-fz.
 ### Вывод
 
 Snyfer — первый найденный кандидат с явным заявлением CC BY 4.0 именно на данные и коммерческое повторное использование, но это отдельный security-risk feed, а не замена недостающим RKN/геоблок данным. Он оставлен disabled до quality/signature review. Ruarxive исключён из v1 из-за несовпадения семантики и ShareAlike upstream. Остальные проверенные RKN/geo-block кандидаты по-прежнему не имеют достаточного доказательства прав на публичную перепубликацию. Рабочий `config/sources.yaml` и production routing-data Release не создавались.
+
+
+## Live signed-source and domain-quality audit — 2026-12-10
+
+### Snyfer Blocklist — signature verified, candidate still disabled
+
+Read-only CI job [48509442561](https://github.com/ZelleoO/RouteWeaver/actions/runs/48509442561) verified the current upstream signed envelope and ran it through RouteWeaver's production domain parser.
+
+- Signed envelope: version `1796872395`, builtAt `2026-12-10T03:13:15.651Z`, 20,005 domains. Global snapshot age was within the 48-hour audit window.
+- Ed25519 signature verified against the public key pinned from upstream `scripts/sync.mjs`: `YVW2zsIyjP805yuyAXLct/s/SX7o57iGxcqYd4QTTLg=`.
+- Signed `signed.json` SHA-256: `0b41cbe3a468a299e07f0f4ecad57b05a8b7ebcb7e52d4f3e0846e30108eefd5`.
+- Canonical `domains.txt` SHA-256: `f845a5fdce2db1e38f3738bd163b9e61da16a066e70f6ff1b8ba4cc7db2a1159`.
+- Upstream `stats.json` version, timestamp, count and both checksums matched the signed envelope. Upstream metadata states CC-BY-4.0 and includes attribution; README separately states CC BY 4.0 for data/documentation and commercial reuse with attribution.
+- RouteWeaver production parser: input 20,005; unique 20,005; duplicates 0; rejected 0. Domain-scope indicators: single-label 0, public suffix 0, parent-covered child entries 0.
+- Important limitation: the signed envelope carries only a global `builtAt`; it has no per-domain observation timestamps. Per-domain staleness and false-positive rates cannot be established from this feed. It is a threat/risk-domain list, not an RKN or foreign-geoblock feed.
+- The audit verifies the upstream signature in CI only. RouteWeaver's generic runtime fetcher does not yet verify this signature during ingestion. Keep `snyfer-risk-domains` disabled until runtime signature enforcement or a verified ingestion path, stale-entry/false-positive review and explicit source-policy approval are complete. No feed data was copied into the repository or Release artifacts.
+
+### Antifilter — parser and domain-scope indicators
+
+The same read-only audit job parsed the live Antifilter domain feed with the production Go parser. Feed SHA-256 at audit time: `560e835ed864ff6e77496d6b21dc3fd49324a6f610548c8a7156626aea91ee5a`.
+
+- Input entries: 1,904,724; unique: 1,901,686; duplicates: 1,169; rejected: 1,869 (0.0981%), within the audit's parser rejection caps.
+- Domain-scope indicators: 8 single-label entries, 7 public-suffix entries, 195,576 child entries already covered by an ancestor rule across 10 parent rules. Domain names are intentionally suppressed from CI output.
+- This is technical parser/quality evidence only. Broad-rule findings require review, and no explicit public redistribution/commercial permission was established. Antifilter remains read-only and unapproved; do not activate or mirror it in public routing-data Releases.
