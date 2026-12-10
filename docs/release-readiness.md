@@ -38,7 +38,7 @@
 - [ ] Подготовить рабочий production config/sources.yaml только из допущенных источников.
 - [ ] Провести полный production end-to-end routing-data цикл на разрешённых feeds: сборка, manifest, checksums, публикация реального GitHub Release, скачивание конечным CLI, повторное обновление и failure/LKG recovery. Synthetic lifecycle test уже проходит, но не заменяет production Release.
 - [ ] Проверить негативные сценарии обновления: недоступный источник, пустой/повреждённый список, превышение quality thresholds, конфликт и сохранение LKG.
-- [ ] Подготовить и проверить тестовый prerelease CLI: реальные опубликованные архивы, SHA256SUMS и запуск на целевых ОС.
+- [ ] Подготовить и проверить тестовый prerelease CLI: реальные опубликованные архивы, SHA256SUMS и запуск на целевых ОС. Добавлен post-publish workflow `.github/workflows/release-smoke.yml`: он проверяет шесть нативных platform archives, checksum, GitHub provenance attestation и запуск CLI; результат появится только после публикации prerelease.
 - [ ] Проверить clean install и обновление/rollback на реальных опубликованных prerelease archives и чистых Linux/macOS/Windows системах.
 - [x] Реализовать отдельный Windows self-update helper и проверить production updater.Install/updater.Rollback lifecycle на реально запущенном executable.
 - [x] Release workflow публикует GitHub build provenance attestations для архивов и SHA256SUMS и проверяет их перед публикацией; SemVer tags с prerelease suffix автоматически публикуются как GitHub Pre-release.
@@ -54,7 +54,7 @@
 - В репозитории нет допущенного рабочего config/sources.yaml; scheduled data workflow безопасно пропускает сборку без него.
 - Реальный routing-data Release ещё не опубликован. Publisher/downloader прошли воспроизводимый synthetic lifecycle, включая repeat update и LKG recovery, но production bundle на разрешённых feeds ещё не проверен.
 - Windows self-update поддерживается через helper; helper должен находиться рядом с CLI. Старые установки без helper требуют однократного ручного обновления полным каталогом. Linux и Windows updater lifecycle E2E прошли; macOS lifecycle CI пока queued.
-- Реальные опубликованные prerelease CLI archives и clean-machine install/update/rollback ещё не проверены.
+- Реальные опубликованные prerelease CLI archives и clean-machine install/update/rollback ещё не проверены. Post-publish smoke workflow создан, но ещё не запускался: в репозитории пока нет prerelease CLI Release.
 - SHA256SUMS загружается с того же GitHub Release, что и архив; это не подпись издателя и не независимая attestation.
 - RouteWeaver генерирует optional Xray DNS block для UDP/TCP/DoH и маршрутизирует встроенный Xray DNS resolver через выбранный outbound. DoT не поддерживается закреплённым Xray-core, DoQ local mode обходит routing; оба исключены из v1. Это не перехватывает автоматически все DNS-запросы приложений. 3x-ui preview/apply отклоняет DNS-enabled fragments, чтобы не потерять DNS настройки молча.
 - Обычный Xray guarded activation ограничен Linux/systemd. Не закрыты другие init systems/OS, отдельные service user/group сценарии, backup systemd unit и Xray binary, а также полные DNS/QUIC/egress проверки.
@@ -69,16 +69,22 @@
 - Go Test push run #1373: Linux Test SUCCESS, включая actionlint 1.7.12, synthetic routing-data Release lifecycle runner, Go tests/vet/build, Xray-core routing validation, prepare-xray integration, cross-platform packaging и bash syntax check network acceptance script.
 - Windows tests в Go Test push run #1373: SUCCESS, включая production updater helper lifecycle E2E.
 - Antifilter read-only audit run #563: SUCCESS; это не является разрешением на распространение данных.
-- macOS updater lifecycle: QUEUED на macos-26 runner без назначения runner; runtime result не подтверждён.
+- macOS updater lifecycle: job был автоматически CANCELLED до назначения runner (runner_name пуст, ни одного шага и логов нет); runtime result не подтверждён. Это совпадает с публично описанной проблемой GitHub-hosted macOS runner provisioning/capacity, а не с падением теста: https://github.com/actions/runner/issues/4833 и https://docs.github.com/en/actions/reference/runners/github-hosted-runners.
 - 3x-ui isolated E2E #456: SUCCESS на 3x-ui 3.12.0 + Xray-core 26.11.9 с DNS-free fixture; повторный run #462 на этом checkpoint выполняется отдельно.
 - DoH integration в локальном Xray harness подтверждает фактический запрос к DoH upstream. DoT fixture удалён как неподдерживаемый scheme pinned Xray-core 26.11.9.
 - Release workflow содержит SemVer tag validation, автоматический prerelease flag для suffix tags, pinned GitHub build provenance attestation action и проверку attestation перед публикацией. Runtime release-tag test ещё не выполнялся.
 
 Эти результаты подтверждают synthetic updater/release fixtures и конкретные CI-сценарии. Они не подтверждают реальные опубликованные prerelease CLI archives, production routing-data Release, права на распространение feeds, внешние DIRECT/VPN egress, DNS leak или QUIC handshake.
 
-Production feeds остаются выключенными до подтверждения прав на распространение. Реальный routing-data Release не опубликован. External network acceptance script подготовлен и проверен на shell syntax, но не выполнен на production VPN endpoints. macOS runtime updater test остаётся заблокированным runner capacity. CLI updater проверяет SHA256SUMS, но ещё не проверяет build provenance attestation самостоятельно.
+Production feeds остаются выключенными до подтверждения прав на распространение. Реальный routing-data Release не опубликован. External network acceptance script подготовлен и проверен на shell syntax, но не выполнен на production VPN endpoints. macOS runtime updater test остаётся заблокированным назначением hosted runner; смена macos-15 на macos-26 не устранила инфраструктурную проблему. CLI updater проверяет SHA256SUMS, но ещё не проверяет build provenance attestation самостоятельно.
 
 PR #1 остаётся открытым и не слитым; `main` не изменялась. Stable Release и production deployment не выполнялись.
+
+## Post-publish CLI archive verification
+
+Добавлен `.github/workflows/release-smoke.yml`, запускающийся на событии `release.published`. Matrix включает все шесть нативных целей: Linux amd64/arm64, Windows amd64/arm64, macOS Intel/Apple Silicon. На каждой цели workflow скачивает соответствующий архив и `SHA256SUMS`, сверяет точный digest, проверяет GitHub build provenance через `gh attestation verify`, распаковывает архив и запускает опубликованный CLI. Windows дополнительно проверяет наличие `routeweaver-update-helper.exe`. Документация установки обновлена.
+
+Это автоматизация для будущего prerelease, а не уже полученный результат: пока release tag не опубликован, workflow не выполнялся. Smoke test проверит опубликованные архивы и provenance, но не заменит отдельный clean-machine update/rollback acceptance.
 
 ## Решение о выпуске
 
