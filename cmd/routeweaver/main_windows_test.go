@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ZelleoO/RouteWeaver/internal/updater"
 )
 
 type updaterTestRoundTripper func(*http.Request) (*http.Response, error)
@@ -115,7 +117,11 @@ func TestWindowsSelfUpdateChildProcess(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var output bytes.Buffer
-	if err := runSelfUpdate(ctx, "acme/RouteWeaver", "v1.1.0", target, "windows", runtime.GOARCH, client, &output); err != nil {
+	testInstaller := func(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client) error {
+		return updater.InstallWithVerifier(ctx, repository, currentVersion, executablePath, goos, goarch, client,
+			func(context.Context, *http.Client, string, string, string, []byte) error { return nil })
+	}
+	if err := runSelfUpdateWithInstaller(ctx, "acme/RouteWeaver", "v1.1.0", target, "windows", runtime.GOARCH, client, &output, testInstaller); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(output.String(), "Windows update staged") {
