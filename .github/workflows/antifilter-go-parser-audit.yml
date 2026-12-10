@@ -57,9 +57,7 @@ jobs:
         if: always()
         env:
           ROUTEWEAVER_SNYFER_AUDIT: "1"
-        run: go test ./internal/sources -run '^TestSnyferLiveFeedAudit        if: always()
-        run: rm -f /tmp/antifilter-domains.lst
- -count=1 -v
+        run: go test ./internal/sources -run '^TestSnyferLiveFeedAudit$' -count=1 -v
       - name: Remove ephemeral feed
         if: always()
         run: rm -f /tmp/antifilter-domains.lst
