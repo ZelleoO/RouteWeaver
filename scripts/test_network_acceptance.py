@@ -22,6 +22,8 @@ if args[:2] == ["--help", "all"]:
 if args == ["--version"]:
     print("curl 8.10.0 HTTP3")
     raise SystemExit(0)
+if "--connect-timeout" not in args or "--max-time" not in args:
+    raise SystemExit("curl timeout options are missing")
 
 if os.environ.get("FAKE_VPN_URL") and os.environ["FAKE_VPN_URL"] in args:
     raise SystemExit(int(os.environ.get("FAKE_VPN_EXIT", "7")))
@@ -133,8 +135,14 @@ class NetworkAcceptanceTests(unittest.TestCase):
         self.assert_rejected(result, "QUIC egress does not match")
 
     def test_rejects_invalid_probe_timeout(self):
-        result = self.run_script(NETWORK_PROBE_TIMEOUT_SECONDS="0")
-        self.assert_rejected(result, "NETWORK_PROBE_TIMEOUT_SECONDS must be an integer")
+        for value in ("0", "121", "not-a-number"):
+            with self.subTest(value=value):
+                result = self.run_script(NETWORK_PROBE_TIMEOUT_SECONDS=value)
+                self.assert_rejected(result, "NETWORK_PROBE_TIMEOUT_SECONDS must be an integer")
+
+    def test_accepts_maximum_probe_timeout(self):
+        result = self.run_script(NETWORK_PROBE_TIMEOUT_SECONDS="120")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_accepts_vpn_outage_connection_refused_or_timeout(self):
         for exit_code in (7, 28):
