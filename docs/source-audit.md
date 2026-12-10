@@ -350,3 +350,26 @@ Decision unchanged: candidate feeds remain disabled. This is an evidence review,
 Все 8,125 IDN/Unicode записей, которые ранее не проходили ASCII-only parser, теперь нормализуются в punycode. Оставшиеся отклонения в основном связаны с underscore и прочими неподдерживаемыми символами. Bounded-skip policy прошла: 1,869 отклонений при лимитах 2,500 записей и 0.2%.
 
 **Это только технический результат.** Он подтверждает пригодность feed к текущему parser/quality gate, но не меняет лицензионное решение: Antifilter остаётся выключенным, `redistribution_allowed: false`, production Release не создаётся.
+
+
+### Сверка Python audit и production Go parser — 2026-12-10
+
+На одном и том же live snapshot выполнена независимая проверка Python audit script и production Go parser. SHA-256 совпал в обоих заданиях CI, поэтому сравнение относится к идентичным байтам, а не к двум последовательным загрузкам.
+
+| Метрика | Python audit | Production Go parser |
+|---|---:|---:|
+| Размер snapshot | 37,434,613 байт | 37,434,613 байт |
+| SHA-256 | `560e835ed864ff6e77496d6b21dc3fd49324a6f610548c8a7156626aea91ee5a` | тот же |
+| Входные записи | 1,904,724 | 1,904,724 |
+| Уникальные принятые домены | 1,901,686 | 1,901,686 |
+| Дубликаты | 1,169 | 1,169 |
+| Отклонённые записи | 1,869 | 1,869 |
+
+**Ранее обнаруженное расхождение в шесть записей устранено.** Причина была в том, что UTS #46 lookup mapping мог нормализовать недопустимые codepoint внутри punycode A-label до проверки. Теперь Go parser декодирует ACE payload без предварительного lookup mapping, проверяет IDNA PVALID codepoint set, ContextO-контекст и каноническое обратное преобразование. Добавлены тесты для пробельных/символьных disallowed codepoints, A-label, ContextO, Unicode whitespace и зарезервированных hyphen positions. Повторный live audit подтвердил полное совпадение Python и Go.
+
+Качество источника всё ещё требует ручной проверки: **8 single-label записей и 7 записей на public suffix**. Также 195,576 записей покрываются существующими parent rules (10 parent rules); эти имена не выводятся в CI logs. Общий процент отклонения — 0.0981%, ниже установленных границ 2,500 записей и 0.2%.
+
+**Решение не меняется:** Antifilter остаётся выключенным read-only candidate. Parity исправляет техническую надёжность parser, но не подтверждает право публичной перепубликации feed. Не создавался routing-data Release, raw snapshot не сохранялся в репозитории или CI artifacts. Перед включением всё ещё требуются:
+1. явное подтверждение от владельца antifilter.download права включать нормализованные/производные записи в публичные RouteWeaver Releases;
+2. ручной разбор 8 single-label и 7 public-suffix записей либо безопасная политика их исключения;
+3. повторный аудит источника при изменении feed hash и проверка attribution.
