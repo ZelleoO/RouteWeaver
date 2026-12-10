@@ -250,7 +250,7 @@ func validSLSAPredicate(expected expectedProvenance) map[string]any {
 				"workflow": map[string]any{
 					"repository": expected.repositoryURL,
 					"ref": workflowRef,
-					"path": releaseWorkflow,
+					"path": expected.workflowPath,
 				},
 			},
 			"internalParameters": map[string]any{
