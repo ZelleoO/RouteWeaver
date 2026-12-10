@@ -95,6 +95,7 @@ func run(args []string) error {
 	dirInfo, err := os.Lstat(dir)
 	if err != nil { return fmt.Errorf("inspect executable directory: %w", err) }
 	if !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 { return errors.New("executable parent must be a real directory") }
+	if err := rejectReparsePoint(dir); err != nil { return fmt.Errorf("executable directory must not be a reparse point: %w", err) }
 	if filepath.Dir(staged) != dir || filepath.Dir(backup) != dir || filepath.Dir(resultPath) != dir || filepath.Dir(readyPath) != dir {
 		return errors.New("target, staged file, backup and result must be in the same directory")
 	}
@@ -164,6 +165,15 @@ func validateRegularFile(path string, allowMissing bool) error {
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 1 || info.Size() > maxBinarySize {
 		return errors.New("file must be a regular non-symlink file of valid size")
 	}
+	if err := rejectReparsePoint(path); err != nil { return fmt.Errorf("file must not be a reparse point: %w", err) }
+	return nil
+}
+
+func rejectReparsePoint(path string) error {
+	attributes, err := syscall.GetFileAttributes(syscall.StringToUTF16Ptr(path))
+	if err != nil { return err }
+	const fileAttributeReparsePoint = 0x0400
+	if attributes&fileAttributeReparsePoint != 0 { return errors.New("reparse point is not allowed") }
 	return nil
 }
 
