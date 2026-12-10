@@ -1,7 +1,0 @@
-# Notices
-
-RouteWeaver source code is distributed under the Apache License 2.0. The project license does not grant rights to third-party routing lists, domain datasets, IP datasets, or other source material fetched by the tool.
-
-Each external data source retains its own license and redistribution conditions. RouteWeaver records source URL, license metadata, attribution requirements, and source snapshot checksums in build manifests. A source must explicitly permit redistribution before it can be enabled for public releases.
-
-No third-party source dataset is bundled with the source code by default. Administrators are responsible for reviewing the current license terms and complying with attribution and redistribution requirements.

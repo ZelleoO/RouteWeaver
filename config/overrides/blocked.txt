@@ -1,1 +1,0 @@
-# User-defined deny entries. Matching destinations are rejected (BLOCK).

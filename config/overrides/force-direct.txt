@@ -1,1 +1,0 @@
-# Domains, IP addresses or CIDR networks that must use the direct outbound.

@@ -1,1 +1,0 @@
-# Geographic blocked domains. Matching destinations are routed through VPN.
