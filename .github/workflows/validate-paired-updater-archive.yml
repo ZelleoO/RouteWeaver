@@ -1,6 +1,11 @@
 name: Validate paired updater archive
 
 on:
+  push:
+    branches: [feature/windows-paired-updater-v2]
+    paths:
+      - "RouteWeaver-paired-updater-journal-integrity.zip"
+      - ".github/workflows/validate-paired-updater-archive.yml"
   pull_request:
     branches: [main]
     paths:
