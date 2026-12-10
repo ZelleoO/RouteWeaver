@@ -308,3 +308,37 @@ func TestIngestWithFallbackUsesOnlyMatchingVerifiedState(t *testing.T) {
 		t.Fatalf("unexpected fallback data: %+v", got.Parsed)
 	}
 }
+
+
+func TestSnapshotRejectsVerificationEvidenceForDifferentRawEnvelope(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	body := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"})
+	_, metadata, err := VerifySnyferSignedFeed(body, encodedKey, 48*time.Hour, now)
+	if err != nil { t.Fatal(err) }
+	tampered := append(append([]byte{}, body...), []byte(" ")...)
+	_, err = SaveSnapshot(t.TempDir(), "snyfer-risk-domains", FetchResult{
+		URL: "https://example.org/signed.json", StatusCode: 200,
+		Body: tampered, DownloadedAt: now, Verification: &metadata,
+	})
+	if err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Fatalf("snapshot accepted mismatched signature evidence: %v", err)
+	}
+}
+
+func TestSourceStateRejectsParsedDataNotBoundToVerifiedEnvelope(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	source := signedTestSource(encodedKey)
+	body := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"})
+	_, metadata, err := VerifySnyferSignedFeed(body, encodedKey, 48*time.Hour, now)
+	if err != nil { t.Fatal(err) }
+	snapshot, err := SaveSnapshot(t.TempDir(), source.ID, FetchResult{
+		URL: source.URL, StatusCode: 200, Body: body, DownloadedAt: now, Verification: &metadata,
+	})
+	if err != nil { t.Fatal(err) }
+	altered := ParsedList{Domains: []string{"b.example"}, Stats: ParseStats{InputEntries: 1, UniqueEntries: 1}}
+	if err := SaveSourceState(t.TempDir(), source.ID, source.Category, source.Format, snapshot, altered); err == nil {
+		t.Fatal("source state accepted parsed data not bound to signed envelope")
+	}
+}
