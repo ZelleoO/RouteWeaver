@@ -43,7 +43,7 @@
 - [x] Реализовать отдельный Windows self-update helper и проверить production updater.Install/updater.Rollback lifecycle на реально запущенном executable.
 - [x] Release workflow публикует GitHub build provenance attestations для архивов и SHA256SUMS и проверяет их перед публикацией; SemVer tags с prerelease suffix автоматически публикуются как GitHub Pre-release.
 - [x] Реализовать самостоятельную проверку GitHub build provenance в CLI updater: exact archive SHA-256, GitHub-specific TUF trust root, RFC 3161 signed timestamp, exact GitHub OIDC workflow identity, SLSA v1 repository/ref/commit/builder/run claims; missing or invalid provenance fails closed.
-- [ ] Завершить CI acceptance для GitHub TUF integration test и повторно получить зелёные Linux/Windows/macOS/3x-ui jobs на одном commit. На HEAD `9eb433b` live TUF/SLSA, Linux, Windows и 3x-ui E2E уже SUCCESS; macOS updater lifecycle job остаётся QUEUED без назначенного runner.
+- [x] Завершить CI acceptance для GitHub TUF integration test и получить зелёные Linux/Windows/macOS/3x-ui jobs на одном commit. Подтверждено на HEAD `3268827` (push Go Test run 48505062102 + 3x-ui E2E run 48505073322).
 - [ ] Выполнить полный self-update acceptance на будущем явно разрешённом RouteWeaver prerelease Release с реальной tag-specific attestation; не создавать tag/Release только ради теста.
 - [ ] Закрыть production-интеграцию Xray/3x-ui: расширить deployment matrix, проверить реальные DIRECT/VPN egress, DNS, DNS leaks и QUIC; сохранить безопасный отказ при несовместимых unmanaged rules.
 - [x] Реализовать ограниченный Xray DNS policy/config generation: UDP/TCP/DoH upstream, inboundTag routing через DIRECT/VPN, явный guard существующего DNS block и fail-closed system-DNS fallback. DoT не поддерживается Xray-core 26.11.9, DoQ local mode обходит routing; оба режима исключены из v1. 3x-ui preview fail-closed для DNS-enabled fragments.
@@ -107,7 +107,7 @@ PR #1 остаётся открытым и не слитым; `main` не изм
 
 Не создавать тег v1.0.0, пока обязательные условия выше не выполнены или владелец проекта явно не пересмотрел публичное обещание релиза. Нельзя описывать ручные операции или ограниченные тестовые сценарии как полностью автоматические production-возможности.
 
-## Актуальный release checkpoint — 2026-12-10, HEAD 9eb433b
+## Historical checkpoint — 2026-12-10, HEAD 9eb433b
 
 Канонический PR #1 head на момент проверки: `9eb433b0e8161b4592f2ef86809e0f962c89c899b89c9b8620bbfce1ff8d0987`, ветка `release/v1.0.0-prep`; PR открыт, не слит, `main` не менялась.
 
@@ -124,4 +124,19 @@ PR #1 остаётся открытым и не слитым; `main` не изм
 
 ### macOS runner acquisition workaround — 2026-12-10
 
-The macOS updater lifecycle job repeatedly remained queued/cancelled before runner assignment on the `macos-26` label (Apple Silicon arm64; runner_id=0, no steps/logs). GitHub's hosted-runner reference documents `macos-26` as arm64 and `macos-26-intel` as the standard Intel x64 label. The macOS lifecycle job was therefore moved to `macos-26-intel` to avoid depending on the constrained arm64 runner pool while still executing native macOS update/rollback tests. Both Darwin amd64 and arm64 release archives remain cross-built and packaging-smoke-tested on Linux. This changes runner architecture for the native updater lifecycle test, not the product's supported target list. Do not mark macOS acceptance complete until the new job actually runs and passes.
+The macOS updater lifecycle job repeatedly remained queued/cancelled before runner assignment on the `macos-26` label (Apple Silicon arm64; runner_id=0, no steps/logs). GitHub's hosted-runner reference documents `macos-26` as arm64 and `macos-26-intel` as the standard Intel x64 label. The macOS lifecycle job was therefore moved to `macos-26-intel` to avoid depending on the constrained arm64 runner pool while still executing native macOS update/rollback tests. Both Darwin amd64 and arm64 release archives remain cross-built and packaging-smoke-tested on Linux. This changes runner architecture for the native updater lifecycle test, not the product's supported target list. Native macOS updater lifecycle passed on `macos-26-intel` in run 48505062102 on HEAD `3268827`. Darwin arm64 remains covered by cross-build/packaging smoke, not by native updater execution.
+
+## Актуальный release checkpoint — 2026-12-10, HEAD 3268827
+
+Канонический PR #1 head: `326882784cb37940b0ff9835a092c28f04af9a18bc83a13b8303a20c09eda18e`, ветка `release/v1.0.0-prep`; PR открыт, не слит, main не менялась.
+
+- [Go Test push run 48505062102](https://github.com/ZelleoO/RouteWeaver/actions/runs/48505062102) SUCCESS: Linux Test, Windows tests, macOS updater lifecycle и Antifilter read-only audit все SUCCESS на этом HEAD. Linux включал Go tests, live GitHub TUF/SLSA v1 verification, vet, CLI smoke и candidate registry validation, Xray-core 26.11.9 validation, prepare-xray both/domain-only/IP-only E2E и cross-platform release build/packaging smoke для шести targets.
+- macOS native lifecycle прошёл на официальном runner label `macos-26-intel`: built CLI executable update + rollback и archive install/backup/rollback tests SUCCESS. Ранее `macos-26` (arm64) job не получал runner; смена на Intel x64 устранила runner acquisition issue. Darwin arm64 по-прежнему cross-build/packaging-tested, но native updater lifecycle на arm64 отдельно не запускался.
+- [3x-ui E2E run 48505073322](https://github.com/ZelleoO/RouteWeaver/actions/runs/48505073322) SUCCESS на том же HEAD: pinned 3x-ui 3.12.0, Xray-core 26.11.9, API write/read-back, guarded apply, active route assertions и негативный rollback.
+- [Antifilter parser audit run 48505073721](https://github.com/ZelleoO/RouteWeaver/actions/runs/48505073721) SUCCESS; технический audit не является правом на перепубликацию.
+- Source candidate Snyfer CC BY 4.0 внесён только в disabled candidates. Quality/stale-entry/signature verification review ещё требуется; не считать production feed approved.
+- Fixture tests network acceptance script прошли; реальный external acceptance не запускался. Нужен подключённый Xray TUN/transparent UDP datapath с известными DIRECT/VPN egress IP и контролируемым Force-VPN endpoint.
+
+Оставшиеся release blockers: production RKN/foreign-geoblock feeds с доказанными правами; production `config/sources.yaml`; реальный routing-data Release lifecycle; настоящие RouteWeaver-tagged prerelease assets и tag-specific provenance acceptance; clean-machine install/update/rollback; external DIRECT/VPN egress, DNS leak, QUIC/HTTP3 и VPN outage acceptance; DNS upstream/IPOnDemand; расширенная deployment matrix; release artifact/secrets hygiene.
+
+PR #1 остаётся открытым, не слитым. Не создавать tag/Release, не активировать feeds и не выполнять production deployment до закрытия оставшихся gates.
