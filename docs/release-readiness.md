@@ -43,7 +43,7 @@
 - [x] Реализовать отдельный Windows self-update helper и проверить production updater.Install/updater.Rollback lifecycle на реально запущенном executable.
 - [x] Release workflow публикует GitHub build provenance attestations для архивов и SHA256SUMS и проверяет их перед публикацией; SemVer tags с prerelease suffix автоматически публикуются как GitHub Pre-release.
 - [x] Реализовать самостоятельную проверку GitHub build provenance в CLI updater: exact archive SHA-256, GitHub-specific TUF trust root, RFC 3161 signed timestamp, exact GitHub OIDC workflow identity, SLSA v1 repository/ref/commit/builder/run claims; missing or invalid provenance fails closed.
-- [ ] Завершить CI acceptance для GitHub TUF integration test и повторно получить зелёные Linux/Windows/macOS/3x-ui jobs на одном commit.
+- [ ] Завершить CI acceptance для GitHub TUF integration test и повторно получить зелёные Linux/Windows/macOS/3x-ui jobs на одном commit. На HEAD `9eb433b` live TUF/SLSA, Linux, Windows и 3x-ui E2E уже SUCCESS; macOS updater lifecycle job остаётся QUEUED без назначенного runner.
 - [ ] Выполнить полный self-update acceptance на будущем явно разрешённом RouteWeaver prerelease Release с реальной tag-specific attestation; не создавать tag/Release только ради теста.
 - [ ] Закрыть production-интеграцию Xray/3x-ui: расширить deployment matrix, проверить реальные DIRECT/VPN egress, DNS, DNS leaks и QUIC; сохранить безопасный отказ при несовместимых unmanaged rules.
 - [x] Реализовать ограниченный Xray DNS policy/config generation: UDP/TCP/DoH upstream, inboundTag routing через DIRECT/VPN, явный guard существующего DNS block и fail-closed system-DNS fallback. DoT не поддерживается Xray-core 26.11.9, DoQ local mode обходит routing; оба режима исключены из v1. 3x-ui preview fail-closed для DNS-enabled fragments.
@@ -73,7 +73,7 @@
 
 ## Последняя проверка GitHub — 2026-12-10
 
-Текущий PR #1 head ветки `release/v1.0.0-prep`: `d6dfa7ca067d4b99fdc40d5b0f2c382097bbdb8b1c0b75f1e9fbe0535d6ad26c`. PR открыт, не слит; `main` не изменялась.
+На момент этого исторического checkpoint PR #1 head был `d6dfa7ca067d4b99fdc40d5b0f2c382097bbdb8b1c0b75f1e9fbe0535d6ad26c`. Актуальный checkpoint ниже supersedes эту запись. PR #1 открыт, не слит; `main` не изменялась.
 
 ### Подтверждённые результаты
 
@@ -95,7 +95,7 @@ Pre-publish native-smoke и post-publish release-smoke ещё не выполн�
 - Production feeds не допущены: Antifilter parser технически проходит malformed-entry budget, но domain-scope quality gate выявил 8 single-label и 7 PSL boundary rules. Feed остаётся REVIEW REQUIRED и выключен. Ни один владелец источника не подтвердил публичную перепубликацию данных.
 - Рабочий `config/sources.yaml` и реальный production routing-data Release не созданы. Synthetic publisher → downloader → repeat update → corrupted update/LKG recovery lifecycle проверяется CI, но не заменяет production bundle на разрешённых feeds.
 - Реальные опубликованные prerelease CLI archives и clean-machine install/update/rollback на Linux/macOS/Windows ещё не проверены. Post-publish smoke workflow ожидает первый prerelease.
-- CLI updater now implements standalone GitHub provenance verification with GitHub TUF and RFC 3161 timestamps. The current CI must still prove the live TUF bootstrap/rotation path; the complete updater acceptance against a RouteWeaver-produced tag-specific attestation awaits an explicitly authorized prerelease.
+- CLI updater implements standalone GitHub provenance verification with GitHub TUF and RFC 3161 timestamps. Live TUF bootstrap/current-root integration passed on HEAD `9eb433b`; acceptance against a RouteWeaver-produced tag-specific attestation still awaits an explicitly authorized prerelease.
 - DNS policy/config generation ограничена UDP/TCP/DoH upstream для встроенного Xray resolver. DoT не поддерживается pinned Xray-core 26.11.9; DoQ `quic+local` обходит routing и исключён. Это не перехватывает автоматически все DNS-запросы приложений.
 - Реальные DIRECT/VPN egress, public IP, DNS leak, QUIC/HTTP3 handshake и VPN-outage fail-closed проверки требуют контролируемой инфраструктуры и пока не выполнены.
 - Обычный Xray guarded activation ограничен Linux/systemd. Не закрыты другие init systems/OS, service user/group, backup unit/binary и полная traffic matrix.
@@ -106,3 +106,18 @@ PR #1 остаётся открытым и не слитым; `main` не изм
 ## Решение о выпуске
 
 Не создавать тег v1.0.0, пока обязательные условия выше не выполнены или владелец проекта явно не пересмотрел публичное обещание релиза. Нельзя описывать ручные операции или ограниченные тестовые сценарии как полностью автоматические production-возможности.
+
+## Актуальный release checkpoint — 2026-12-10, HEAD 9eb433b
+
+Канонический PR #1 head на момент проверки: `9eb433b0e8161b4592f2ef86809e0f962c89c899b89c9b8620bbfce1ff8d0987`, ветка `release/v1.0.0-prep`; PR открыт, не слит, `main` не менялась.
+
+- Go Test run [48503377959](https://github.com/ZelleoO/RouteWeaver/actions/runs/48503377959): Linux Test SUCCESS, включая Go tests, live GitHub TUF/SLSA v1 verification, vet, CLI smoke, Xray-core 26.11.9 validation, prepare-xray full/domain-only/IP-only E2E и cross-platform release build/packaging smoke (linux/amd64+arm64, windows/amd64+arm64, darwin/amd64+arm64). Windows tests SUCCESS, включая updater helper build and Windows CLI smoke. Antifilter read-only audit SUCCESS.
+- Отдельный [3x-ui E2E run 48503378050](https://github.com/ZelleoO/RouteWeaver/actions/runs/48503378050) SUCCESS: pinned 3x-ui 3.12.0 + Xray-core 26.11.9, API write/read-back, guarded apply, active route assertions и негативный rollback.
+- macOS updater lifecycle job [149003139821](https://github.com/ZelleoO/RouteWeaver/actions/runs/48503377959/job/149003139821) всё ещё QUEUED, runner_id=0, без шагов и логов. Это runner provisioning/capacity, не тестовый pass и пока не code failure. Полный CI acceptance на одном HEAD остаётся незакрытым до завершения job.
+- В Linux CI успешно прошли shell syntax и deterministic fixture tests для `scripts/network_acceptance.sh`. Они используют fake curl/dig и **не** доказывают реальный egress/DNS/QUIC.
+- Manual external acceptance matrix подготовлена: HTTPS public IP; DNS UDP/TCP source; DoH; HTTP/3-only QUIC; optional IPv6; optional VPN-outage fail-closed. Для реального запуска требуется контролируемый клиент с Xray TUN/transparent UDP-capable datapath, известные expected DIRECT/VPN egress IP и заранее проверенный Force-VPN endpoint. В текущем CI/agent execution environment нет подключённого такого клиентского datapath или выданных тестовых egress credentials; поэтому внешнюю матрицу не запускали и не подменяли фиктивным тестом.
+- Source audit: найден Snyfer CC BY 4.0 data feed с явным коммерческим повторным использованием и attribution; добавлен только disabled candidate `snyfer-risk-domains`. Это risk/threat feed, не RKN/geo-block source; остаются quality, stale-entry и signature verification review. Ruarxive data CC BY 4.0 не подходит как v1 candidate из-за обратной семантики и CC BY-SA 3.0 upstream govdomains component.
+
+Оставшиеся release blockers без изменений: подтверждённые production RKN/foreign-geoblock feeds; production `config/sources.yaml`; реальный routing-data Release lifecycle; настоящие RouteWeaver-tagged prerelease assets и tag-specific provenance acceptance; clean-machine install/update/rollback; внешние DIRECT/VPN egress, DNS leak, QUIC/HTTP3 и VPN outage acceptance; DNS upstream/IPOnDemand; расширенная deployment matrix; release artifact/secrets hygiene.
+
+Не создавать tag/Release, не активировать feeds, не сливать PR и не выполнять production deployment до закрытия gates.
