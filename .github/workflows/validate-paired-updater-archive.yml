@@ -93,12 +93,12 @@ jobs:
           $txPath = Join-Path $env:RW_ROOT 'cmd/routeweaver-update-helper/transaction_windows.go'
           $txSource = [System.IO.File]::ReadAllText($txPath)
           $oldCleanup = (@'
-          // These are durable snapshots of the failed pair. Once rollback is
-          // committed and the restored pair has been verified, they are no
-          // longer needed and must not accumulate beside the installation.
-          {j.Paths.CLIFailed, j.SHA256.CLIPrevious, "failed CLI snapshot"},
-          {j.Paths.HelperFailed, j.SHA256.HelperPrevious, "failed helper snapshot"},
-          '@) -replace '(?m)^ {10}', ''
+          			// These are durable snapshots of the failed pair. Once rollback is
+          			// committed and the restored pair has been verified, they are no
+          			// longer needed and must not accumulate beside the installation.
+          			{j.Paths.CLIFailed, j.SHA256.CLIPrevious, "failed CLI snapshot"},
+          			{j.Paths.HelperFailed, j.SHA256.HelperPrevious, "failed helper snapshot"},
+          '@)
           if ($txSource.Contains($oldCleanup)) {
             $txSource = $txSource.Replace($oldCleanup, '')
             [System.IO.File]::WriteAllText($txPath, $txSource, [System.Text.UTF8Encoding]::new($false))
@@ -114,16 +114,24 @@ jobs:
           if ($testSource.Contains($oldArtifacts)) {
             $testSource = $testSource.Replace($oldArtifacts, $newArtifacts)
             $verifyMarker = 'if err := verifyCommittedPair(j, j.SHA256.CLINew, j.SHA256.HelperNew); err != nil {'
-            $verifyRetention = (@'
+            $verifyRetention = @'
           for _, item := range []struct{ path, digest string }{
-          {j.Paths.CLIFailed, j.SHA256.CLIPrevious},
-          {j.Paths.HelperFailed, j.SHA256.HelperPrevious},
-          } {
-          if err := verifyDigest(item.path, item.digest); err != nil {
-          t.Errorf("failed rollback snapshot was not retained and verified: %v", err)
-          '@) -replace '(?m)^ {10}', ''
-	}
-	'@
+          		{j.Paths.CLIFailed, j.SHA256.CLIPrevious},
+          		{j.Paths.HelperFailed, j.SHA256.HelperPrevious},
+          	} {
+          		if err := verifyDigest(item.path, item.digest); err != nil {
+          			t.Errorf("failed rollback snapshot was not retained and verified: %v", err)
+          		}
+          	}
+          '@
+            $artifactIndex = $testSource.IndexOf($newArtifacts)
+            $verifyIndex = $testSource.IndexOf($verifyMarker, $artifactIndex)
+            if ($artifactIndex -lt 0 -or $verifyIndex -lt 0) { throw 'Could not locate rollback cleanup verification block' }
+            $testSource = $testSource.Insert($verifyIndex, $verifyRetention)
+            [System.IO.File]::WriteAllText($testPath, $testSource, [System.Text.UTF8Encoding]::new($false))
+          } elseif (-not $testSource.Contains('failed rollback snapshot was not retained and verified')) {
+            throw 'Unexpected rollback cleanup test source; refusing an ambiguous patch'
+          }
             $artifactIndex = $testSource.IndexOf($newArtifacts)
             $verifyIndex = $testSource.IndexOf($verifyMarker, $artifactIndex)
             if ($artifactIndex -lt 0 -or $verifyIndex -lt 0) { throw 'Could not locate rollback cleanup verification block' }
