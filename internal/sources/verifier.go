@@ -28,6 +28,7 @@ func (snyferExactListVerifier) ValidateMetadata(metadata SignatureMetadata) bool
 		metadata.Version > 0 && validStateTimestamp(metadata.BuiltAt) &&
 		metadata.Version == metadata.BuiltAt.Unix() &&
 		validStateTimestamp(metadata.VerifiedAt) &&
+		!metadata.VerifiedAt.Add(5*time.Minute).Before(metadata.BuiltAt) &&
 		validSHA256(metadata.KeySHA256) &&
 		validSHA256(metadata.EnvelopeSHA256) &&
 		validSHA256(metadata.DomainsSHA256)
