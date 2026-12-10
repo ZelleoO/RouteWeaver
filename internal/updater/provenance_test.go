@@ -230,6 +230,7 @@ func validExpectedProvenance() expectedProvenance {
 	return expectedProvenance{
 		repositoryURL: "https://github.com/ZelleoO/RouteWeaver",
 		owner: "ZelleoO",
+		workflowPath: releaseWorkflow,
 		sourceRef: "refs/tags/v1.2.3",
 		eventName: "push",
 		assetName: "routeweaver-v1.2.3-linux-amd64.tar.gz",
@@ -274,7 +275,7 @@ func validSLSAPredicate(expected expectedProvenance) map[string]any {
 }
 
 func validCertificateSummary(expected expectedProvenance) *certificate.Summary {
-	workflowURI := expected.repositoryURL + "/" + releaseWorkflow + "@" + expected.sourceRef
+	workflowURI := expected.repositoryURL + "/" + expected.workflowPath + "@" + expected.sourceRef
 	return &certificate.Summary{
 		CertificateIssuer: "Fulcio",
 		SubjectAlternativeName: workflowURI,
