@@ -46,6 +46,8 @@ class Audit:
     underscore_first_label: int
     underscore_other_label: int
     underscore_embedded: int
+    invalid_ascii_ldh: int
+    invalid_xn_alabels: int
 
 
 def normalize_domain(value: str) -> str | None:
@@ -118,6 +120,8 @@ def analyze(data: bytes) -> Audit:
     underscore_first_label = 0
     underscore_other_label = 0
     underscore_embedded = 0
+    invalid_ascii_ldh = 0
+    invalid_xn_alabels = 0
     first_len = last_len = 0
 
     for line_no, raw in enumerate(decoded.splitlines(), 1):
@@ -149,6 +153,12 @@ def analyze(data: bytes) -> Audit:
             invalid += 1
             reason = invalid_reason(value)
             reasons[reason] = reasons.get(reason, 0) + 1
+            if reason == "unsupported-character":
+                lowered = value.lower()
+                if all(char in "abcdefghijklmnopqrstuvwxyz0123456789-." for char in lowered):
+                    invalid_ascii_ldh += 1
+                if any(label.startswith("xn--") for label in lowered.split(".")):
+                    invalid_xn_alabels += 1
             if "_" in value:
                 underscore_records += 1
                 for index, label in enumerate(value.split(".")):
@@ -197,6 +207,8 @@ def analyze(data: bytes) -> Audit:
         underscore_first_label=underscore_first_label,
         underscore_other_label=underscore_other_label,
         underscore_embedded=underscore_embedded,
+        invalid_ascii_ldh=invalid_ascii_ldh,
+        invalid_xn_alabels=invalid_xn_alabels,
     )
 
 
@@ -292,6 +304,7 @@ def main() -> int:
         for reason, count in sorted(result.invalid_reasons.items()):
             print(f"  - {reason}: {count}")
     print(f"Underscore records: {result.underscore_records} (first-label: {result.underscore_first_label}; other leading labels: {result.underscore_other_label}; embedded: {result.underscore_embedded})")
+    print(f"Invalid ASCII LDH-only / xn-- A-label records: {result.invalid_ascii_ldh}/{result.invalid_xn_alabels}")
     if result.invalid_characters:
         print("Unsupported ASCII character occurrence counts (no records shown):")
         for char, count in sorted(result.invalid_characters.items()):
