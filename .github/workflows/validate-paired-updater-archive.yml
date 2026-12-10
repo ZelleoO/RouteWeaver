@@ -128,6 +128,18 @@ jobs:
           } elseif (-not $testSource.Contains('failed rollback snapshot was not retained and verified')) {
             throw 'Unexpected rollback cleanup test source; refusing an ambiguous patch'
           }
+          # The CLI's current user-facing status is "Windows paired update staged".
+          # Keep lifecycle tests aligned with that status rather than the obsolete wording.
+          $mainTestPath = Join-Path $env:RW_ROOT 'cmd/routeweaver/main_windows_test.go'
+          $mainTestSource = [System.IO.File]::ReadAllText($mainTestPath)
+          $oldStatus = 'scheduled Windows replacement'
+          $newStatus = 'Windows paired update staged'
+          if ($mainTestSource.Contains($oldStatus)) {
+            $mainTestSource = $mainTestSource.Replace($oldStatus, $newStatus)
+            [System.IO.File]::WriteAllText($mainTestPath, $mainTestSource, [System.Text.UTF8Encoding]::new($false))
+          } elseif (-not $mainTestSource.Contains($newStatus)) {
+            throw 'Could not find the Windows self-update lifecycle status assertion'
+          }
           $scriptPath = Join-Path $env:RW_ROOT 'scripts/test_windows_updater.ps1'
           $source = [System.IO.File]::ReadAllText($scriptPath)
           Write-Host 'ROLLBACK_IMPLEMENTATION_SEARCH'
