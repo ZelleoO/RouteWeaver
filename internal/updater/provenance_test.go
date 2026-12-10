@@ -27,6 +27,60 @@ func (fn provenanceTestRoundTripper) RoundTrip(request *http.Request) (*http.Res
 	return fn(request)
 }
 
+func TestSigstoreGoVerifierAcceptsGitHubSLSAV1BundleV03(t *testing.T) {
+	bundleBytes, err := os.ReadFile(filepath.Join("testdata", "github-provenance-bundle-v0.3.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootBytes, err := os.ReadFile(filepath.Join("testdata", "github-provenance-trusted-root.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var signedBundle bundle.Bundle
+	if err := signedBundle.UnmarshalJSON(bundleBytes); err != nil {
+		t.Fatalf("parse GitHub Sigstore v0.3 bundle: %v", err)
+	}
+	trustedRoot, err := root.NewTrustedRootFromJSON(rootBytes)
+	if err != nil {
+		t.Fatalf("parse GitHub fixture trusted root: %v", err)
+	}
+	verifier, err := verify.NewVerifier(
+		trustedRoot,
+		verify.WithSignedCertificateTimestamps(1),
+		verify.WithTransparencyLog(1),
+		verify.WithObserverTimestamps(1),
+	)
+	if err != nil {
+		t.Fatalf("initialize Sigstore verifier: %v", err)
+	}
+	digest, err := hex.DecodeString("ae57936def59bc4c75edd3a837d89bcefc6d3a5e31d55a6fa7a71624f92c3c3b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := verifier.Verify(
+		&signedBundle,
+		verify.NewPolicy(
+			verify.WithArtifactDigest("sha256", digest),
+			verify.WithoutIdentitiesUnsafe(),
+		),
+	)
+	if err != nil {
+		t.Fatalf("verify GitHub Sigstore v0.3 signature, certificate, SCT, Rekor proof and observer timestamp: %v", err)
+	}
+	if result == nil || result.Statement == nil || result.Signature == nil || result.Signature.Certificate == nil {
+		t.Fatal("Sigstore verifier returned an incomplete verification result")
+	}
+	if result.Statement.Type != "https://in-toto.io/Statement/v1" || result.Statement.PredicateType != slsaV1Predicate {
+		t.Fatalf("unexpected verified GitHub statement type/predicate: %q / %q", result.Statement.Type, result.Statement.PredicateType)
+	}
+	cert := result.Signature.Certificate
+	t.Logf("verified GitHub certificate summary: %+v", cert)
+	if cert.Issuer != githubOIDCIssuer ||
+		cert.SubjectAlternativeName != "https://github.com/actions/attest-demo/.github/workflows/build-python.yml@refs/heads/main" {
+		t.Fatalf("unexpected GitHub certificate identity: issuer=%q SAN=%q", cert.Issuer, cert.SubjectAlternativeName)
+	}
+}
+
 func TestSigstoreGoVerifierAcceptsUpstreamPublicGoodFixture(t *testing.T) {
 	fixtureDir := filepath.Join("testdata")
 	bundleBytes, err := os.ReadFile(filepath.Join(fixtureDir, "sigstore-public-good-bundle.json"))
