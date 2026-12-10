@@ -197,3 +197,22 @@ Documentation-only commits `34e55332` and `d1166176` record the trust downgrade 
 ### Verifier import correction and rerun — 2026-12-10
 
 The first verifier-refactor E2E attempt exposed a compile-time import regression in internal/sources/state.go (missing encoding/hex and unused strings). Corrected in 0115f9cb5fed6795e4480c6c80929f1e396d3cc0efb34b03c51805b2afcbbfac. On the corrected commit, push Go job Test completed successfully, including go test ./..., TUF/SLSA verification, go vet, build, CLI smoke, pinned Xray-core 26.11.9 validation and prepare-xray integration. The full Go workflow remains in progress for cross-platform packaging and native tests (run 48521282376); PR Go workflow 48521293052 is also in progress. Push 3x-ui E2E 48521282327 and PR E2E 48521293041 remain in progress during pinned 3x-ui build. External read-only audit 48521293040 completed SUCCESS. Do not mark the full acceptance gate green until all workflow conclusions are SUCCESS.
+
+
+## Signed LKG verifier lifecycle and build-path validation — 2026-12-10
+
+Code HEAD `4d94371e8c8d848de3d87b47906193aa2e2874c8846742930e2a930775f7380c` includes the signed-cache integrity and freshness enforcement:
+
+- Reopens the immutable raw envelope and verifies its SHA-256 and Ed25519 signature against the configured pinned key before cached data is consumed.
+- Reconciles persisted verification metadata with the signed envelope and normalized parsed payload; checks verification timestamp consistency with the snapshot.
+- Enforces `max_age` on cached signed state. A stale LKG forces an update even before `update_interval`; no-network builds reject stale data.
+- Tampered cached snapshots fail closed. Lower signed versions and same-version content mutation are rejected before snapshot publication. Quality-rejected candidates may retain a diagnostic raw snapshot but do not replace the previous LKG.
+- Signed/unsigned trust transitions remain rejected; local-admin rollback of the complete state/snapshot directory remains outside the protection boundary.
+
+Validation:
+- Push Go tests [48526635115](https://github.com/ZelleoO/RouteWeaver/actions/runs/48526635115): SUCCESS, including go test ./..., TUF/SLSA, vet/build/CLI, Xray-core 26.11.9 validation, prepare-xray integration, Windows tests, macOS updater lifecycle, native archives and read-only feed audit.
+- PR 3x-ui 3.12.0 + live Xray routing E2E [48526644660](https://github.com/ZelleoO/RouteWeaver/actions/runs/48526644660): SUCCESS.
+- PR external read-only audit [48526644710](https://github.com/ZelleoO/RouteWeaver/actions/runs/48526644710): SUCCESS.
+- PR Go tests [48526644591](https://github.com/ZelleoO/RouteWeaver/actions/runs/48526644591) and push 3x-ui E2E [48526635129](https://github.com/ZelleoO/RouteWeaver/actions/runs/48526635129) were pending when this note was prepared. Do not mark the entire push/PR matrix green until both conclude SUCCESS.
+
+No merge, stable Release/tag, production source activation or deployment. Snyfer and Antifilter remain disabled pending quality and licensing approval.
