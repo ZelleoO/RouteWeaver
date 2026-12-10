@@ -467,19 +467,20 @@ func seedSignedSourceStateForCLITest(t *testing.T, root string, now, builtAt tim
 		Signature string `json:"sig"`
 	}{builtAt.Unix(), builtAtText, domains, base64.RawURLEncoding.EncodeToString(signature)})
 	if err != nil { t.Fatal(err) }
-	canonical, evidence, err := sources.VerifySnyferSignedFeed(envelope, publicKeyBase64, 48*time.Hour, builtAt.Add(time.Minute))
+	downloadedAt := builtAt.Add(time.Minute)
+	canonical, evidence, err := sources.VerifySnyferSignedFeed(envelope, publicKeyBase64, 48*time.Hour, downloadedAt.Add(time.Second))
 	if err != nil { t.Fatal(err) }
 	parsed, err := sources.ParseDomainList(bytes.NewReader(canonical))
 	if err != nil { t.Fatal(err) }
 	snapshot, err := sources.SaveSnapshot(root, "feed", sources.FetchResult{
 		URL: "https://feed.example/signed.json", StatusCode: 200, ContentType: "application/json",
-		Body: envelope, DownloadedAt: now.Add(-time.Hour), Verification: &evidence,
+		Body: envelope, DownloadedAt: downloadedAt, Verification: &evidence,
 	})
 	if err != nil { t.Fatal(err) }
 	if err := sources.SaveSourceState(root, "feed", "blocked-domains", "domain-list", snapshot, parsed); err != nil { t.Fatal(err) }
 	return config.Source{
 		ID: "feed", Category: "blocked-domains", Format: "domain-list",
-		UpdateInterval: "24h", Enabled: true,
+		UpdateInterval: "168h", Enabled: true,
 		Signature: &config.SourceSignature{
 			Type: "ed25519-snyfer-exact-list", PublicKey: publicKeyBase64,
 			MaxAge: "48h", RollbackProtection: true,
