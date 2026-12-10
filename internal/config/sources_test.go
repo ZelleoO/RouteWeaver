@@ -235,3 +235,36 @@ func TestDecodeSourceFileRejectsShareAlikeEnabledSource(t *testing.T) {
 		t.Fatal("v1 public source must not impose share-alike obligations")
 	}
 }
+
+
+func TestDecodeSourceFileAcceptsPinnedEd25519SignaturePolicy(t *testing.T) {
+	input := strings.Replace(validSources,
+		"    category: \"blocked-domains\"",
+		"    category: \"blocked-domains\"\n    signature:\n      type: \"ed25519-snyfer-exact-list\"\n      public_key: \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\n      max_age: \"48h\"\n      rollback_protection: true", 1)
+	got, err := DecodeSourceFile(strings.NewReader(input))
+	if err != nil { t.Fatal(err) }
+	if got.Sources[0].Signature == nil || !got.Sources[0].Signature.RollbackProtection {
+		t.Fatalf("signature policy was not decoded: %+v", got.Sources[0].Signature)
+	}
+}
+
+func TestDecodeSourceFileRejectsUnsafeSignaturePolicy(t *testing.T) {
+	base := strings.Replace(validSources,
+		"    category: \"blocked-domains\"",
+		"    category: \"blocked-domains\"\n    signature:\n      type: \"ed25519-snyfer-exact-list\"\n      public_key: \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\n      max_age: \"48h\"\n      rollback_protection: true", 1)
+	tests := []struct{name, old, replacement string}{
+		{"unknown algorithm", "ed25519-snyfer-exact-list", "ed25519-unknown"},
+		{"invalid key", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "not-a-key"},
+		{"unbounded max age", "48h", "999h"},
+		{"rollback disabled", "rollback_protection: true", "rollback_protection: false"},
+		{"wrong format", "format: \"domain-list\"", "format: \"mixed-list\""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			input := strings.Replace(base, test.old, test.replacement, 1)
+			if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+				t.Fatal("unsafe signature policy was accepted")
+			}
+		})
+	}
+}
