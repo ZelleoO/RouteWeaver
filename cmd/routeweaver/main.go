@@ -609,6 +609,9 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 		if err != nil {
 			return fmt.Errorf("source %q has no usable successful state: %w; run fetch-source or update first", source.ID, err)
 		}
+		if err := sources.ValidateSourceStateTrust(source, state); err != nil {
+			return fmt.Errorf("source %q cached state trust validation failed: %w", source.ID, err)
+		}
 		if state.Category != source.Category || state.Format != source.Format {
 			return fmt.Errorf("source %q cached state does not match configured category/format; fetch it again", source.ID)
 		}
