@@ -25,7 +25,7 @@ func TestWriteFailureResultUsesOnlyDerivedTargetPath(t *testing.T) {
 		"invalid-digest",
 	}
 
-	writeFailureResult(args, errors.New("invalid parent process ID"))
+	writeFailureResultInDirectory(args, errors.New("invalid parent process ID"), dir)
 
 	data, err := os.ReadFile(resultPath)
 	if err != nil {
@@ -55,10 +55,33 @@ func TestWriteFailureResultRejectsCallerChosenPath(t *testing.T) {
 		"invalid-digest",
 	}
 
-	writeFailureResult(args, errors.New("invalid parent process ID"))
+	writeFailureResultInDirectory(args, errors.New("invalid parent process ID"), dir)
 
 	if _, err := os.Lstat(arbitrary); !os.IsNotExist(err) {
 		t.Fatalf("helper wrote to caller-chosen path: %v", err)
+	}
+}
+
+func TestWriteFailureResultRejectsTargetOutsideHelperDirectory(t *testing.T) {
+	helperDir := t.TempDir()
+	targetDir := t.TempDir()
+	target := filepath.Join(targetDir, "routeweaver.exe")
+	resultPath := target + ".update-result.json"
+	args := []string{
+		"install",
+		"not-a-pid",
+		target,
+		filepath.Join(targetDir, "staged.exe"),
+		target + ".previous",
+		resultPath,
+		target + ".update-ready",
+		"invalid-digest",
+	}
+
+	writeFailureResultInDirectory(args, errors.New("invalid parent process ID"), helperDir)
+
+	if _, err := os.Lstat(resultPath); !os.IsNotExist(err) {
+		t.Fatalf("helper wrote outside its executable directory: %v", err)
 	}
 }
 
@@ -67,8 +90,8 @@ func TestWriteFailureResultIgnoresInvalidProtocol(t *testing.T) {
 	target := filepath.Join(dir, "routeweaver.exe")
 	resultPath := target + ".update-result.json"
 
-	writeFailureResult([]string{"unknown", "1", target, "stage", target + ".previous", resultPath, "ready", "digest"}, errors.New("failure"))
-	writeFailureResult([]string{"install", "1"}, errors.New("failure"))
+	writeFailureResultInDirectory([]string{"unknown", "1", target, "stage", target + ".previous", resultPath, "ready", "digest"}, errors.New("failure"), dir)
+	writeFailureResultInDirectory([]string{"install", "1"}, errors.New("failure"), dir)
 	if _, err := os.Lstat(resultPath); !os.IsNotExist(err) {
 		t.Fatalf("helper wrote a result for an invalid protocol: %v", err)
 	}
