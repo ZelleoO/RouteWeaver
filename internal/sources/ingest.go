@@ -53,8 +53,10 @@ func ingestFetchedSource(root string, source config.Source, fetched FetchResult)
 	if stateErr != nil && !errors.Is(stateErr, os.ErrNotExist) {
 		return IngestResult{}, fmt.Errorf("load previous source trust baseline: %w", stateErr)
 	}
-	if source.Signature == nil && hasPrevious && previous.Verification != nil {
-		return IngestResult{}, fmt.Errorf("source %q trust downgrade rejected: configured unsigned source cannot replace a previously verified signed state", source.ID)
+	if hasPrevious {
+		if err := ValidateSourceStateTrust(source, previous); err != nil {
+			return IngestResult{}, err
+		}
 	}
 
 	parseBody := fetched.Body
@@ -76,12 +78,6 @@ func ingestFetchedSource(root string, source config.Source, fetched FetchResult)
 			}
 			if source.Signature.RollbackProtection {
 				if hasPrevious {
-					if previous.Verification == nil {
-						return IngestResult{}, fmt.Errorf("source %q has an unsigned previous state; refusing signed-source bootstrap without an operator-reviewed reset", source.ID)
-					}
-					if previous.Verification.KeySHA256 != metadata.KeySHA256 {
-						return IngestResult{}, fmt.Errorf("source %q signing key changed; refusing automatic trust-baseline replacement", source.ID)
-					}
 					switch {
 					case metadata.Version < previous.Verification.Version:
 						return IngestResult{}, fmt.Errorf("source %q signed version rollback rejected: current %d, stored %d",
@@ -229,17 +225,8 @@ func IngestWithFallback(ctx context.Context, root string, source config.Source, 
 	if stateErr != nil {
 		return IngestResult{}, fmt.Errorf("source %q failed (%v) and no usable previous state exists: %w", source.ID, err, stateErr)
 	}
-	if source.Signature == nil && previous.Verification != nil {
-		return IngestResult{}, fmt.Errorf("source %q trust downgrade rejected: unsigned configuration cannot reuse a previously verified signed state", source.ID)
-	}
-	if source.Signature != nil {
-		if previous.Verification == nil || previous.Verification.Type != source.Signature.Type {
-			return IngestResult{}, fmt.Errorf("source %q failed and previous state has no matching verified signature", source.ID)
-		}
-		keyFingerprint, keyErr := SignatureKeyFingerprint(source.Signature.PublicKey)
-		if keyErr != nil || previous.Verification.KeySHA256 != keyFingerprint {
-			return IngestResult{}, fmt.Errorf("source %q failed and previous state was verified by a different signing key", source.ID)
-		}
+	if err := ValidateSourceStateTrust(source, previous); err != nil {
+		return IngestResult{}, fmt.Errorf("source %q failed and cached state trust does not match configuration: %w", source.ID, err)
 	}
 	if previous.Category != source.Category || previous.Format != source.Format {
 		return IngestResult{}, fmt.Errorf("source %q failed and previous state category/format no longer matches configuration", source.ID)
