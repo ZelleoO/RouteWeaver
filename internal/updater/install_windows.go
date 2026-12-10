@@ -59,6 +59,11 @@ func scheduleWindowsRollback(executablePath string) error {
 	if err != nil {
 		return fmt.Errorf("inspect previous CLI backup: %w", err)
 	}
+	if _, err := os.Lstat(helperBackupPath); os.IsNotExist(err) {
+		return fmt.Errorf("rollback to a pre-helper installation is not supported: no previous helper backup exists")
+	} else if err != nil {
+		return fmt.Errorf("inspect previous helper backup: %w", err)
+	}
 	helperBackup, err := readVerifiedBackup(helperBackupPath)
 	if err != nil {
 		return fmt.Errorf("inspect previous helper backup: %w", err)
