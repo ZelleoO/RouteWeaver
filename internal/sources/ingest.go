@@ -59,6 +59,9 @@ func ingestFetchedSource(root string, source config.Source, fetched FetchResult)
 
 	parseBody := fetched.Body
 	if source.Signature != nil {
+		if !source.Signature.RollbackProtection {
+			return IngestResult{}, fmt.Errorf("source %q signed ingestion requires rollback_protection: true", source.ID)
+		}
 		maxAge, err := time.ParseDuration(source.Signature.MaxAge)
 		if err != nil || maxAge <= 0 {
 			return IngestResult{}, fmt.Errorf("invalid signature max_age for source %q", source.ID)
