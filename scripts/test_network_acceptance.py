@@ -24,6 +24,8 @@ if args == ["--version"]:
     raise SystemExit(0)
 if "--connect-timeout" not in args or "--max-time" not in args:
     raise SystemExit("curl timeout options are missing")
+if "--noproxy" not in args or args[args.index("--noproxy") + 1] != "*":
+    raise SystemExit("curl must bypass environment proxies for datapath acceptance")
 
 if os.environ.get("FAKE_VPN_URL") and os.environ["FAKE_VPN_URL"] in args:
     raise SystemExit(int(os.environ.get("FAKE_VPN_EXIT", "7")))
@@ -72,6 +74,9 @@ class NetworkAcceptanceTests(unittest.TestCase):
         self.env = os.environ.copy()
         self.env.update({
             "PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""),
+            "HTTP_PROXY": "http://127.0.0.1:9",
+            "HTTPS_PROXY": "http://127.0.0.1:9",
+            "ALL_PROXY": "http://127.0.0.1:9",
             "EXPECTED_EGRESS_IPV4": "198.51.100.10",
             "EXPECTED_DNS_EGRESS_IPV4": "198.51.100.10",
             "EXPECTED_DOH_EGRESS_IPV4": "198.51.100.10",
