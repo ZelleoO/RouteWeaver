@@ -63,12 +63,12 @@ jobs:
                   relative = pathlib.PurePosixPath(normalized)
                   if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
                       raise SystemExit(f"unsafe ZIP entry: {item.filename!r}")
-                  entries.append((item, relative))
+                  entries.append((item, relative, normalized.endswith("/")))
 
-              files = {str(path) for item, path in entries if not item.is_dir()}
+              files = {str(path) for item, path, is_dir in entries if not is_dir}
               conflicts = sorted({
                   (str(parent), str(path))
-                  for _, path in entries
+                  for _, path, _ in entries
                   for parent in path.parents
                   if str(parent) in files
               })
@@ -78,11 +78,11 @@ jobs:
                       print(f"  file={parent!r} blocks={path!r}")
                   raise SystemExit("archive contains paths that cannot be represented as a directory tree")
 
-              for item, relative in sorted(entries, key=lambda pair: (len(pair[1].parts), str(pair[1]))):
+              for item, relative, is_dir in sorted(entries, key=lambda pair: (len(pair[1].parts), str(pair[1]))):
                   target = (destination / pathlib.Path(*relative.parts)).resolve()
                   if destination not in target.parents and target != destination:
                       raise SystemExit(f"ZIP entry escapes destination: {item.filename!r}")
-                  if item.is_dir():
+                  if is_dir:
                       target.mkdir(parents=True, exist_ok=True)
                   else:
                       target.parent.mkdir(parents=True, exist_ok=True)
