@@ -453,15 +453,17 @@ func validateVerifiedProvenance(result *verify.VerificationResult, expected expe
 	if statement.Type != "https://in-toto.io/Statement/v1" || statement.PredicateType != slsaV1Predicate {
 		return fmt.Errorf("attestation is not an in-toto SLSA v1 provenance statement")
 	}
-	if len(statement.Subject) != 1 || statement.Subject[0] == nil {
-		return fmt.Errorf("release provenance must contain exactly one subject")
+	matchingSubjects := 0
+	for _, subject := range statement.Subject {
+		if subject == nil || path.Base(subject.Name) != expected.assetName {
+			continue
+		}
+		if subject.Digest["sha256"] == expected.digestHex {
+			matchingSubjects++
+		}
 	}
-	subject := statement.Subject[0]
-	if path.Base(subject.Name) != expected.assetName {
-		return fmt.Errorf("provenance subject name does not match the selected release asset")
-	}
-	if subject.Digest["sha256"] != expected.digestHex {
-		return fmt.Errorf("provenance subject digest does not match the downloaded release asset")
+	if matchingSubjects != 1 {
+		return fmt.Errorf("provenance must contain exactly one subject matching the selected release asset name and digest")
 	}
 	if statement.Predicate == nil {
 		return fmt.Errorf("SLSA provenance predicate is missing")
