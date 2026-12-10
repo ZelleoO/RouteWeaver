@@ -23,6 +23,7 @@ type SnapshotMetadata struct {
 	SizeBytes   int       `json:"size_bytes"`
 	SHA256      string    `json:"sha256"`
 	DataFile    string    `json:"data_file"`
+	Verification *SignatureMetadata `json:"verification,omitempty"`
 }
 
 type SavedSnapshot struct {
@@ -63,7 +64,7 @@ func SaveSnapshot(root, sourceID string, result FetchResult) (SavedSnapshot, err
 	metadata := SnapshotMetadata{
 		SourceID: sourceID, URL: result.URL, Downloaded: downloaded,
 		StatusCode: result.StatusCode, ContentType: result.ContentType,
-		SizeBytes: len(result.Body), SHA256: hash, DataFile: dataName,
+		SizeBytes: len(result.Body), SHA256: hash, DataFile: dataName, Verification: result.Verification,
 	}
 	encoded, err := json.MarshalIndent(metadata, "", "  ")
 	if err != nil {
