@@ -118,6 +118,9 @@ jobs:
           } elseif (-not $testSource.Contains($workerDigestNew)) {
             throw 'Could not locate transaction fixture worker digest'
           }
+          $swapLine = 'j.SHA256.HelperNew, j.SHA256.HelperPrevious = j.SHA256.HelperPrevious, j.SHA256.HelperNew'
+          $swapWithWorker = $swapLine + [Environment]::NewLine + '    j.SHA256.HelperWorker = j.SHA256.HelperPrevious'
+          $testSource = $testSource.Replace($swapLine, $swapWithWorker)
           $journalMarker = 'journalPath := path("routeweaver.exe.update-transaction.json")'
           $rollbackFixture = 'if action == transaction.ActionRollback {' + [Environment]::NewLine + '        j.SHA256.HelperWorker = digestTestBytes([]byte("old-helper"))' + [Environment]::NewLine + '    }' + [Environment]::NewLine + '    ' + $journalMarker
           if ([regex]::Matches($testSource, [regex]::Escape($journalMarker)).Count -ne 1) { throw 'Could not locate transaction fixture journal marker' }
