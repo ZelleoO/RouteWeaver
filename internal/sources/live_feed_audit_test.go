@@ -1,6 +1,8 @@
 package sources
 
 import (
+	"crypto/sha256"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -33,7 +35,8 @@ func TestAntifilterLiveFeedParser(t *testing.T) {
 		maxInvalidPercent = 0.2
 		minUniqueEntries  = 1_000_000
 	)
-	parsed, err := ParseDomainListWithOptions(file, ParseOptions{
+	hasher := sha256.New()
+	parsed, err := ParseDomainListWithOptions(io.TeeReader(file, hasher), ParseOptions{
 		InvalidEntries:    "skip",
 		MaxInvalidEntries: maxInvalidEntries,
 		MaxInvalidPercent: maxInvalidPercent,
@@ -61,6 +64,7 @@ func TestAntifilterLiveFeedParser(t *testing.T) {
 	}
 
 	singleLabel, publicSuffixes, parentCovered, topParents := auditDomainCoverage(parsed.Domains)
+	t.Logf("Feed SHA-256: %x", hasher.Sum(nil))
 	t.Logf("Go parser live-feed audit passed: input=%d unique=%d duplicates=%d rejected=%d (%.4f%%); caps=%d/%.4f%%",
 		stats.InputEntries, stats.UniqueEntries, stats.Duplicates, stats.RejectedEntries,
 		rejectedPercent, maxInvalidEntries, maxInvalidPercent)
