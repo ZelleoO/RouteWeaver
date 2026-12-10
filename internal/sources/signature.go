@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -56,8 +57,11 @@ func VerifySnyferSignedFeed(data []byte, publicKeyBase64 string, maxAge time.Dur
 		return nil, metadata, fmt.Errorf("decode signed source envelope: %w", err)
 	}
 	var trailing any
-	if err := decoder.Decode(&trailing); err == nil {
-		return nil, metadata, fmt.Errorf("signed source envelope contains trailing JSON data")
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return nil, metadata, fmt.Errorf("signed source envelope contains trailing JSON data")
+		}
+		return nil, metadata, fmt.Errorf("signed source envelope has invalid trailing data: %w", err)
 	}
 	if envelope.Version <= 0 || len(envelope.Domains) == 0 || len(envelope.Domains) > 1_000_000 {
 		return nil, metadata, fmt.Errorf("signed source envelope has invalid version or domain count")
