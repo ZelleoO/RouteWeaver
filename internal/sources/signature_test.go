@@ -176,14 +176,20 @@ func TestIngestRejectsSignedVersionRollbackAndSameVersionMutation(t *testing.T) 
 	previousTime := now.Add(-2 * time.Minute)
 	previousBody := signedSnyferFixture(t, privateKey, previousTime, []string{"a.example"})
 	previous := seedSignedSourceState(t, root, source, previousBody, now.Add(-time.Minute))
+	before, err := LoadSourceState(root, source.ID)
+	if err != nil { t.Fatal(err) }
+	snapshotPattern := filepath.Join(root, "snapshots", "raw", source.ID, "*.txt")
+	beforeSnapshots, err := filepath.Glob(snapshotPattern)
+	if err != nil { t.Fatal(err) }
 
 	rollbackBody := signedSnyferFixture(t, privateKey, previousTime.Add(-time.Second), []string{"a.example"})
-	_, err := ingestFetchedSource(root, source, FetchResult{
+	_, err = ingestFetchedSource(root, source, FetchResult{
 		URL: source.URL, StatusCode: 200, Body: rollbackBody, DownloadedAt: now,
 	})
 	if err == nil || !strings.Contains(err.Error(), "version rollback") {
 		t.Fatalf("expected version rollback rejection, got %v", err)
 	}
+	assertSignedLKGUnchanged(t, root, source.ID, before, beforeSnapshots)
 
 	mutatedSameVersion := signedSnyferFixture(t, privateKey, previousTime, []string{"b.example"})
 	_, err = ingestFetchedSource(root, source, FetchResult{
@@ -192,8 +198,59 @@ func TestIngestRejectsSignedVersionRollbackAndSameVersionMutation(t *testing.T) 
 	if err == nil || !strings.Contains(err.Error(), "reused signed version") {
 		t.Fatalf("expected same-version content mutation rejection, got %v", err)
 	}
+	assertSignedLKGUnchanged(t, root, source.ID, before, beforeSnapshots)
 
 	if previous.Version != previousTime.Unix() { t.Fatal("test fixture version mismatch") }
+}
+
+func assertSignedLKGUnchanged(t *testing.T, root, sourceID string, before SourceState, beforeSnapshots []string) {
+	t.Helper()
+	after, err := LoadSourceState(root, sourceID)
+	if err != nil { t.Fatalf("last-known-good state was lost after rejected update: %v", err) }
+	if after.RawSHA256 != before.RawSHA256 || !after.UpdatedAt.Equal(before.UpdatedAt) ||
+		after.Verification == nil || before.Verification == nil ||
+		after.Verification.Version != before.Verification.Version ||
+		len(after.Parsed.Domains) != len(before.Parsed.Domains) || after.Parsed.Domains[0] != before.Parsed.Domains[0] {
+		t.Fatalf("rejected update modified last-known-good state: before=%+v after=%+v", before, after)
+	}
+	afterSnapshots, err := filepath.Glob(filepath.Join(root, "snapshots", "raw", sourceID, "*.txt"))
+	if err != nil { t.Fatal(err) }
+	if len(afterSnapshots) != len(beforeSnapshots) {
+		t.Fatalf("rejected version wrote a raw snapshot: before=%d after=%d", len(beforeSnapshots), len(afterSnapshots))
+	}
+}
+
+func TestRejectedSignedQualityUpdatePreservesPreviousLKG(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	source := signedTestSource(encodedKey)
+	source.MinEntries = 2
+	root := t.TempDir()
+	previousTime := now.Add(-2 * time.Minute)
+	previousBody := signedSnyferFixture(t, privateKey, previousTime, []string{"a.example"})
+	seedSignedSourceState(t, root, source, previousBody, now.Add(-time.Minute))
+	before, err := LoadSourceState(root, source.ID)
+	if err != nil { t.Fatal(err) }
+
+	candidateTime := now.Add(-30 * time.Second)
+	candidateBody := signedSnyferFixture(t, privateKey, candidateTime, []string{"b.example"})
+	_, err = ingestFetchedSource(root, source, FetchResult{
+		URL: source.URL, StatusCode: 200, Body: candidateBody, DownloadedAt: now,
+	})
+	if err == nil || !strings.Contains(err.Error(), "below min_entries") {
+		t.Fatalf("expected quality rejection for candidate update, got %v", err)
+	}
+	after, err := LoadSourceState(root, source.ID)
+	if err != nil { t.Fatalf("previous LKG was lost after quality rejection: %v", err) }
+	if after.RawSHA256 != before.RawSHA256 || after.Verification.Version != before.Verification.Version ||
+		after.Parsed.Domains[0] != before.Parsed.Domains[0] {
+		t.Fatalf("quality-rejected update replaced LKG: before=%+v after=%+v", before, after)
+	}
+	snapshots, err := filepath.Glob(filepath.Join(root, "snapshots", "raw", source.ID, "*.txt"))
+	if err != nil { t.Fatal(err) }
+	if len(snapshots) != 2 {
+		t.Fatalf("verified but quality-rejected candidate snapshot should be retained for review; got %d snapshots, want 2", len(snapshots))
+	}
 }
 
 func TestIngestAcceptsIdenticalVersionAndPersistsVerificationMetadata(t *testing.T) {
