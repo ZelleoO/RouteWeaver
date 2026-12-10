@@ -86,6 +86,9 @@ func validateIDNALabels(value string) error {
 		if err := validateContextO(unicodeLabel); err != nil {
 			return err
 		}
+		if _, err := idna.Registration.ToASCII(unicodeLabel); err != nil {
+			return fmt.Errorf("U-label violates IDNA2008 registration rules: %w", err)
+		}
 		if strings.HasPrefix(label, "xn--") {
 			canonical, err := idna.Lookup.ToASCII(unicodeLabel)
 			if err != nil || canonical != label {
