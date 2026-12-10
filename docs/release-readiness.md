@@ -171,3 +171,8 @@ PR #1 остаётся открытым, не слитым. Не создава�
 - Push CI [48514280318](https://github.com/ZelleoO/RouteWeaver/actions/runs/48514280318) SUCCESS on code HEAD `80fcd3aeb41123655aedcbaf95d35132ce196ea23bfbb0a7cfdb9586303b2be7`: Go tests, vet, build, TUF/SLSA verification, CLI smoke, Xray-core 26.11.9 validation, prepare-xray integration, native archive smoke on Linux amd64/arm64, Windows amd64/arm64 and macOS Intel, Windows tests/CLI and macOS updater lifecycle all passed.
 - The separate pinned 3x-ui 3.12.0 + Xray-core 26.11.9 E2E [48514280191](https://github.com/ZelleoO/RouteWeaver/actions/runs/48514280191) was still running when this note was prepared. Do not mark that run complete until its final conclusion is SUCCESS.
 - No source activation, stable tag/Release, merge to main or production deployment.
+## Follow-up E2E confirmation — 2026-12-10
+
+The pinned 3x-ui isolated E2E [48514280191](https://github.com/ZelleoO/RouteWeaver/actions/runs/48514280191) has now completed SUCCESS on code HEAD `80fcd3aeb41123655aedcbaf95d35132ce196ea23bfbb0a7cfdb9586303b2be7`. Pinned 3x-ui 3.12.0 and Xray-core 26.11.9 build, isolated routing-data bundle, disposable panel identity/TLS/API token, guarded apply and active Xray routing assertions all passed. The earlier note that this run was in progress is superseded.
+
+Documentation-only commits `34e55332` and `d1166176` record the trust downgrade review. The current branch tip may therefore be newer than the exact tested code HEAD; no code changed after `80fcd3a` in those documentation commits. No merge, stable tag/Release, feed activation or production deployment occurred.
