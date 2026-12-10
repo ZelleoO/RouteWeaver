@@ -48,6 +48,15 @@ func IngestSource(ctx context.Context, root string, source config.Source, settin
 // ingestFetchedSource is separated from network I/O so signature and rollback
 // failure paths can be tested deterministically without a live HTTP endpoint.
 func ingestFetchedSource(root string, source config.Source, fetched FetchResult) (IngestResult, error) {
+	previous, stateErr := LoadSourceState(root, source.ID)
+	hasPrevious := stateErr == nil
+	if stateErr != nil && !errors.Is(stateErr, os.ErrNotExist) {
+		return IngestResult{}, fmt.Errorf("load previous source trust baseline: %w", stateErr)
+	}
+	if source.Signature == nil && hasPrevious && previous.Verification != nil {
+		return IngestResult{}, fmt.Errorf("source %q trust downgrade rejected: configured unsigned source cannot replace a previously verified signed state", source.ID)
+	}
+
 	parseBody := fetched.Body
 	if source.Signature != nil {
 		maxAge, err := time.ParseDuration(source.Signature.MaxAge)
@@ -63,8 +72,7 @@ func ingestFetchedSource(root string, source config.Source, fetched FetchResult)
 				return IngestResult{}, fmt.Errorf("verify source %q signature: %w", source.ID, err)
 			}
 			if source.Signature.RollbackProtection {
-				previous, stateErr := LoadSourceState(root, source.ID)
-				if stateErr == nil {
+				if hasPrevious {
 					if previous.Verification == nil {
 						return IngestResult{}, fmt.Errorf("source %q has an unsigned previous state; refusing signed-source bootstrap without an operator-reviewed reset", source.ID)
 					}
@@ -80,8 +88,6 @@ func ingestFetchedSource(root string, source config.Source, fetched FetchResult)
 						return IngestResult{}, fmt.Errorf("source %q reused signed version %d with different content",
 							source.ID, metadata.Version)
 					}
-				} else if !errors.Is(stateErr, os.ErrNotExist) {
-					return IngestResult{}, fmt.Errorf("load signed-source rollback baseline: %w", stateErr)
 				}
 			}
 			fetched.Verification = &metadata
@@ -219,6 +225,9 @@ func IngestWithFallback(ctx context.Context, root string, source config.Source, 
 	previous, stateErr := LoadSourceState(root, source.ID)
 	if stateErr != nil {
 		return IngestResult{}, fmt.Errorf("source %q failed (%v) and no usable previous state exists: %w", source.ID, err, stateErr)
+	}
+	if source.Signature == nil && previous.Verification != nil {
+		return IngestResult{}, fmt.Errorf("source %q trust downgrade rejected: unsigned configuration cannot reuse a previously verified signed state", source.ID)
 	}
 	if source.Signature != nil {
 		if previous.Verification == nil || previous.Verification.Type != source.Signature.Type {
