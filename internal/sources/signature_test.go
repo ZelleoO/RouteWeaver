@@ -1,0 +1,245 @@
+package sources
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ZelleoO/RouteWeaver/internal/config"
+)
+
+type testSnyferEnvelope struct {
+	Version int64 `json:"version"`
+	BuiltAt string `json:"builtAt"`
+	Domains []string `json:"domains"`
+	Signature string `json:"sig"`
+}
+
+func signedSnyferFixture(t *testing.T, privateKey ed25519.PrivateKey, builtAt time.Time, domains []string) []byte {
+	t.Helper()
+	domainsJSON, err := json.Marshal(domains)
+	if err != nil { t.Fatal(err) }
+	digest := sha256.Sum256(domainsJSON)
+	message := "snyfer-exact-list|v=" + itoa64(builtAt.Unix()) +
+		"|builtAt=" + builtAt.UTC().Format(time.RFC3339Nano) +
+		"|count=" + itoa64(int64(len(domains))) +
+		"|sha256=" + hex.EncodeToString(digest[:])
+	signature := ed25519.Sign(privateKey, []byte(message))
+	envelope := testSnyferEnvelope{
+		Version: builtAt.Unix(), BuiltAt: builtAt.UTC().Format(time.RFC3339Nano),
+		Domains: domains, Signature: base64.RawURLEncoding.EncodeToString(signature),
+	}
+	encoded, err := json.Marshal(envelope)
+	if err != nil { t.Fatal(err) }
+	return encoded
+}
+
+func itoa64(value int64) string {
+	return fmt.Sprintf("%d", value)
+}
+
+func newSnyferTestKeys(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey, string) {
+	t.Helper()
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	return publicKey, privateKey, base64.StdEncoding.EncodeToString(publicKey)
+}
+
+func TestVerifySnyferSignedFeedAcceptsValidEnvelope(t *testing.T) {
+	publicKey, privateKey, encodedKey := newSnyferTestKeys(t)
+	_ = publicKey
+	now := time.Now().UTC().Truncate(time.Second)
+	data := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example", "b.example"})
+	got, metadata, err := VerifySnyferSignedFeed(data, encodedKey, 48*time.Hour, now)
+	if err != nil { t.Fatal(err) }
+	if string(got) != "a.example\nb.example\n" {
+		t.Fatalf("unexpected normalized payload: %q", got)
+	}
+	if metadata.Version != now.Add(-time.Minute).Unix() || metadata.Type != "ed25519-snyfer-exact-list" {
+		t.Fatalf("unexpected signature metadata: %+v", metadata)
+	}
+	for name, value := range map[string]string{
+		"key": metadata.KeySHA256, "envelope": metadata.EnvelopeSHA256, "domains": metadata.DomainsSHA256,
+	} {
+		if !validSHA256(value) { t.Fatalf("%s digest is invalid: %q", name, value) }
+	}
+}
+
+func TestVerifySnyferSignedFeedRejectsTamperingAndMalformedInput(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	valid := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example", "b.example"})
+	var envelope map[string]any
+	if err := json.Unmarshal(valid, &envelope); err != nil { t.Fatal(err) }
+	envelope["domains"] = []any{"a.example", "evil.example"}
+	tampered, err := json.Marshal(envelope)
+	if err != nil { t.Fatal(err) }
+
+	tests := []struct{name string; data []byte}{
+		{"tampered domains", tampered},
+		{"trailing JSON", append(append([]byte{}, valid...), []byte("{}")...)},
+		{"trailing garbage", append(append([]byte{}, valid...), []byte("oops")...)},
+		{"unknown field", append(append([]byte{}, valid[:len(valid)-1]...), []byte(`, "extra": true}`)...)} ,
+		{"truncated JSON", valid[:len(valid)/2]},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if _, _, err := VerifySnyferSignedFeed(test.data, encodedKey, 48*time.Hour, now); err == nil {
+				t.Fatal("invalid signed envelope was accepted")
+			}
+		})
+	}
+}
+
+func TestVerifySnyferSignedFeedRejectsWrongKeyStaleFutureAndNonCanonicalDomains(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	_, _, wrongKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	tests := []struct{name string; data []byte; key string; maxAge time.Duration}{
+		{"wrong key", signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"}), wrongKey, 48*time.Hour},
+		{"stale", signedSnyferFixture(t, privateKey, now.Add(-72*time.Hour), []string{"a.example"}), encodedKey, 48*time.Hour},
+		{"future", signedSnyferFixture(t, privateKey, now.Add(10*time.Minute), []string{"a.example"}), encodedKey, 48*time.Hour},
+		{"unsorted", signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"b.example", "a.example"}), encodedKey, 48*time.Hour},
+		{"duplicate", signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example", "a.example"}), encodedKey, 48*time.Hour},
+		{"noncanonical", signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"A.example"}), encodedKey, 48*time.Hour},
+		{"invalid max age", signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"}), encodedKey, 0},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if _, _, err := VerifySnyferSignedFeed(test.data, test.key, test.maxAge, now); err == nil {
+				t.Fatal("invalid signature/source metadata was accepted")
+			}
+		})
+	}
+}
+
+func signedTestSource(key string) config.Source {
+	return config.Source{
+		ID: "snyfer-risk-domains", Name: "Snyfer signed test", Enabled: true,
+		URL: "https://example.org/signed.json", Format: "domain-list", Category: "blocked-domains",
+		MinEntries: 1, OnError: "keep_previous",
+		Signature: &config.SourceSignature{
+			Type: "ed25519-snyfer-exact-list", PublicKey: key,
+			MaxAge: "48h", RollbackProtection: true,
+		},
+	}
+}
+
+func seedSignedSourceState(t *testing.T, root string, source config.Source, body []byte, downloaded time.Time) SignatureMetadata {
+	t.Helper()
+	parsedBody, metadata, err := VerifySnyferSignedFeed(body, source.Signature.PublicKey, 48*time.Hour, downloaded)
+	if err != nil { t.Fatal(err) }
+	parsed, err := ParseDomainList(strings.NewReader(string(parsedBody)))
+	if err != nil { t.Fatal(err) }
+	snapshot, err := SaveSnapshot(root, source.ID, FetchResult{
+		URL: source.URL, StatusCode: 200, Body: body, DownloadedAt: downloaded,
+		Verification: &metadata,
+	})
+	if err != nil { t.Fatal(err) }
+	if err := SaveSourceState(root, source.ID, source.Category, source.Format, snapshot, parsed); err != nil {
+		t.Fatal(err)
+	}
+	return metadata
+}
+
+func TestIngestRejectsBadSignatureBeforeSavingOrParsing(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	body := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"})
+	body = []byte(strings.Replace(string(body), "a.example", "evil.example", 1))
+	root := t.TempDir()
+	_, err := ingestFetchedSource(root, signedTestSource(encodedKey), FetchResult{
+		URL: "https://example.org/signed.json", StatusCode: 200, Body: body, DownloadedAt: now,
+	})
+	if err == nil || !strings.Contains(err.Error(), "signature verification failed") {
+		t.Fatalf("expected signature failure, got %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "snapshots", "raw")); !os.IsNotExist(statErr) {
+		t.Fatalf("unverified source was saved before verification: %v", statErr)
+	}
+}
+
+func TestIngestRejectsSignedVersionRollbackAndSameVersionMutation(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	source := signedTestSource(encodedKey)
+	root := t.TempDir()
+	previousTime := now.Add(-2 * time.Minute)
+	previousBody := signedSnyferFixture(t, privateKey, previousTime, []string{"a.example"})
+	previous := seedSignedSourceState(t, root, source, previousBody, now.Add(-time.Minute))
+
+	rollbackBody := signedSnyferFixture(t, privateKey, previousTime.Add(-time.Second), []string{"a.example"})
+	_, err := ingestFetchedSource(root, source, FetchResult{
+		URL: source.URL, StatusCode: 200, Body: rollbackBody, DownloadedAt: now,
+	})
+	if err == nil || !strings.Contains(err.Error(), "version rollback") {
+		t.Fatalf("expected version rollback rejection, got %v", err)
+	}
+
+	mutatedSameVersion := signedSnyferFixture(t, privateKey, previousTime, []string{"b.example"})
+	_, err = ingestFetchedSource(root, source, FetchResult{
+		URL: source.URL, StatusCode: 200, Body: mutatedSameVersion, DownloadedAt: now.Add(time.Second),
+	})
+	if err == nil || !strings.Contains(err.Error(), "reused signed version") {
+		t.Fatalf("expected same-version content mutation rejection, got %v", err)
+	}
+
+	if previous.Version != previousTime.Unix() { t.Fatal("test fixture version mismatch") }
+}
+
+func TestIngestAcceptsIdenticalVersionAndPersistsVerificationMetadata(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	source := signedTestSource(encodedKey)
+	root := t.TempDir()
+	builtAt := now.Add(-time.Minute)
+	body := signedSnyferFixture(t, privateKey, builtAt, []string{"a.example"})
+	seedSignedSourceState(t, root, source, body, now.Add(-30*time.Second))
+
+	result, err := ingestFetchedSource(root, source, FetchResult{
+		URL: source.URL, StatusCode: 200, ContentType: "application/json",
+		Body: body, DownloadedAt: now,
+	})
+	if err != nil { t.Fatal(err) }
+	if result.Verification == nil || result.Verification.Version != builtAt.Unix() {
+		t.Fatalf("verified metadata missing from ingest result: %+v", result)
+	}
+	if result.Snapshot.Metadata.Verification == nil ||
+		result.Snapshot.Metadata.Verification.EnvelopeSHA256 != result.Verification.EnvelopeSHA256 {
+		t.Fatal("snapshot metadata did not persist signature evidence")
+	}
+	if err := SaveSourceState(root, source.ID, source.Category, source.Format, result.Snapshot, result.Parsed); err != nil {
+		t.Fatal(err)
+	}
+	state, err := LoadSourceState(root, source.ID)
+	if err != nil { t.Fatal(err) }
+	if state.Verification == nil || state.Verification.KeySHA256 != result.Verification.KeySHA256 {
+		t.Fatalf("last-known-good state did not persist verification evidence: %+v", state.Verification)
+	}
+}
+
+func TestIngestFallbackRejectsUnsignedPreviousStateForSignedSource(t *testing.T) {
+	root := t.TempDir()
+	parsed := ParsedList{Domains: []string{"a.example"}, Stats: ParseStats{InputEntries: 1, UniqueEntries: 1}}
+	snapshot := SavedSnapshot{Metadata: SnapshotMetadata{
+		Downloaded: time.Now().UTC(), SHA256: strings.Repeat("a", 64),
+	}}
+	if err := SaveSourceState(root, "snyfer-risk-domains", "blocked-domains", "domain-list", snapshot, parsed); err != nil {
+		t.Fatal(err)
+	}
+	source := signedTestSource(base64.StdEncoding.EncodeToString(make([]byte, ed25519.PublicKeySize)))
+	_, err := IngestWithFallback(t.Context(), root, source, config.SourceSettings{
+		FetchTimeout: "1s", MaxDownloadSizeMB: 1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "no matching verified signature") {
+		t.Fatalf("unsigned cached state bypassed signed-source requirement: %v", err)
+	}
+}
