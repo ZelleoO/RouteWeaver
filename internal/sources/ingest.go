@@ -57,7 +57,7 @@ func ingestFetchedSource(root string, source config.Source, fetched FetchResult)
 		switch source.Signature.Type {
 		case "ed25519-snyfer-exact-list":
 			verifiedBody, metadata, err := VerifySnyferSignedFeed(
-				fetched.Body, source.Signature.PublicKey, maxAge, fetched.DownloadedAt,
+				fetched.Body, source.Signature.PublicKey, maxAge, time.Now().UTC(),
 			)
 			if err != nil {
 				return IngestResult{}, fmt.Errorf("verify source %q signature: %w", source.ID, err)
