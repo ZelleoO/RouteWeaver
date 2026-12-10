@@ -26,7 +26,18 @@ EXPECTED_QUIC_EGRESS_IPV4=203.0.113.10 \
 - QUIC: curl выполняет HTTP/3-only запрос к Cloudflare trace endpoint; скрипт проверяет negotiated HTTP version 3 и egress IP в ответе.
 - Опционально IPv6 egress и DNS source IP можно проверить, задав EXPECTED_EGRESS_IPV6 и EXPECTED_DNS_EGRESS_IPV6.
 
-Скрипт нужно запускать отдельно для DIRECT и VPN профилей, меняя ожидаемые адреса и активную policy. Для DNS source check используется специальный TXT endpoint; см. Cloudflare debug endpoint docs и VPNalyzer DNS-leak test example:
+Скрипт нужно запускать отдельно для DIRECT и VPN профилей, меняя ожидаемые адреса и активную policy.
+
+Для проверки fail-closed при отказе VPN можно дополнительно задать `VPN_OUTAGE_PROBE_URL` — URL, который заведомо доступен напрямую, но в активной RouteWeaver policy принудительно направляется через VPN. Отключи VPN outbound (не DIRECT), оставив остальную сеть рабочей, и запусти скрипт:
+
+```bash
+EXPECTED_EGRESS_IPV4=<DIRECT_IPV4> \\
+VPN_OUTAGE_PROBE_URL=https://known-reachable-force-vpn.example/health \\
+VPN_OUTAGE_TIMEOUT_SECONDS=10 \\
+./scripts/network_acceptance.sh
+```
+
+Скрипт ожидает, что этот Force-VPN URL перестанет отвечать. Если HTTP-запрос завершается успешно (в том числе с HTTP 4xx/5xx), проверка падает: это может означать DIRECT fallback. Используй endpoint, который предварительно проверен как доступный по DIRECT; иначе сетевой отказ endpoint-а может дать ложноположительный результат. Это ручная проверка: скрипт не отключает VPN сам и не меняет конфигурацию Xray. Для DNS source check используется специальный TXT endpoint; см. Cloudflare debug endpoint docs и VPNalyzer DNS-leak test example:
 - https://developers.cloudflare.com/dns/troubleshooting/dns-debug-endpoints/
 - https://www.ndss-symposium.org/wp-content/uploads/F285-VPNalyzer-Slides.pdf#page=46
 Для HTTP/3-only curl см. https://curl.se/docs/http3.html.
