@@ -246,3 +246,8 @@ The previously pending workflows for commit `d2deb6e13f9a7109c316e44e3fd9b26dbb9
 - PR external feed read-only audit [48534881257](https://github.com/ZelleoO/RouteWeaver/actions/runs/48534881257): SUCCESS.
 
 This closes the CI execution gate for HEAD d2deb6e only. It does not close real external datapath acceptance, clean-machine published-release installation, source licensing approval, or the Windows helper self-update limitation. The helper is still not refreshed by CLI self-update; a safe second-process replacement design and its Windows success/failure lifecycle tests remain required. No merge, release/tag, production feed activation or deployment was performed.
+
+
+## Windows helper self-update — design gate
+
+A staged two-process design is documented in [docs/windows-helper-self-update-design.md](windows-helper-self-update-design.md). It requires both CLI and helper to be extracted from the same provenance-verified release archive, independently digest-checked, and installed through a staged bootstrap process that never overwrites its running image. It also requires paired CLI/helper backups and a transaction journal so rollback restores both files. This is a design proposal only; implementation and native Windows process-level tests are still required. Until then, self-update replaces only `routeweaver.exe`, and helper upgrades require a full archive replacement.
