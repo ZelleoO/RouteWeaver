@@ -526,7 +526,7 @@ func validateSLSAClaims(predicate map[string]any, cert *certificate.Summary, exp
 	}
 	workflow, ok := external["workflow"].(map[string]any)
 	if !ok || workflow["repository"] != expected.repositoryURL ||
-		workflow["ref"] != workflowRef || workflow["path"] != releaseWorkflow {
+		workflow["ref"] != workflowRef || workflow["path"] != expected.workflowPath {
 		return fmt.Errorf("SLSA workflow repository, ref, or path does not match the release")
 	}
 	internal, ok := buildDefinition["internalParameters"].(map[string]any)
@@ -578,7 +578,7 @@ func validateSLSAClaims(predicate map[string]any, cert *certificate.Summary, exp
 		cert.SourceRepositoryOwnerIdentifier != strconv.FormatInt(expected.ownerID, 10) ||
 		cert.BuildConfigURI != workflowURI || cert.BuildConfigDigest != expected.commit ||
 		cert.BuildSignerURI != workflowURI || cert.BuildSignerDigest != expected.commit ||
-		cert.RunnerEnvironment != "github-hosted" || cert.BuildTrigger != "push" {
+		cert.RunnerEnvironment != "github-hosted" || cert.BuildTrigger != expected.eventName {
 		return fmt.Errorf("verified Fulcio certificate extensions do not match the expected repository, source commit, and release workflow")
 	}
 	return nil
