@@ -52,6 +52,9 @@ func SaveSnapshot(root, sourceID string, result FetchResult) (SavedSnapshot, err
 	}
 	digest := sha256.Sum256(result.Body)
 	hash := hex.EncodeToString(digest[:])
+	if result.Verification != nil && (!validSignatureMetadata(result.Verification) || result.Verification.EnvelopeSHA256 != hash) {
+		return SavedSnapshot{}, fmt.Errorf("signature evidence does not match the raw source snapshot")
+	}
 	stamp := downloaded.Format("20060102T150405.000000000Z")
 	dir := filepath.Join(root, "snapshots", "raw", sourceID)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
