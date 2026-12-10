@@ -79,7 +79,15 @@ func validateContextO(label string) error {
 
 func validateIDNALabels(value string) error {
 	for _, label := range strings.Split(value, ".") {
-		unicodeLabel, err := idna.Lookup.ToUnicode(label)
+		var unicodeLabel string
+		var err error
+		if strings.HasPrefix(label, "xn--") {
+			// Decode the ACE payload without UTS #46 lookup mapping. Mapping first
+			// can erase disallowed codepoints before strict registration checks.
+			unicodeLabel, err = idna.Punycode.ToUnicode(label)
+		} else {
+			unicodeLabel, err = idna.Lookup.ToUnicode(label)
+		}
 		if err != nil {
 			return fmt.Errorf("invalid IDNA label: %w", err)
 		}

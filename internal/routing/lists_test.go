@@ -1,6 +1,10 @@
 package routing
 
-import "testing"
+import (
+	"testing"
+
+	"golang.org/x/net/idna"
+)
 
 
 func TestNormalizeDomainRejectsReservedHyphenPositions(t *testing.T) {
@@ -66,6 +70,10 @@ func TestNormalizeDomainEnforcesIDNAContextORules(t *testing.T) {
 }
 
 func TestNormalizeDomainRejectsDisallowedIDNACodepointsInALabels(t *testing.T) {
+	decoded, err := idna.Punycode.ToUnicode("xn--ab-fea")
+	if err != nil || decoded != "a°b" {
+		t.Fatalf("raw Punycode decoder did not preserve the disallowed codepoint: got=%q err=%v", decoded, err)
+	}
 	for _, domain := range []string{
 		"xn--ab-1ca.example",
 		"xn--ab-90t.example",
