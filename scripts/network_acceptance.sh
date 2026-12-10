@@ -17,7 +17,8 @@ if [[ ! "$probe_timeout" =~ ^[0-9]+$ ]] || (( probe_timeout < 1 || probe_timeout
   echo "FAIL: NETWORK_PROBE_TIMEOUT_SECONDS must be an integer from 1 to 120" >&2
   exit 2
 fi
-curl_timeout_args=(--connect-timeout "$probe_timeout" --max-time "$probe_timeout")
+# Bypass HTTP(S)_PROXY/ALL_PROXY: these probes must observe the host routing datapath, not an explicit proxy path.
+curl_timeout_args=(--noproxy "*" --connect-timeout "$probe_timeout" --max-time "$probe_timeout")
 
 echo "== HTTPS egress =="
 https_ip="$(curl "${curl_timeout_args[@]}" --fail --silent --show-error https://api.ipify.org)"
@@ -98,7 +99,7 @@ if [[ -n "${VPN_OUTAGE_PROBE_URL:-}" ]]; then
   # The URL must be a known-reachable destination that the active policy forces
   # through VPN; any successful HTTP response indicates an unsafe DIRECT fallback.
   set +e
-  curl --silent --show-error --output /dev/null --connect-timeout "$timeout_seconds" --max-time "$timeout_seconds" "$VPN_OUTAGE_PROBE_URL"
+  curl --noproxy "*" --silent --show-error --output /dev/null --connect-timeout "$timeout_seconds" --max-time "$timeout_seconds" "$VPN_OUTAGE_PROBE_URL"
   probe_status=$?
   set -e
   case "$probe_status" in
