@@ -98,6 +98,19 @@ jobs:
           $insert2 = "    Copy-Item -LiteralPath `$helperOld -Destination `$helper -Force`r`n`$needle2"
           if (!$content.Contains($needle2)) { throw "Missing paired-upgrade fixture anchor" }
           $content = $content.Replace($needle2, $insert2)
+          $parentStart = '        try { $parent = Start-Process -FilePath $target -ArgumentList $quoted -PassThru -Wait }'
+          $parentReplace = '        $parentOut = Join-Path $root "parent.stdout.log"' + "`r`n" +
+            '        $parentErr = Join-Path $root "parent.stderr.log"' + "`r`n" +
+            '        try { $parent = Start-Process -FilePath $target -ArgumentList $quoted -PassThru -Wait -RedirectStandardOutput $parentOut -RedirectStandardError $parentErr }'
+          if (!$content.Contains($parentStart)) { throw 'Missing parent process diagnostic anchor' }
+          $content = $content.Replace($parentStart, $parentReplace)
+          $parentError = '        if ($parent.ExitCode -ne 0) { throw "RouteWeaver updater parent failed with exit code $($parent.ExitCode)" }'
+          $parentErrorReplace = '        if ($parent.ExitCode -ne 0) {' + "`r`n" +
+            '            $diagnostic = Get-Content -LiteralPath $parentErr -Raw -ErrorAction SilentlyContinue' + "`r`n" +
+            '            throw "RouteWeaver updater parent failed with exit code $($parent.ExitCode): $diagnostic"' + "`r`n" +
+            '        }'
+          if (!$content.Contains($parentError)) { throw 'Missing parent error diagnostic anchor' }
+          $content = $content.Replace($parentError, $parentErrorReplace)
           $stageCopyAnchor = '    Copy-Item -LiteralPath $newParent -Destination $badStage'
           $stageCopyFix = '    $badStage = Join-Path $root "bad-digest-stage.exe"' + "`r`n" + $stageCopyAnchor
           if (!$content.Contains($stageCopyAnchor)) { throw 'Missing bad-stage copy anchor' }
