@@ -49,7 +49,7 @@ try {
     if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $oldParent -Algorithm SHA256).Hash) {
         throw "Windows self-update did not preserve the previous executable image"
     }
-    Write-Host "PASS: production updater.Install replaced a running/locked executable and retained backup"
+    Write-Host "PASS: production installer lifecycle replaced a running/locked executable and retained backup (deterministic provenance verifier)"
 
     Invoke-ParentUpdater "rollback" ""
     if ((& $target --version) -ne "old") { throw "Windows self-update rollback did not restore the previous executable image" }
