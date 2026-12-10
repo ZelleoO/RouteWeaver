@@ -439,3 +439,33 @@ func TestVerifySourceSignatureRejectsUnknownVerifier(t *testing.T) {
 		t.Fatalf("unknown signature verifier did not fail closed: %v", err)
 	}
 }
+
+
+func TestIngestFallbackRejectsExpiredSignedLastKnownGood(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	source := signedTestSource(encodedKey)
+	source.URL = "https://127.0.0.1/list.txt"
+	root := t.TempDir()
+
+	// Seed a legitimately verified state while its envelope is still within
+	// max_age. Later fallback must not treat the old verification as fresh.
+	oldDownload := now.Add(-72 * time.Hour)
+	oldBody := signedSnyferFixture(t, privateKey, oldDownload.Add(-time.Minute), []string{"a.example"})
+	seedSignedSourceState(t, root, source, oldBody, oldDownload)
+
+	_, err := IngestWithFallback(t.Context(), root, source, config.SourceSettings{
+		FetchTimeout: "1s", MaxDownloadSizeMB: 1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "cached signed source is stale") {
+		t.Fatalf("expired signed last-known-good state was reused: %v", err)
+	}
+
+	state, stateErr := LoadSourceState(root, source.ID)
+	if stateErr != nil {
+		t.Fatalf("stale last-known-good state should remain intact for operator review: %v", stateErr)
+	}
+	if state.Verification == nil || state.Parsed.Domains[0] != "a.example" {
+		t.Fatalf("stale-state rejection modified the previous state: %+v", state)
+	}
+}
