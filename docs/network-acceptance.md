@@ -37,7 +37,7 @@ VPN_OUTAGE_TIMEOUT_SECONDS=10 \\
 ./scripts/network_acceptance.sh
 ```
 
-Скрипт ожидает, что этот Force-VPN URL перестанет отвечать. Если HTTP-запрос завершается успешно (в том числе с HTTP 4xx/5xx), проверка падает: это может означать DIRECT fallback. Используй endpoint, который предварительно проверен как доступный по DIRECT; иначе сетевой отказ endpoint-а может дать ложноположительный результат. Это ручная проверка: скрипт не отключает VPN сам и не меняет конфигурацию Xray. Для DNS source check используется специальный TXT endpoint; см. Cloudflare debug endpoint docs и VPNalyzer DNS-leak test example:
+Скрипт требует HTTPS для `VPN_OUTAGE_PROBE_URL` и ожидает именно connection refused/unreachable (curl exit 7) или timeout (exit 28). Успешный HTTP-запрос (в том числе HTTP 4xx/5xx) означает, что destination остался доступен, и проверка падает. DNS, TLS и прочие ошибки считаются inconclusive и также завершают проверку ошибкой. Используй endpoint, который предварительно проверен как доступный по DIRECT; иначе сетевой отказ endpoint-а может дать ложноположительный результат. Это ручная проверка: скрипт не отключает VPN сам и не меняет конфигурацию Xray. Для DNS source check используется специальный TXT endpoint; см. Cloudflare debug endpoint docs и VPNalyzer DNS-leak test example:
 - https://developers.cloudflare.com/dns/troubleshooting/dns-debug-endpoints/
 - https://www.ndss-symposium.org/wp-content/uploads/F285-VPNalyzer-Slides.pdf#page=46
 Для HTTP/3-only curl см. https://curl.se/docs/http3.html.
