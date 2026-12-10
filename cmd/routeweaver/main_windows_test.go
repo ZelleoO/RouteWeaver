@@ -59,6 +59,11 @@ func TestWindowsSelfUpdateChildProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	helperPath := os.Getenv("ROUTEWEAVER_SELF_UPDATE_HELPER")
+	helperBinary, err := os.ReadFile(helperPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var archive bytes.Buffer
 	zipWriter := zip.NewWriter(&archive)
@@ -68,6 +73,13 @@ func TestWindowsSelfUpdateChildProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := entry.Write(newBinary); err != nil {
+		t.Fatal(err)
+	}
+	helperEntry, err := zipWriter.Create(fmt.Sprintf("routeweaver-v1.2.0-windows-%s/routeweaver-update-helper.exe", runtime.GOARCH))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := helperEntry.Write(helperBinary); err != nil {
 		t.Fatal(err)
 	}
 	if err := zipWriter.Close(); err != nil {
@@ -172,6 +184,7 @@ func TestWindowsSelfUpdateAndRollbackProcessLifecycle(t *testing.T) {
 		"ROUTEWEAVER_SELF_UPDATE_CHILD=1",
 		"ROUTEWEAVER_SELF_UPDATE_TARGET="+target,
 		"ROUTEWEAVER_SELF_UPDATE_NEW_BINARY="+newBinary,
+		"ROUTEWEAVER_SELF_UPDATE_HELPER="+helper,
 	)
 	if output, err := child.CombinedOutput(); err != nil {
 		t.Fatalf("self-update child process failed: %v\n%s", err, output)
