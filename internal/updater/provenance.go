@@ -453,22 +453,37 @@ func validateVerifiedProvenance(result *verify.VerificationResult, expected expe
 	if statement.Type != "https://in-toto.io/Statement/v1" || statement.PredicateType != slsaV1Predicate {
 		return fmt.Errorf("attestation is not an in-toto SLSA v1 provenance statement")
 	}
-	matchingSubjects := 0
+	subjects := make([]provenanceSubject, 0, len(statement.Subject))
 	for _, subject := range statement.Subject {
-		if subject == nil || path.Base(subject.Name) != expected.assetName {
-			continue
+		if subject != nil {
+			subjects = append(subjects, provenanceSubject{Name: subject.Name, Digest: subject.Digest})
 		}
-		if subject.Digest["sha256"] == expected.digestHex {
+	}
+	if err := validateReleaseSubjects(subjects, expected); err != nil {
+		return err
+	}
+	if statement.Predicate == nil {
+		return fmt.Errorf("SLSA provenance predicate is missing")
+	}
+	return validateSLSAClaims(statement.Predicate.AsMap(), result.Signature.Certificate, expected)
+}
+
+type provenanceSubject struct {
+	Name   string
+	Digest map[string]string
+}
+
+func validateReleaseSubjects(subjects []provenanceSubject, expected expectedProvenance) error {
+	matchingSubjects := 0
+	for _, subject := range subjects {
+		if path.Base(subject.Name) == expected.assetName && subject.Digest["sha256"] == expected.digestHex {
 			matchingSubjects++
 		}
 	}
 	if matchingSubjects != 1 {
 		return fmt.Errorf("provenance must contain exactly one subject matching the selected release asset name and digest")
 	}
-	if statement.Predicate == nil {
-		return fmt.Errorf("SLSA provenance predicate is missing")
-	}
-	return validateSLSAClaims(statement.Predicate.AsMap(), result.Signature.Certificate, expected)
+	return nil
 }
 
 func validateSLSAClaims(predicate map[string]any, cert *certificate.Summary, expected expectedProvenance) error {
