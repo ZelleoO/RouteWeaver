@@ -57,3 +57,5 @@ VPN_OUTAGE_TIMEOUT_SECONDS=10 \\
 ## Ограничения
 
 Этот скрипт пока является manual acceptance tool. Он не был выполнен против production VPN endpoints RouteWeaver, поэтому внешние egress, DNS leak и QUIC handshake остаются открытыми release gates. Сохраняй вывод скрипта вместе с версией Xray, RouteWeaver, policy и ожидаемыми адресами.
+
+В CI запускаются детерминированные fixture tests `scripts/test_network_acceptance.py` с подменёнными `curl` и `dig`. Они проверяют ветвления скрипта и корректное отклонение mismatch/inconclusive результатов; они **не** выполняют реальные сетевые запросы и не закрывают external network acceptance gate.
