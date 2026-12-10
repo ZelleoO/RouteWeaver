@@ -216,3 +216,10 @@ Validation:
 - PR Go tests [48526644591](https://github.com/ZelleoO/RouteWeaver/actions/runs/48526644591) and push 3x-ui E2E [48526635129](https://github.com/ZelleoO/RouteWeaver/actions/runs/48526635129) were pending when this note was prepared. Do not mark the entire push/PR matrix green until both conclude SUCCESS.
 
 No merge, stable Release/tag, production source activation or deployment. Snyfer and Antifilter remain disabled pending quality and licensing approval.
+
+
+## Windows helper-process negative acceptance — 2026-12-10
+
+The Windows PowerShell lifecycle test now exercises the compiled production update helper as a separate process with a deliberately incorrect staged-binary SHA-256. It verifies that the helper reports an error, leaves the current executable byte-for-byte unchanged, does not create the rollback backup, and removes its readiness marker. The existing positive path still verifies install of a replacement executable, preservation of the prior binary, production CLI rollback command, and preservation of the failed binary for recovery.
+
+This closes a test-coverage gap for the helper's fail-closed integrity branch; it does not yet close the Windows updater release gate until the Windows CI job on the new HEAD completes successfully. The test uses a deterministic local fixture and does not download or install a production release.
