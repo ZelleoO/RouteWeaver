@@ -293,8 +293,8 @@ func fetchGitHubAttestationBundles(ctx context.Context, apiClient, bundleClient 
 }
 
 func validateBundleURL(raw string) (*url.URL, error) {
-	parsed, err := url.ParseRequestURI(raw)
-	if err != nil || parsed.Scheme != "https" || parsed.Opaque != "" ||
+	parsed, err := url.Parse(raw)
+	if err != nil || !parsed.IsAbs() || parsed.Scheme != "https" || parsed.Opaque != "" ||
 		parsed.User != nil || parsed.Fragment != "" || parsed.Hostname() == "" ||
 		(parsed.Port() != "" && parsed.Port() != "443") {
 		return nil, fmt.Errorf("attestation bundle URL is unsafe")
