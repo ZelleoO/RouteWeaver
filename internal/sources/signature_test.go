@@ -395,3 +395,18 @@ func TestIngestFallbackRejectsUnsignedConfigurationForSignedState(t *testing.T) 
 		t.Fatalf("unsigned configuration reused signed last-known-good state: %v", err)
 	}
 }
+
+
+func TestIngestRejectsSignedSourceWithoutRuntimeRollbackProtection(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	source := signedTestSource(encodedKey)
+	source.Signature.RollbackProtection = false
+	body := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"})
+	_, err := ingestFetchedSource(t.TempDir(), source, FetchResult{
+		URL: source.URL, StatusCode: 200, Body: body, DownloadedAt: now,
+	})
+	if err == nil || !strings.Contains(err.Error(), "requires rollback_protection: true") {
+		t.Fatalf("signed ingestion without rollback protection was accepted: %v", err)
+	}
+}
