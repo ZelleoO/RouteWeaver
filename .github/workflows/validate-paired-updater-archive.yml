@@ -104,6 +104,12 @@ jobs:
           }
           $testPath = Join-Path $env:RW_ROOT 'cmd/routeweaver-update-helper/transaction_windows_test.go'
           $testSource = [System.IO.File]::ReadAllText($testPath)
+          Write-Host 'ROLLBACK_FIXTURE_TEST_SOURCE'
+          $testLines = Get-Content -LiteralPath $testPath
+          for ($n=0; $n -lt [Math]::Min(520,$testLines.Length); $n++) { if ($n -lt 190 -or ($n -ge 260 -and $n -lt 310) -or ($n -ge 430 -and $n -lt 490)) { Write-Host ('TEST {0}: {1}' -f ($n+1),$testLines[$n]) } }
+          $mainLines = Get-Content -LiteralPath (Join-Path $env:RW_ROOT 'cmd/routeweaver/main_windows_test.go')
+          Write-Host 'WINDOWS_MAIN_TEST_SOURCE'
+          for ($n=0; $n -lt [Math]::Min(180,$mainLines.Length); $n++) { Write-Host ('MAIN {0}: {1}' -f ($n+1),$mainLines[$n]) }
           $oldArtifacts = '[]string{j.Paths.CLIFailed, j.Paths.HelperFailed, j.Paths.CLIBackup, j.Paths.HelperBackup, j.Paths.CLIStage, j.Paths.HelperStage, j.Paths.HelperWorkerStage, j.Paths.HelperSelfCopy, journalPath}'
           $newArtifacts = '[]string{j.Paths.CLIBackup, j.Paths.HelperBackup, j.Paths.CLIStage, j.Paths.HelperStage, j.Paths.HelperWorkerStage, j.Paths.HelperSelfCopy, journalPath}'
           if ($testSource.Contains($oldArtifacts)) {
