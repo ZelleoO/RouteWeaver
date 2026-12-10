@@ -134,3 +134,50 @@ func VerifySnyferSignedFeed(data []byte, publicKeyBase64 string, maxAge time.Dur
 	}
 	return domainBytes, metadata, nil
 }
+
+
+// validateCachedSignedSourceIntegrity reopens the immutable raw envelope and
+// verifies its Ed25519 signature again before cached data is trusted. Persisted
+// hashes and metadata are consistency checks, not substitutes for the signature.
+func validateCachedSignedSourceIntegrity(root string, source config.Source, state SourceState) error {
+	if source.Signature == nil {
+		return nil
+	}
+	if err := ValidateSourceStateTrust(source, state); err != nil {
+		return err
+	}
+	if state.Verification == nil {
+		return fmt.Errorf("cached signed source has no verification metadata")
+	}
+	stamp := state.UpdatedAt.UTC().Format("20060102T150405.000000000Z")
+	dataPath := filepath.Join(root, "snapshots", "raw", source.ID,
+		stamp+"-"+state.RawSHA256[:12]+".txt")
+	raw, err := os.ReadFile(dataPath)
+	if err != nil {
+		return fmt.Errorf("read cached signed source envelope: %w", err)
+	}
+	digest := sha256.Sum256(raw)
+	if hex.EncodeToString(digest[:]) != state.RawSHA256 {
+		return fmt.Errorf("cached signed source snapshot hash mismatch")
+	}
+
+	// Verify authenticity at the signed build timestamp so an old but authentic
+	// baseline can still be compared against a newly fetched version. Fallback
+	// freshness is checked separately against the current clock.
+	_, verified, err := verifySourceSignature(source.Signature.Type, raw,
+		source.Signature.PublicKey, 30*24*time.Hour, state.Verification.BuiltAt)
+	if err != nil {
+		return fmt.Errorf("reverify cached signed source envelope: %w", err)
+	}
+	stored := state.Verification
+	if verified.Type != stored.Type || verified.Version != stored.Version ||
+		!verified.BuiltAt.Equal(stored.BuiltAt) || verified.KeySHA256 != stored.KeySHA256 ||
+		verified.EnvelopeSHA256 != stored.EnvelopeSHA256 || verified.DomainsSHA256 != stored.DomainsSHA256 {
+		return fmt.Errorf("cached signed source verification metadata does not match the signed envelope")
+	}
+	verifier, ok := signatureVerifiers[stored.Type]
+	if !ok || !verifier.ValidatePayload(*stored, state.RawSHA256, state.Parsed) {
+		return fmt.Errorf("cached signed source parsed payload does not match verified envelope")
+	}
+	return nil
+}
