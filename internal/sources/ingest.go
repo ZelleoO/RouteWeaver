@@ -18,12 +18,13 @@ type IngestResult struct {
 	Snapshot SavedSnapshot
 	Parsed ParsedList
 	Stats ParseStats
+	Verification *SignatureMetadata
 	UsedPrevious bool
 	LastError string
 }
 
-// IngestSource fetches an enabled source, saves its raw response, then parses it.
-// Raw data is retained even when parsing fails, for diagnostics and audit.
+// IngestSource fetches and verifies a source before retaining its raw snapshot
+// or exposing any bytes to a parser.
 func IngestSource(ctx context.Context, root string, source config.Source, settings config.SourceSettings) (IngestResult, error) {
 	if !source.Enabled {
 		return IngestResult{}, fmt.Errorf("source %q is disabled", source.ID)
@@ -41,6 +42,54 @@ func IngestSource(ctx context.Context, root string, source config.Source, settin
 	if err != nil {
 		return IngestResult{}, err
 	}
+	return ingestFetchedSource(root, source, fetched)
+}
+
+// ingestFetchedSource is separated from network I/O so signature and rollback
+// failure paths can be tested deterministically without a live HTTP endpoint.
+func ingestFetchedSource(root string, source config.Source, fetched FetchResult) (IngestResult, error) {
+	parseBody := fetched.Body
+	if source.Signature != nil {
+		maxAge, err := time.ParseDuration(source.Signature.MaxAge)
+		if err != nil || maxAge <= 0 {
+			return IngestResult{}, fmt.Errorf("invalid signature max_age for source %q", source.ID)
+		}
+		switch source.Signature.Type {
+		case "ed25519-snyfer-exact-list":
+			verifiedBody, metadata, err := VerifySnyferSignedFeed(
+				fetched.Body, source.Signature.PublicKey, maxAge, fetched.DownloadedAt,
+			)
+			if err != nil {
+				return IngestResult{}, fmt.Errorf("verify source %q signature: %w", source.ID, err)
+			}
+			if source.Signature.RollbackProtection {
+				previous, stateErr := LoadSourceState(root, source.ID)
+				if stateErr == nil {
+					if previous.Verification == nil {
+						return IngestResult{}, fmt.Errorf("source %q has an unsigned previous state; refusing signed-source bootstrap without an operator-reviewed reset", source.ID)
+					}
+					switch {
+					case metadata.Version < previous.Verification.Version:
+						return IngestResult{}, fmt.Errorf("source %q signed version rollback rejected: current %d, stored %d",
+							source.ID, metadata.Version, previous.Verification.Version)
+					case metadata.Version == previous.Verification.Version &&
+						metadata.EnvelopeSHA256 != previous.Verification.EnvelopeSHA256:
+						return IngestResult{}, fmt.Errorf("source %q reused signed version %d with different content",
+							source.ID, metadata.Version)
+					}
+				} else if !errors.Is(stateErr, os.ErrNotExist) {
+					return IngestResult{}, fmt.Errorf("load signed-source rollback baseline: %w", stateErr)
+				}
+			}
+			fetched.Verification = &metadata
+			parseBody = verifiedBody
+		default:
+			return IngestResult{}, fmt.Errorf("unsupported signature type %q", source.Signature.Type)
+		}
+	}
+
+	// The snapshot is intentionally written only after signature and rollback
+	// checks. It contains the original signed envelope, not derived list bytes.
 	snapshot, err := SaveSnapshot(root, source.ID, fetched)
 	if err != nil {
 		return IngestResult{}, fmt.Errorf("save raw source snapshot: %w", err)
@@ -49,15 +98,15 @@ func IngestSource(ctx context.Context, root string, source config.Source, settin
 	var parsed ParsedList
 	switch source.Format {
 	case "domain-list":
-		parsed, err = ParseDomainListWithOptions(bytes.NewReader(fetched.Body), ParseOptions{
+		parsed, err = ParseDomainListWithOptions(bytes.NewReader(parseBody), ParseOptions{
 			InvalidEntries: source.InvalidEntriesPolicy,
 			MaxInvalidEntries: source.MaxInvalidEntries,
 			MaxInvalidPercent: source.MaxInvalidPercent,
 		})
 	case "ip-list":
-		parsed, err = ParseIPList(bytes.NewReader(fetched.Body))
+		parsed, err = ParseIPList(bytes.NewReader(parseBody))
 	case "mixed-list":
-		parsed, err = ParseMixedList(bytes.NewReader(fetched.Body))
+		parsed, err = ParseMixedList(bytes.NewReader(parseBody))
 	default:
 		return IngestResult{Snapshot: snapshot}, fmt.Errorf("unsupported source format %q", source.Format)
 	}
@@ -73,7 +122,7 @@ func IngestSource(ctx context.Context, root string, source config.Source, settin
 	if err := validateSourceQuality(root, source, parsed); err != nil {
 		return IngestResult{Snapshot: snapshot}, fmt.Errorf("quality check failed for source %q (raw snapshot saved at %s): %w", source.ID, snapshot.DataPath, err)
 	}
-	return IngestResult{Snapshot: snapshot, Parsed: parsed, Stats: parsed.Stats}, nil
+	return IngestResult{Snapshot: snapshot, Parsed: parsed, Stats: parsed.Stats, Verification: fetched.Verification}, nil
 }
 
 func validateSourceQuality(root string, source config.Source, current ParsedList) error {
@@ -172,7 +221,7 @@ func IngestWithFallback(ctx context.Context, root string, source config.Source, 
 		return IngestResult{}, fmt.Errorf("source %q failed and previous state category/format no longer matches configuration", source.ID)
 	}
 	return IngestResult{
-		Parsed: previous.Parsed, Stats: previous.Parsed.Stats,
+		Parsed: previous.Parsed, Stats: previous.Parsed.Stats, Verification: previous.Verification,
 		UsedPrevious: true, LastError: err.Error(),
 	}, nil
 }
