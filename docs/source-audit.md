@@ -401,3 +401,31 @@ Decision unchanged: candidate feeds remain disabled. This is an evidence review,
 - IP-диапазоны агрегатора отдельно помечены его README как потенциально общие CDN ranges с риском затрагивания несвязанных сервисов; для RouteWeaver это не снимает ранее установленный fail-closed запрет на сомнительные shared IP aggregates.
 
 **Решение:** не добавлять RU Route Lists как новый источник и не использовать его Release URL как обход лицензирования RussiaFancyLists. Продолжать проверку первичных upstream owners и прав на каждый входящий feed. Не скачивать/копировать эти данные в RouteWeaver до подтверждения redistribution scope.
+
+
+## Дополнительная проверка кандидатов и прав на данные — 2026-12-10
+
+Проверены ещё восемь публичных проектов. Ни один не добавлен в production registry: наличие LICENSE у кода не доказывает право на публичное распространение включённых в репозиторий наборов данных и производных routing artifacts.
+
+| Candidate | Checked HEAD | License / provenance finding | Decision |
+| --- | --- | --- | --- |
+| [eduard256/russia-blocked-ips](https://github.com/eduard256/russia-blocked-ips) | `665140b5cb14be19788430a0b114998cfe953885` (2026-12-09) | Repo-level MIT; README describes a 146-source aggregation with unrelated service/CDN/sanctions/telemetry ranges. No data-specific redistribution grant or per-record source rights found. Mixed-purpose IP aggregation is not a clean RKN blocked-IP feed and risks routing shared infrastructure. | Reject for v1 production. |
+| [jinndi/geoip-ru](https://github.com/jinndi/geoip-ru) | `2f89ef4d00a9913e0c2898fc2211a03999680604` (2026-12-09) | Repo-level MIT; generated data includes upstream Antifilter, Re:filter and other lists. No separate grant covering redistribution of the aggregated data or all upstream components. | Reject as a new independent source; downstream aggregation does not cure upstream licensing. |
+| [AbbeyLubber/ru-blocklist-aggregator](https://github.com/AbbeyLubber/ru-blocklist-aggregator) | `9e2474645fe62238e7380fdc7ef01a41ebe2de7d` (2026-10-21) | AGPL-3.0 repository code; README identifies multiple upstream feeds, but no separate data license covering the combined output or upstream rights. | Reject for production until each input has explicit compatible redistribution rights. |
+| [itworksig/rublacklist](https://github.com/itworksig/rublacklist) | `87231fcfacb0f0dd93e79f412fc487025bf2652c` (2026-07-01) | Repo-level MIT. Contains `sources/antifilter-domains.list`, a large Antifilter-derived dataset, and curated service rules with broad shared infrastructure domains. No data-specific grant, complete per-list provenance or upstream permission for the Antifilter-derived file found. | Do not consume aggregate output. Individual original service lists may be reconsidered only after maintainer confirms MIT applies to those data files and supplies per-list provenance. |
+| [Nidelon/ru-block-v2ray-rules](https://github.com/Nidelon/ru-block-v2ray-rules) | `48cd6b40b7a915f3d700ed1b0f5c71ac24e0db3f` (2026-08-11) | GPL-3.0 repository code; data is derived from Antifilter and related lists. No independent data redistribution grant. README also documents that its older WARP-based approach no longer works. | Reject as a downstream mirror/transform. |
+| [runetfreedom/russia-blocked-geosite](https://github.com/runetfreedom/russia-blocked-geosite) | `af3f96e4e138ef905478ef68c794117733f8579b` (2026-10-31) | GPL-3.0 repository code; aggregates Antifilter, Re:filter, V2Fly, AdGuard, Peter Lowe and WindowsSpyBlocker. No evidence that all upstream datasets permit redistribution under the repository code license. | Reject until every upstream component is audited and separately licensed. |
+| [bol-van/rulist](https://github.com/bol-van/rulist) | `9b27691bf06937139262c30defa87de916a7ee62` (2026-12-06) | Contains files such as `reestr_hostname.txt` and `reestr_ipban4.txt`, but no README, LICENSE or data redistribution grant was found in the repository. | Reject: provenance and rights are not documented. |
+| [zapret-info/z-i](https://github.com/zapret-info/z-i) | `9133e4327bbcf9adc1cba24360f50e50a6b4d11c` (2025-10-01) | README identifies the data as a Russian Federation filtered-address register snapshot; no LICENSE or explicit data reuse/redistribution terms found. | Reject: no redistribution permission or current provenance. |
+
+### Official register access is not a redistribution license
+
+The Roskomnadzor operator portal [398-fz.rkn.gov.ru/tooperators](https://398-fz.rkn.gov.ru/tooperators) describes bulk register access for telecom operators using qualified electronic signatures. This is not a public data license and does not establish a right for RouteWeaver to mirror or republish raw register exports. No public redistribution grant for the register dumps was identified during this audit.
+
+### Result
+
+- No new source approved.
+- No candidate data copied into RouteWeaver production config, CI artifacts or Releases.
+- Antifilter remains read-only audit only; its service-level permission to copy/derive lists is still insufficiently explicit for RouteWeaver's public third-party Release mirrors and commercial-use policy.
+- Empty/incomplete production categories remain preferable to publishing data with unclear rights or broad shared-CDN ranges.
+- Next evidence required: written maintainer confirmation covering raw-data redistribution, derived GeoSite/GeoIP artifacts, public GitHub Release mirrors, commercial use (if applicable), and exact upstream components.
