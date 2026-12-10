@@ -67,15 +67,15 @@ jobs:
 
               files = {str(path) for item, path in entries if not item.is_dir()}
               conflicts = sorted({
-                  str(path)
+                  (str(parent), str(path))
                   for _, path in entries
                   for parent in path.parents
                   if str(parent) in files
               })
               if conflicts:
                   print("ZIP file/directory path conflicts after separator normalization:")
-                  for path in conflicts:
-                      print(f"  {path}")
+                  for parent, path in conflicts:
+                      print(f"  file={parent!r} blocks={path!r}")
                   raise SystemExit("archive contains paths that cannot be represented as a directory tree")
 
               for item, relative in sorted(entries, key=lambda pair: (len(pair[1].parts), str(pair[1]))):
