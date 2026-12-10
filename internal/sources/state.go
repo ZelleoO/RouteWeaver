@@ -16,6 +16,7 @@ type SourceState struct {
 	Format        string     `json:"format"`
 	UpdatedAt     time.Time  `json:"updated_at"`
 	RawSHA256     string     `json:"raw_sha256"`
+	Verification  *SignatureMetadata `json:"verification,omitempty"`
 	Parsed        ParsedList `json:"parsed"`
 }
 
@@ -31,7 +32,7 @@ func SaveSourceState(root string, sourceID, category, format string, snapshot Sa
 	}
 	state := SourceState{
 		SchemaVersion: "1.0", SourceID: sourceID, Category: category, Format: format,
-		UpdatedAt: snapshot.Metadata.Downloaded, RawSHA256: snapshot.Metadata.SHA256, Parsed: parsed,
+		UpdatedAt: snapshot.Metadata.Downloaded, RawSHA256: snapshot.Metadata.SHA256, Verification: snapshot.Metadata.Verification, Parsed: parsed,
 	}
 	encoded, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
@@ -64,10 +65,22 @@ func LoadSourceState(root, sourceID string) (SourceState, error) {
 	if state.SchemaVersion != "1.0" || state.SourceID != sourceID ||
 		!validStateCategory(state.Category) || !validStateFormat(state.Format) ||
 		!validSHA256(state.RawSHA256) || !validStateTimestamp(state.UpdatedAt) || validateParsedStats(state.Parsed) != nil ||
-		validateParsedCategory(state.Category, state.Parsed) != nil {
+		validateParsedCategory(state.Category, state.Parsed) != nil || !validSignatureMetadata(state.Verification) {
 		return SourceState{}, fmt.Errorf("previous source state is invalid or incomplete")
 	}
 	return state, nil
+}
+
+
+func validSignatureMetadata(value *SignatureMetadata) bool {
+	if value == nil {
+		return true
+	}
+	return value.Type == "ed25519-snyfer-exact-list" &&
+		value.Version > 0 && validStateTimestamp(value.BuiltAt) &&
+		validStateTimestamp(value.VerifiedAt) &&
+		validSHA256(value.KeySHA256) && validSHA256(value.EnvelopeSHA256) &&
+		validSHA256(value.DomainsSHA256)
 }
 
 func validateParsedStats(parsed ParsedList) error {
