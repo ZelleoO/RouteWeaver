@@ -1,0 +1,148 @@
+name: Native release archive smoke
+
+on:
+  push:
+    branches: [main, release/v1.0.0-prep]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: routeweaver-native-archive-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  native-archive:
+    name: Native archive ${{ matrix.goos }}-${{ matrix.goarch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            runner: ubuntu-latest
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            runner: windows-latest
+            archive: zip
+          - goos: windows
+            goarch: arm64
+            runner: windows-11-arm
+            archive: zip
+          - goos: darwin
+            goarch: amd64
+            runner: macos-26-intel
+            archive: tar.gz
+          - goos: darwin
+            goarch: arm64
+            runner: macos-26
+            archive: tar.gz
+    steps:
+      - name: Download source archive
+        if: runner.os != 'Windows'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" \
+            --output source.zip
+          mkdir source
+          unzip -q source.zip -d source
+          root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cp -a "$root"/. .
+      - name: Download source archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
+          Invoke-WebRequest -Headers $headers -Uri "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" -OutFile source.zip
+          New-Item -ItemType Directory -Force -Path source | Out-Null
+          Expand-Archive -Path source.zip -DestinationPath source
+          $root = Get-ChildItem source -Directory | Select-Object -First 1
+          Copy-Item (Join-Path $root.FullName '*') -Destination . -Recurse -Force
+      - name: Set up Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+      - name: Build, package, extract and execute native archive
+        if: runner.os != 'Windows'
+        env:
+          VERSION: v0.0.0-native-ci
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="routeweaver-${VERSION}-${GOOS}-${GOARCH}"
+          mkdir -p "$name"
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o "$name/routeweaver" ./cmd/routeweaver
+          cp README.md LICENSE NOTICE "$name/"
+          cp -R docs config "$name/"
+          tar -czf "$name.tar.gz" "$name"
+          mkdir clean-install
+          tar -xzf "$name.tar.gz" -C clean-install
+          root="clean-install/$name"
+          test -x "$root/routeweaver"
+          test -s "$root/README.md"
+          test -s "$root/LICENSE"
+          test -s "$root/NOTICE"
+          test -d "$root/docs"
+          test -d "$root/config"
+          test "$("$root/routeweaver" version)" = "RouteWeaver $VERSION"
+          (cd "$root" && ./routeweaver validate-config && ./routeweaver validate-sources && ./routeweaver validate-lists)
+          echo "PASS: native archive clean extraction and CLI smoke on $GOOS/$GOARCH"
+      - name: Build, package, extract and execute native Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: v0.0.0-native-ci
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          $name = "routeweaver-$env:VERSION-$env:GOOS-$env:GOARCH"
+          New-Item -ItemType Directory -Force -Path $name | Out-Null
+          $env:CGO_ENABLED = "0"
+          & go build -trimpath -ldflags="-s -w -X main.version=$env:VERSION" -o (Join-Path $name "routeweaver.exe") ./cmd/routeweaver
+          if ($LASTEXITCODE -ne 0) { throw "RouteWeaver CLI build failed" }
+          & go build -trimpath -ldflags="-s -w" -o (Join-Path $name "routeweaver-update-helper.exe") ./cmd/routeweaver-update-helper
+          if ($LASTEXITCODE -ne 0) { throw "RouteWeaver updater helper build failed" }
+          Copy-Item README.md, LICENSE, NOTICE -Destination $name
+          Copy-Item docs, config -Destination $name -Recurse
+          Compress-Archive -Path $name -DestinationPath "$name.zip"
+          Expand-Archive -Path "$name.zip" -DestinationPath clean-install
+          $root = Join-Path "clean-install" $name
+          foreach ($required in @("routeweaver.exe", "routeweaver-update-helper.exe", "README.md", "LICENSE", "NOTICE", "docs", "config")) {
+            if (-not (Test-Path (Join-Path $root $required))) { throw "Missing $required from native archive" }
+          }
+          $output = & (Join-Path $root "routeweaver.exe") version
+          if ($LASTEXITCODE -ne 0 -or $output -ne "RouteWeaver $env:VERSION") { throw "Native archive CLI smoke failed: $output" }
+          Push-Location $root
+          try {
+            & .\routeweaver.exe validate-config
+            if ($LASTEXITCODE -ne 0) { throw "validate-config failed" }
+            & .\routeweaver.exe validate-sources
+            if ($LASTEXITCODE -ne 0) { throw "validate-sources failed" }
+            & .\routeweaver.exe validate-lists
+            if ($LASTEXITCODE -ne 0) { throw "validate-lists failed" }
+          } finally { Pop-Location }
+          Write-Output "PASS: native archive clean extraction and CLI smoke on $env:GOOS/$env:GOARCH"
+      - name: Test native macOS updater lifecycle
+        if: matrix.goos == 'darwin'
+        shell: bash
+        run: go test ./internal/updater -run 'TestBuiltCLIBinaryCanBeUpdatedAndRolledBackByCLI|TestInstallVerifiesArchiveAndKeepsPreviousBinaryForRollback' -count=1 -v
