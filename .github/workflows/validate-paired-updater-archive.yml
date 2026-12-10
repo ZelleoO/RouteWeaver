@@ -93,6 +93,7 @@ jobs:
           $source = [System.IO.File]::ReadAllText($scriptPath)
           Write-Host 'ROLLBACK_IMPLEMENTATION_SEARCH'
           Get-ChildItem -LiteralPath $env:RW_ROOT -Recurse -File -Include *.go,*.ps1 | Select-String -Pattern 'rollback_committed|routeweaver-failed-|failed-.*\.exe' -Context 3,5 | ForEach-Object { Write-Host $_.Path; Write-Host $_.Line; $_.Context.PreContext | ForEach-Object { Write-Host $_ }; $_.Context.PostContext | ForEach-Object { Write-Host $_ } }
+          Get-ChildItem -LiteralPath $env:RW_ROOT -Recurse -File -Include *.go | Select-String -Pattern 'CLIFailed|HelperFailed|func .*Rollback|rollback' -Context 2,8 | ForEach-Object { Write-Host ('SOURCE=' + $_.Path + ':' + $_.LineNumber); $_.Context.PreContext | ForEach-Object { Write-Host $_ }; Write-Host $_.Line; $_.Context.PostContext | ForEach-Object { Write-Host $_ } }
           $needle = '$badHelper = Start-Process -FilePath $helper -ArgumentList $badQuoted -PassThru'
           $patched = '$stdout = Join-Path $root "bad-helper.stdout.log"' + [Environment]::NewLine + '    $stderr = Join-Path $root "bad-helper.stderr.log"' + [Environment]::NewLine + '    $badHelper = Start-Process -FilePath $helper -ArgumentList $badQuoted -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr'
           if ([regex]::Matches($source, [regex]::Escape($needle)).Count -ne 1) { throw 'Expected exactly one bad-helper launch statement' }
