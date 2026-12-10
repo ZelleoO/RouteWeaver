@@ -44,12 +44,7 @@ func TestSigstoreGoVerifierAcceptsGitHubSLSAV1BundleV03(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse GitHub fixture trusted root: %v", err)
 	}
-	verifier, err := verify.NewVerifier(
-		trustedRoot,
-		verify.WithSignedCertificateTimestamps(1),
-		verify.WithTransparencyLog(1),
-		verify.WithObserverTimestamps(1),
-	)
+	verifier, err := verify.NewVerifier(trustedRoot, verify.WithSignedTimestamps(1))
 	if err != nil {
 		t.Fatalf("initialize Sigstore verifier: %v", err)
 	}
