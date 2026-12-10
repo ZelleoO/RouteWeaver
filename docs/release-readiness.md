@@ -234,3 +234,15 @@ This adds explicit process-level coverage for the helper's fail-closed integrity
 - Windows release archives include `routeweaver-update-helper.exe`, but the current self-update extraction replaces only `routeweaver.exe`; an already-installed helper is not automatically refreshed by CLI self-update. Updating helper code therefore still requires replacing the complete release archive manually. No Authenticode signature is currently applied to Windows binaries; GitHub provenance is verified by RouteWeaver updater, not by Windows SmartScreen.
 - Real clean-machine installation/update/rollback against an actual RouteWeaver-tagged prerelease with its tag-specific attestation remains untested until a prerelease is explicitly authorized. No tag or Release was created for this test.
 - The controlled external DIRECT/VPN datapath is not attached to this CI environment. Real DNS source/leak, IPv6 egress, HTTP/3 QUIC handshake and VPN-outage fail-closed acceptance remain open; the manual script requires real expected egress addresses and a running UDP-capable Xray TUN/transparent datapath.
+
+
+## Final CI reconciliation for HEAD d2deb6e — 2026-12-10
+
+The previously pending workflows for commit `d2deb6e13f9a7109c316e44e3fd9b26dbb9c569ecc499b8e88d411e8efbb0649` have now completed:
+
+- Push Go [48534875158](https://github.com/ZelleoO/RouteWeaver/actions/runs/48534875158): SUCCESS.
+- PR Go [48534881473](https://github.com/ZelleoO/RouteWeaver/actions/runs/48534881473): SUCCESS. The job matrix confirms Go tests, TUF/SLSA verification, Xray-core 26.11.9 validation and prepare-xray integration, Windows tests and CLI smoke, macOS updater lifecycle, and native Linux/Windows/macOS archive smoke all passed.
+- PR 3x-ui isolated E2E [48534881219](https://github.com/ZelleoO/RouteWeaver/actions/runs/48534881219): SUCCESS.
+- PR external feed read-only audit [48534881257](https://github.com/ZelleoO/RouteWeaver/actions/runs/48534881257): SUCCESS.
+
+This closes the CI execution gate for HEAD d2deb6e only. It does not close real external datapath acceptance, clean-machine published-release installation, source licensing approval, or the Windows helper self-update limitation. The helper is still not refreshed by CLI self-update; a safe second-process replacement design and its Windows success/failure lifecycle tests remain required. No merge, release/tag, production feed activation or deployment was performed.
