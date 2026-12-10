@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -94,5 +95,25 @@ func TestWriteFailureResultIgnoresInvalidProtocol(t *testing.T) {
 	writeFailureResultInDirectory([]string{"install", "1"}, errors.New("failure"), dir)
 	if _, err := os.Lstat(resultPath); !os.IsNotExist(err) {
 		t.Fatalf("helper wrote a result for an invalid protocol: %v", err)
+	}
+}
+
+func TestRunRejectsTargetOutsideHelperDirectory(t *testing.T) {
+	targetDir := t.TempDir()
+	target := filepath.Join(targetDir, "routeweaver.exe")
+	args := []string{
+		"install",
+		"1",
+		target,
+		filepath.Join(targetDir, "staged.exe"),
+		target + ".previous",
+		target + ".update-result.json",
+		target + ".update-ready",
+		strings.Repeat("0", 64),
+	}
+
+	err := run(args)
+	if err == nil || !strings.Contains(err.Error(), "helper executable directory") {
+		t.Fatalf("expected helper to reject a target outside its directory, got %v", err)
 	}
 }
