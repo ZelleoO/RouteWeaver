@@ -141,6 +141,25 @@ func TestSigstoreGoVerifierAcceptsUpstreamPublicGoodFixture(t *testing.T) {
 	}
 }
 
+func TestValidInvocationID(t *testing.T) {
+	const prefix = "https://github.com/ZelleoO/RouteWeaver/actions/runs/"
+	if !validInvocationID(prefix+"123456/attempts/2", prefix) {
+		t.Fatal("valid GitHub Actions invocation ID was rejected")
+	}
+	for _, value := range []string{
+		"https://github.com/attacker/repo/actions/runs/123/attempts/1",
+		prefix + "not-a-number/attempts/1",
+		prefix + "123/attempts/not-a-number",
+		prefix + "123",
+		prefix + "123/attempts/1/extra",
+		prefix + "../1/attempts/1",
+	} {
+		if validInvocationID(value, prefix) {
+			t.Errorf("invalid GitHub Actions invocation ID was accepted: %q", value)
+		}
+	}
+}
+
 func TestGitHubTUFBootstrapRootIsEmbedded(t *testing.T) {
 	if len(githubTUFRoot) == 0 {
 		t.Fatal("GitHub attestation TUF bootstrap root is empty")
