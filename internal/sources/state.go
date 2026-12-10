@@ -1,11 +1,13 @@
 package sources
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -24,7 +26,7 @@ type SourceState struct {
 func SaveSourceState(root string, sourceID, category, format string, snapshot SavedSnapshot, parsed ParsedList) error {
 	if !safeSourceID.MatchString(sourceID) || validateParsedStats(parsed) != nil ||
 		!validStateCategory(category) || !validStateFormat(format) ||
-		!validSHA256(snapshot.Metadata.SHA256) || !validStateTimestamp(snapshot.Metadata.Downloaded) || !validSignatureMetadata(snapshot.Metadata.Verification) {
+		!validSHA256(snapshot.Metadata.SHA256) || !validStateTimestamp(snapshot.Metadata.Downloaded) || !validSourceVerification(snapshot.Metadata.Verification, snapshot.Metadata.SHA256, parsed) {
 		return fmt.Errorf("invalid source state identity, hash or parsed data")
 	}
 	if err := validateParsedCategory(category, parsed); err != nil {
@@ -65,12 +67,23 @@ func LoadSourceState(root, sourceID string) (SourceState, error) {
 	if state.SchemaVersion != "1.0" || state.SourceID != sourceID ||
 		!validStateCategory(state.Category) || !validStateFormat(state.Format) ||
 		!validSHA256(state.RawSHA256) || !validStateTimestamp(state.UpdatedAt) || validateParsedStats(state.Parsed) != nil ||
-		validateParsedCategory(state.Category, state.Parsed) != nil || !validSignatureMetadata(state.Verification) {
+		validateParsedCategory(state.Category, state.Parsed) != nil || !validSourceVerification(state.Verification, state.RawSHA256, state.Parsed) {
 		return SourceState{}, fmt.Errorf("previous source state is invalid or incomplete")
 	}
 	return state, nil
 }
 
+
+func validSourceVerification(value *SignatureMetadata, rawSHA256 string, parsed ParsedList) bool {
+	if value == nil {
+		return true
+	}
+	if !validSignatureMetadata(value) || value.EnvelopeSHA256 != rawSHA256 || len(parsed.Prefixes) != 0 {
+		return false
+	}
+	digest := sha256.Sum256([]byte(strings.Join(parsed.Domains, "\n") + "\n"))
+	return hex.EncodeToString(digest[:]) == value.DomainsSHA256
+}
 
 func validSignatureMetadata(value *SignatureMetadata) bool {
 	if value == nil {
