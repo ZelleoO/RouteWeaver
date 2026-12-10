@@ -53,7 +53,7 @@
 
 - В репозитории нет допущенного рабочего config/sources.yaml; scheduled data workflow безопасно пропускает сборку без него.
 - Реальный routing-data Release ещё не опубликован. Publisher/downloader прошли воспроизводимый synthetic lifecycle, включая repeat update и LKG recovery, но production bundle на разрешённых feeds ещё не проверен.
-- Windows self-update поддерживается через helper; helper должен находиться рядом с CLI. Старые установки без helper требуют однократного ручного обновления полным каталогом. Linux и Windows updater lifecycle E2E прошли; macOS lifecycle CI пока queued.
+- Windows self-update поддерживается через helper; helper должен находиться рядом с CLI. Старые установки без helper требуют однократного ручного обновления полным каталогом. Linux, Windows и macOS updater lifecycle E2E прошли на PR head d6dfa7c.
 - Реальные опубликованные prerelease CLI archives и clean-machine install/update/rollback ещё не проверены. Post-publish smoke workflow создан, но ещё не запускался: в репозитории пока нет prerelease CLI Release.
 - SHA256SUMS загружается с того же GitHub Release, что и архив; это не подпись издателя и не независимая attestation.
 - RouteWeaver генерирует optional Xray DNS block для UDP/TCP/DoH и маршрутизирует встроенный Xray DNS resolver через выбранный outbound. DoT не поддерживается закреплённым Xray-core, DoQ local mode обходит routing; оба исключены из v1. Это не перехватывает автоматически все DNS-запросы приложений. 3x-ui preview/apply отклоняет DNS-enabled fragments, чтобы не потерять DNS настройки молча.
@@ -63,7 +63,7 @@
 
 ## Последняя проверка GitHub — 2026-12-10
 
-Текущий PR #1 head ветки `release/v1.0.0-prep`: `8ef5c47613521d0a50d7648ed25cd636546811c0990ac81f39750f7ec66dc0f1`. PR открыт, не слит; `main` не изменялась.
+Текущий PR #1 head ветки `release/v1.0.0-prep`: `d6dfa7ca067d4b99fdc40d5b0f2c382097bbdb8b1c0b75f1e9fbe0535d6ad26c`. PR открыт, не слит; `main` не изменялась.
 
 ### Подтверждённые результаты
 
@@ -74,11 +74,11 @@
 
 ### Новая автоматизация
 
-- Добавлен `.github/workflows/release-smoke.yml`, запускающийся после публикации CLI Release. Matrix покрывает все шесть native targets: Linux amd64/arm64, Windows amd64/arm64, macOS Intel/Apple Silicon. Workflow скачивает опубликованный архив и `SHA256SUMS`, проверяет digest и GitHub build provenance attestation, распаковывает архив и запускает опубликованный CLI; Windows также проверяет helper executable.
+- Добавлен pre-publish `native-smoke` job в `.github/workflows/release.yml`: публикация CLI Release теперь зависит от успешного нативного запуска архивов на всех шести целях (Linux/Windows/macOS, amd64/arm64). Windows дополнительно проверяет helper executable. Отдельный `.github/workflows/release-smoke.yml` после публикации повторно скачивает публичные assets, сверяет SHA-256 и GitHub build provenance attestation, распаковывает архив и запускает CLI.
 - Обновлена `docs/release-install.md` с описанием post-publish smoke.
 - `scripts/network_acceptance.sh` дополнен опциональной VPN outage fail-closed проверкой. Она принимает только HTTPS probe URL и считает ожидаемыми только connection refused/unreachable (curl 7) или timeout (curl 28); DNS/TLS/прочие ошибки считаются inconclusive. Инструкция обновлена.
 
-Эти изменения добавляют автоматизацию, но post-publish workflow пока не выполнялся: реального prerelease CLI Release ещё нет. Network acceptance script синтаксически проверяется в CI, но не запускался на контролируемых DIRECT/VPN endpoints.
+Pre-publish native-smoke и post-publish release-smoke ещё не выполнялись на настоящем tag/Release: реального prerelease CLI Release пока нет. Network acceptance script синтаксически проверяется в CI, но не запускался на контролируемых DIRECT/VPN endpoints.
 
 ### Оставшиеся release blockers
 

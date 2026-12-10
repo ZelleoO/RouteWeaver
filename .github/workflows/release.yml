@@ -97,9 +97,93 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  native-smoke:
+    name: Native smoke ${{ matrix.goos }}-${{ matrix.goarch }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            runner: ubuntu-latest
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            runner: windows-latest
+            archive: zip
+          - goos: windows
+            goarch: arm64
+            runner: windows-11-arm
+            archive: zip
+          - goos: darwin
+            goarch: amd64
+            runner: macos-26-intel
+            archive: tar.gz
+          - goos: darwin
+            goarch: arm64
+            runner: macos-26
+            archive: tar.gz
+    permissions:
+      contents: read
+    steps:
+      - name: Download platform archive
+        uses: actions/download-artifact@v4
+        with:
+          name: routeweaver-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist
+      - name: Extract and execute native archive
+        if: runner.os != 'Windows'
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ARCHIVE: ${{ matrix.archive }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="routeweaver-${VERSION}-${GOOS}-${GOARCH}"
+          archive="dist/${name}.${ARCHIVE}"
+          test -s "$archive"
+          mkdir extracted
+          tar -xzf "$archive" -C extracted
+          root="extracted/$name"
+          test -x "$root/routeweaver"
+          test -s "$root/README.md"
+          test -s "$root/LICENSE"
+          test -s "$root/NOTICE"
+          output="$("$root/routeweaver" version)"
+          test "$output" = "RouteWeaver $VERSION"
+          printf '%s\n' "$output"
+      - name: Extract and execute native Windows archive
+        if: runner.os == 'Windows'
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        shell: pwsh
+        run: |
+          $asset = "routeweaver-$env:VERSION-$env:GOOS-$env:GOARCH.zip"
+          $archive = Join-Path "dist" $asset
+          if (-not (Test-Path $archive)) { throw "Missing $asset" }
+          Expand-Archive -Path $archive -DestinationPath extracted
+          $root = Join-Path extracted "routeweaver-$env:VERSION-$env:GOOS-$env:GOARCH"
+          foreach ($required in @("routeweaver.exe", "routeweaver-update-helper.exe", "README.md", "LICENSE", "NOTICE")) {
+            if (-not (Test-Path (Join-Path $root $required))) { throw "Missing $required in $asset" }
+          }
+          $output = & (Join-Path $root "routeweaver.exe") version
+          if ($LASTEXITCODE -ne 0 -or $output -ne "RouteWeaver $env:VERSION") { throw "Native archive CLI smoke failed: $output" }
+          Write-Output $output
+
   publish:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, native-smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
