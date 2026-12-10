@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/ZelleoO/RouteWeaver/internal/config"
 )
 
 type SourceState struct {
@@ -83,6 +85,30 @@ func LoadSourceState(root, sourceID string) (SourceState, error) {
 }
 
 
+
+
+func ValidateSourceStateTrust(source config.Source, state SourceState) error {
+	if source.Signature == nil {
+		if state.Verification != nil {
+			return fmt.Errorf("source %q trust downgrade rejected: configuration is unsigned but cached state was signature-verified", source.ID)
+		}
+		return nil
+	}
+	if !source.Signature.RollbackProtection {
+		return fmt.Errorf("source %q signed configuration requires rollback_protection: true", source.ID)
+	}
+	if state.Verification == nil {
+		return fmt.Errorf("source %q requires a signed state but cached state is unsigned", source.ID)
+	}
+	if state.Verification.Type != source.Signature.Type {
+		return fmt.Errorf("source %q cached signature type does not match configuration", source.ID)
+	}
+	fingerprint, err := SignatureKeyFingerprint(source.Signature.PublicKey)
+	if err != nil || state.Verification.KeySHA256 != fingerprint {
+		return fmt.Errorf("source %q cached state was verified by a different signing key", source.ID)
+	}
+	return nil
+}
 
 func validateSourceTrustTransition(previous, next *SignatureMetadata) error {
 	if (previous == nil) != (next == nil) {
