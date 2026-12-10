@@ -567,6 +567,12 @@ func sourceNeedsUpdate(root string, source config.Source, now time.Time) (bool, 
 	if state.Category != source.Category || state.Format != source.Format {
 		return true, nil
 	}
+	if err := sources.ValidateCachedSourceState(root, source, state, now.UTC()); err != nil {
+		if errors.Is(err, sources.ErrCachedSourceStale) {
+			return true, nil
+		}
+		return false, fmt.Errorf("validate cached source state: %w", err)
+	}
 	return now.Sub(state.UpdatedAt) >= interval, nil
 }
 
@@ -609,8 +615,8 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 		if err != nil {
 			return fmt.Errorf("source %q has no usable successful state: %w; run fetch-source or update first", source.ID, err)
 		}
-		if err := sources.ValidateSourceStateTrust(source, state); err != nil {
-			return fmt.Errorf("source %q cached state trust validation failed: %w", source.ID, err)
+		if err := sources.ValidateCachedSourceState(root, source, state, time.Now().UTC()); err != nil {
+			return fmt.Errorf("source %q cached state integrity/freshness validation failed: %w", source.ID, err)
 		}
 		if state.Category != source.Category || state.Format != source.Format {
 			return fmt.Errorf("source %q cached state does not match configured category/format; fetch it again", source.ID)
