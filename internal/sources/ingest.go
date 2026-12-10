@@ -68,6 +68,9 @@ func ingestFetchedSource(root string, source config.Source, fetched FetchResult)
 					if previous.Verification == nil {
 						return IngestResult{}, fmt.Errorf("source %q has an unsigned previous state; refusing signed-source bootstrap without an operator-reviewed reset", source.ID)
 					}
+					if previous.Verification.KeySHA256 != metadata.KeySHA256 {
+						return IngestResult{}, fmt.Errorf("source %q signing key changed; refusing automatic trust-baseline replacement", source.ID)
+					}
 					switch {
 					case metadata.Version < previous.Verification.Version:
 						return IngestResult{}, fmt.Errorf("source %q signed version rollback rejected: current %d, stored %d",
@@ -220,6 +223,10 @@ func IngestWithFallback(ctx context.Context, root string, source config.Source, 
 	if source.Signature != nil {
 		if previous.Verification == nil || previous.Verification.Type != source.Signature.Type {
 			return IngestResult{}, fmt.Errorf("source %q failed and previous state has no matching verified signature", source.ID)
+		}
+		keyFingerprint, keyErr := SignatureKeyFingerprint(source.Signature.PublicKey)
+		if keyErr != nil || previous.Verification.KeySHA256 != keyFingerprint {
+			return IngestResult{}, fmt.Errorf("source %q failed and previous state was verified by a different signing key", source.ID)
 		}
 	}
 	if previous.Category != source.Category || previous.Format != source.Format {
