@@ -1,0 +1,125 @@
+name: Go tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      # Download source through the REST API because the repository uses SHA-256 Git objects.
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" \
+            --output source.zip
+          mkdir source
+          unzip -q source.zip -d source
+          root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cp -a "$root"/. .
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: true
+      - name: Lint GitHub Actions workflows
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          "$(go env GOPATH)/bin/actionlint" .github/workflows/*.yml
+      - name: Resolve and verify Go dependencies
+        run: go mod tidy
+      - name: Format Go files
+        run: gofmt -w ./cmd ./internal
+      - name: Test
+        run: go test ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Build current platform
+        run: go build ./...
+      - name: CLI smoke tests
+        run: |
+          go run ./cmd/routeweaver validate-config
+          go run ./cmd/routeweaver validate-sources
+          go run ./cmd/routeweaver validate-lists
+          go run ./cmd/routeweaver explain domain example.org
+          go run ./cmd/routeweaver explain ip 8.8.8.8
+      - name: Download pinned Xray-core v26.11.9
+        run: |
+          curl --fail --silent --show-error --location \
+            https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip \
+            --output /tmp/xray-linux-64.zip
+          echo "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82  /tmp/xray-linux-64.zip" | sha256sum --check
+          mkdir -p /tmp/routeweaver-xray
+          unzip -q /tmp/xray-linux-64.zip -d /tmp/routeweaver-xray
+          chmod +x /tmp/routeweaver-xray/xray
+      - name: Validate generated routing with Xray-core
+        run: |
+          ROUTEWEAVER_XRAY_ASSET_DIR=/tmp/routeweaver-xray-assets go run ./internal/xray/testdata > /tmp/routeweaver-xray-smoke.json
+          XRAY_LOCATION_ASSET=/tmp/routeweaver-xray-assets /tmp/routeweaver-xray/xray run -test -config /tmp/routeweaver-xray-smoke.json
+      - name: End-to-end prepare-xray integration with pinned Xray
+        run: |
+          root="$(mktemp -d)"
+          mkdir -p "$root/data"
+          go run ./internal/deploy/testdata "$root/data" "$root/xray-config.json"
+          go build -o "$root/routeweaver" ./cmd/routeweaver
+          "$root/routeweaver" prepare-xray "$root/data" "$root/xray-config.json" /tmp/routeweaver-xray/xray "$root/stage"
+          test -s "$root/stage/config.json"
+          test -s "$root/stage/assets/geosite.dat"
+          test -s "$root/stage/assets/geoip.dat"
+          XRAY_LOCATION_ASSET="$root/stage/assets" /tmp/routeweaver-xray/xray run -test -config "$root/stage/config.json"
+      - name: Cross-build Windows amd64
+        run: GOOS=windows GOARCH=amd64 go build -o /tmp/routeweaver.exe ./cmd/routeweaver
+      - name: Release packaging smoke tests
+        run: |
+          set -euo pipefail
+          version="v0.0.0-ci"
+          mkdir -p /tmp/routeweaver-release/linux /tmp/routeweaver-release/windows
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$version" -o /tmp/routeweaver-release/linux/routeweaver ./cmd/routeweaver
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$version" -o /tmp/routeweaver-release/windows/routeweaver.exe ./cmd/routeweaver
+          test "$(/tmp/routeweaver-release/linux/routeweaver version)" = "RouteWeaver $version"
+          file /tmp/routeweaver-release/windows/routeweaver.exe
+          tar -czf /tmp/routeweaver-release/linux.tar.gz -C /tmp/routeweaver-release linux
+          (cd /tmp/routeweaver-release && zip -qr windows.zip windows)
+          tar -tzf /tmp/routeweaver-release/linux.tar.gz | grep -q 'linux/routeweaver'
+          unzip -l /tmp/routeweaver-release/windows.zip | grep -q 'windows/routeweaver.exe'
+
+  windows:
+    name: Windows tests
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Download source archive
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
+          Invoke-WebRequest -Headers $headers -Uri "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" -OutFile source.zip
+          New-Item -ItemType Directory -Force -Path source | Out-Null
+          Expand-Archive -Path source.zip -DestinationPath source
+          $root = Get-ChildItem source -Directory | Select-Object -First 1
+          Copy-Item (Join-Path $root.FullName '*') -Destination . -Recurse -Force
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+      - name: Resolve dependencies
+        run: go mod tidy
+      - name: Test
+        run: go test ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Build
+        run: go build ./...

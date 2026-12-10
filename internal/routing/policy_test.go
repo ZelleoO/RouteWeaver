@@ -1,0 +1,59 @@
+package routing
+
+import (
+	"net/netip"
+	"testing"
+)
+
+func TestDecideIPPrecedence(t *testing.T) {
+	p := Policy{
+		BlockedPrefixes: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")},
+		PrivatePrefixes: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")},
+		ForceVPNPrefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("8.8.8.8/32")},
+		ForceDirectPrefixes: []netip.Prefix{netip.MustParsePrefix("8.8.8.8/32")},
+		GeoBlockedPrefixes: []netip.Prefix{netip.MustParsePrefix("9.9.9.0/24")},
+	}
+	tests := []struct{name, ip string; want Action; category Category}{
+		{"blocked wins", "203.0.113.7", ActionBlock, CategoryBlocked},
+		{"private wins over force vpn", "10.1.2.3", ActionDirect, CategoryPrivate},
+		{"multicast is protected", "224.0.0.1", ActionDirect, CategoryPrivate},
+		{"unspecified is protected", "0.0.0.0", ActionDirect, CategoryPrivate},
+		{"force vpn wins over force direct", "8.8.8.8", ActionVPN, CategoryForceVPN},
+		{"geoblock uses vpn", "9.9.9.4", ActionVPN, CategoryBlockedIPv4},
+		{"unknown defaults direct", "1.1.1.1", ActionDirect, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := p.DecideIP(netip.MustParseAddr(tt.ip))
+			if got.Action != tt.want || got.Category != tt.category {
+				t.Fatalf("got (%s, %s), want (%s, %s)", got.Action, got.Category, tt.want, tt.category)
+			}
+		})
+	}
+}
+
+func TestDecideDomain(t *testing.T) {
+	p := Policy{BlockedDomains: []string{"deny.example"}, ForceVPNDomains: []string{"vpn.example"}, ForceDirectDomains: []string{"direct.example"}, GeoBlockedDomains: []string{"geo.example"}}
+	tests := []struct{domain string; want Action; category Category}{
+		{"deny.example", ActionBlock, CategoryBlocked},
+		{"sub.deny.example", ActionBlock, CategoryBlocked},
+		{"vpn.example", ActionVPN, CategoryForceVPN},
+		{"sub.vpn.example", ActionVPN, CategoryForceVPN},
+		{"direct.example", ActionDirect, CategoryForceDirect},
+		{"geo.example", ActionVPN, CategoryBlockedDomain},
+		{"sub.geo.example", ActionVPN, CategoryBlockedDomain},
+	}
+	for _, tt := range tests {
+		got, ok := p.DecideDomain(tt.domain)
+		if !ok || got.Action != tt.want || got.Category != tt.category { t.Fatalf("%s: got %+v, matched=%v", tt.domain, got, ok) }
+	}
+	if got, ok := p.DecideDomain("unmatched.example"); !ok || got.Action != ActionDirect { t.Fatalf("unmatched domain should default DIRECT: %+v, matched=%v", got, ok) }
+}
+
+func TestNormalizeDomain(t *testing.T) {
+	got, err := NormalizeDomain(" WWW.Example.COM. ")
+	if err != nil { t.Fatal(err) }
+	if got != "www.example.com" { t.Fatalf("got %q", got) }
+	if _, err := NormalizeDomain("https://example.com/path"); err == nil { t.Fatal("expected URL rejection") }
+	if _, err := NormalizeDomain("192.0.2.1"); err == nil { t.Fatal("expected IP literal rejection") }
+}

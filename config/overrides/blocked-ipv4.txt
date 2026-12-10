@@ -1,0 +1,1 @@
+# Geographic blocked IPv4/CIDR entries. Matching destinations are routed through VPN.

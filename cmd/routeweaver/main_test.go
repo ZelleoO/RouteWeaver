@@ -1,0 +1,118 @@
+package main
+
+import (
+	"os"
+	"bytes"
+	"path/filepath"
+	"testing"
+)
+
+func TestParseBuildArgs(t *testing.T) {
+	sources, root, policy, err := parseBuildArgs(nil)
+	if err != nil { t.Fatal(err) }
+	if sources != "config/sources.example.yaml" || root != "." || policy != "config/policy.example.yaml" {
+		t.Fatalf("unexpected defaults: %q %q %q", sources, root, policy)
+	}
+	sources, root, policy, err = parseBuildArgs([]string{"sources.yaml", "data", "policy.yaml"})
+	if err != nil { t.Fatal(err) }
+	if sources != "sources.yaml" || root != "data" || policy != "policy.yaml" {
+		t.Fatalf("unexpected custom args: %q %q %q", sources, root, policy)
+	}
+	if _, _, _, err := parseBuildArgs([]string{"a", "b", "c", "d"}); err == nil {
+		t.Fatal("expected too many arguments error")
+	}
+}
+
+func TestRunBuildIncludesLocalManualOverrides(t *testing.T) {
+	project := t.TempDir()
+	dataRoot := filepath.Join(project, "data")
+	if err := os.MkdirAll(filepath.Join(project, "config", "overrides"), 0o750); err != nil { t.Fatal(err) }
+	overrideFiles := map[string]string{
+		"blocked.txt": "",
+		"force-vpn.txt": "",
+		"force-direct.txt": "manual.example.org\n",
+		"blocked-domains.txt": "",
+		"blocked-ipv4.txt": "",
+		"blocked-ipv6.txt": "",
+	}
+	for name, value := range overrideFiles {
+		path := filepath.Join(project, "config", "overrides", name)
+		if err := os.WriteFile(path, []byte(value), 0o640); err != nil { t.Fatal(err) }
+	}
+	sourcesPath := filepath.Join(project, "sources.yaml")
+	sourcesYAML := `schema_version: "1.0"
+settings:
+  fetch_timeout: "30s"
+  max_download_size_mb: 10
+  verify_tls: true
+  retain_raw_snapshots: true
+sources: []
+`
+	if err := os.WriteFile(sourcesPath, []byte(sourcesYAML), 0o640); err != nil { t.Fatal(err) }
+	policyPath := filepath.Join(project, "policy.yaml")
+	policyYAML := `schema_version: "1.0"
+policy:
+  name: "test"
+  outbounds:
+    direct: "direct-out"
+    vpn: "vpn-out"
+    block: "block-out"
+  default_action: "direct"
+  precedence:
+    - category: "blocked"
+      action: "block"
+      protected: true
+    - category: "private"
+      action: "direct"
+      protected: true
+    - category: "force-vpn"
+      action: "vpn"
+    - category: "force-direct"
+      action: "direct"
+    - category: "blocked-domains"
+      action: "vpn"
+    - category: "blocked-ipv4"
+      action: "vpn"
+    - category: "blocked-ipv6"
+      action: "vpn"
+private_networks:
+  ipv4: ["10.0.0.0/8"]
+  ipv6: ["fc00::/7"]
+`
+	if err := os.WriteFile(policyPath, []byte(policyYAML), 0o640); err != nil { t.Fatal(err) }
+
+	oldWD, err := os.Getwd()
+	if err != nil { t.Fatal(err) }
+	if err := os.Chdir(project); err != nil { t.Fatal(err) }
+	defer func() { _ = os.Chdir(oldWD) }()
+
+	if err := runBuild(sourcesPath, dataRoot, policyPath, false); err != nil {
+		t.Fatalf("runBuild failed: %v", err)
+	}
+	latest := filepath.Join(dataRoot, "build", "latest.json")
+	if _, err := os.Stat(latest); err != nil { t.Fatalf("latest pointer missing: %v", err) }
+	entries, err := os.ReadDir(filepath.Join(dataRoot, "build", "releases"))
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 1 { t.Fatalf("got %d releases, want 1", len(entries)) }
+	routingPath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "xray-routing.json")
+	routingJSON, err := os.ReadFile(routingPath)
+	if err != nil { t.Fatal(err) }
+	if !contains(string(routingJSON), "geosite:ROUTEWEAVER_FORCE_DIRECT") {
+		t.Fatalf("manual override GeoSite selector missing from Xray routing: %s", routingJSON)
+	}
+	geoIPPath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "geoip.dat")
+	geoIP, err := os.ReadFile(geoIPPath)
+	if err != nil { t.Fatalf("GeoIP asset missing: %v", err) }
+	if !bytes.Contains(geoIP, []byte("ROUTEWEAVER_PRIVATE")) { t.Fatal("GeoIP asset is missing ROUTEWEAVER_PRIVATE") }
+	if !bytes.Contains(geoIP, []byte{10, 0, 0, 0}) { t.Fatal("GeoIP asset is missing configured 10.0.0.0/8 network") }
+	geoSitePath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "geosite.dat")
+	if info, err := os.Stat(geoSitePath); err != nil || info.Size() == 0 { t.Fatalf("GeoSite asset missing or empty: %v", err) }
+
+}
+
+func contains(value, part string) bool {
+	for i := 0; i+len(part) <= len(value); i++ {
+		if value[i:i+len(part)] == part { return true }
+	}
+	return false
+}

@@ -1,0 +1,114 @@
+package sources
+
+import (
+	"context"
+	"net/netip"
+	"testing"
+	"time"
+
+	"github.com/ZelleoO/RouteWeaver/internal/config"
+)
+
+func testSourceState(t *testing.T, root string) ParsedList {
+	t.Helper()
+	parsed := ParsedList{
+		Domains: []string{"example.org"},
+		Stats: ParseStats{InputEntries: 1, UniqueEntries: 1},
+	}
+	snapshot := SavedSnapshot{Metadata: SnapshotMetadata{
+		Downloaded: time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC),
+		SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	}}
+	if err := SaveSourceState(root, "feed-one", "blocked-domains", "domain-list", snapshot, parsed); err != nil {
+		t.Fatal(err)
+	}
+	return parsed
+}
+
+func TestSaveAndLoadSourceState(t *testing.T) {
+	root := t.TempDir()
+	want := testSourceState(t, root)
+	got, err := LoadSourceState(root, "feed-one")
+	if err != nil { t.Fatal(err) }
+	if got.SourceID != "feed-one" || got.Category != "blocked-domains" || got.Parsed.Domains[0] != want.Domains[0] {
+		t.Fatalf("unexpected restored source state: %+v", got)
+	}
+}
+
+func TestIngestWithFallbackUsesPreviousState(t *testing.T) {
+	root := t.TempDir()
+	want := testSourceState(t, root)
+	source := config.Source{
+		ID: "feed-one", Name: "Feed", Enabled: true,
+		URL: "https://127.0.0.1/list.txt", Format: "domain-list",
+		Category: "blocked-domains", OnError: "keep_previous",
+	}
+	settings := config.SourceSettings{FetchTimeout: "1s", MaxDownloadSizeMB: 1}
+	got, err := IngestWithFallback(context.Background(), root, source, settings)
+	if err != nil { t.Fatal(err) }
+	if !got.UsedPrevious || got.LastError == "" {
+		t.Fatalf("expected previous state fallback, got %+v", got)
+	}
+	if len(got.Parsed.Domains) != 1 || got.Parsed.Domains[0] != want.Domains[0] {
+		t.Fatalf("unexpected fallback data: %+v", got.Parsed)
+	}
+}
+
+func TestIngestWithFallbackFailsWhenConfigured(t *testing.T) {
+	root := t.TempDir()
+	source := config.Source{
+		ID: "feed-one", Name: "Feed", Enabled: true,
+		URL: "https://127.0.0.1/list.txt", Format: "domain-list",
+		Category: "blocked-domains", OnError: "fail",
+	}
+	settings := config.SourceSettings{FetchTimeout: "1s", MaxDownloadSizeMB: 1}
+	if _, err := IngestWithFallback(context.Background(), root, source, settings); err == nil {
+		t.Fatal("expected source failure to be propagated")
+	}
+}
+
+func TestSaveSourceStateRejectsEmptyData(t *testing.T) {
+	err := SaveSourceState(t.TempDir(), "feed-one", "blocked-ipv4", "ip-list",
+		SavedSnapshot{Metadata: SnapshotMetadata{Downloaded: time.Now()}},
+		ParsedList{Prefixes: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}})
+	if err == nil { t.Fatal("expected empty parsed state rejection") }
+}
+
+func TestIngestWithFallbackDoesNotUseDisabledSource(t *testing.T) {
+	root := t.TempDir()
+	testSourceState(t, root)
+	source := config.Source{ID: "feed-one", Enabled: false, OnError: "keep_previous"}
+	_, err := IngestWithFallback(context.Background(), root, source, config.SourceSettings{})
+	if err == nil { t.Fatal("disabled source must not reuse cached state") }
+}
+
+func TestIngestWithFallbackRejectsChangedCategory(t *testing.T) {
+	root := t.TempDir()
+	testSourceState(t, root)
+	source := config.Source{
+		ID: "feed-one", Enabled: true, OnError: "keep_previous",
+		URL: "https://127.0.0.1/list.txt", Format: "domain-list",
+		Category: "force-vpn",
+	}
+	_, err := IngestWithFallback(context.Background(), root, source, config.SourceSettings{FetchTimeout: "1s", MaxDownloadSizeMB: 1})
+	if err == nil { t.Fatal("expected category mismatch to reject cached state") }
+}
+
+func TestSaveSourceStateReplacesPreviousState(t *testing.T) {
+	root := t.TempDir()
+	testSourceState(t, root)
+	parsed := ParsedList{
+		Domains: []string{"new.example"},
+		Stats: ParseStats{InputEntries: 1, UniqueEntries: 1},
+	}
+	snapshot := SavedSnapshot{Metadata: SnapshotMetadata{
+		Downloaded: time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC),
+		SHA256: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+	}}
+	if err := SaveSourceState(root, "feed-one", "blocked-domains", "domain-list", snapshot, parsed); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadSourceState(root, "feed-one")
+	if err != nil { t.Fatal(err) }
+	if got.Parsed.Domains[0] != "new.example" { t.Fatalf("state was not updated: %+v", got.Parsed) }
+}
