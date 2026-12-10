@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/netip"
@@ -43,6 +44,14 @@ type Source struct {
 	MaxInvalidEntries int        `yaml:"max_invalid_entries"`
 	MaxInvalidPercent float64    `yaml:"max_invalid_percent"`
 	License        SourceLicense `yaml:"license"`
+	Signature      *SourceSignature `yaml:"signature,omitempty"`
+}
+
+type SourceSignature struct {
+	Type               string `yaml:"type"`
+	PublicKey          string `yaml:"public_key"`
+	MaxAge             string `yaml:"max_age"`
+	RollbackProtection bool   `yaml:"rollback_protection"`
 }
 
 type SourceLicense struct {
@@ -174,6 +183,26 @@ func (f SourceFile) Validate() error {
 			}
 		} else if source.MaxInvalidEntries != 0 || source.MaxInvalidPercent != 0 {
 			return fmt.Errorf("%s: invalid-entry limits require invalid_entries: skip", prefix)
+		}
+		if source.Signature != nil {
+			signature := source.Signature
+			if signature.Type != "ed25519-snyfer-exact-list" {
+				return fmt.Errorf("%s: unsupported signature.type %q", prefix, signature.Type)
+			}
+			if source.Format != "domain-list" || source.Category != "blocked-domains" {
+				return fmt.Errorf("%s: ed25519-snyfer-exact-list requires domain-list / blocked-domains", prefix)
+			}
+			key, err := base64.StdEncoding.DecodeString(signature.PublicKey)
+			if err != nil || len(key) != 32 {
+				return fmt.Errorf("%s: signature.public_key must be a base64-encoded 32-byte Ed25519 public key", prefix)
+			}
+			maxAge, err := time.ParseDuration(signature.MaxAge)
+			if err != nil || maxAge <= 0 || maxAge > 30*24*time.Hour {
+				return fmt.Errorf("%s: signature.max_age must be a positive duration no greater than 720h", prefix)
+			}
+			if !signature.RollbackProtection {
+				return fmt.Errorf("%s: signature.rollback_protection must be true", prefix)
+			}
 		}
 		if strings.TrimSpace(source.License.Name) == "" {
 			return fmt.Errorf("%s: license.name is required", prefix)
