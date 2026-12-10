@@ -2,7 +2,13 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -437,5 +443,69 @@ func TestLoadTrafficProbesRejectsUnsafeOrMalformedFiles(t *testing.T) {
 			if err:=os.WriteFile(path,[]byte(tc.content),0o600);err!=nil{t.Fatal(err)}
 			if _,_,err:=loadTrafficProbes(path);err==nil{t.Fatal("invalid traffic probe config was accepted")}
 		})
+	}
+}
+
+
+func seedSignedSourceStateForCLITest(t *testing.T, root string, now, builtAt time.Time) config.Source {
+	t.Helper()
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil { t.Fatal(err) }
+	publicKeyBase64 := base64.StdEncoding.EncodeToString(publicKey)
+	domains := []string{"a.example"}
+	domainsJSON, err := json.Marshal(domains)
+	if err != nil { t.Fatal(err) }
+	domainsDigest := sha256.Sum256(domainsJSON)
+	builtAtText := builtAt.UTC().Format(time.RFC3339Nano)
+	message := fmt.Sprintf("snyfer-exact-list|v=%d|builtAt=%s|count=%d|sha256=%s",
+		builtAt.Unix(), builtAtText, len(domains), hex.EncodeToString(domainsDigest[:]))
+	signature := ed25519.Sign(privateKey, []byte(message))
+	envelope, err := json.Marshal(struct {
+		Version int64 `json:"version"`
+		BuiltAt string `json:"builtAt"`
+		Domains []string `json:"domains"`
+		Signature string `json:"sig"`
+	}{builtAt.Unix(), builtAtText, domains, base64.RawURLEncoding.EncodeToString(signature)})
+	if err != nil { t.Fatal(err) }
+	canonical, evidence, err := sources.VerifySnyferSignedFeed(envelope, publicKeyBase64, 48*time.Hour, builtAt.Add(time.Minute))
+	if err != nil { t.Fatal(err) }
+	parsed, err := sources.ParseDomainList(bytes.NewReader(canonical))
+	if err != nil { t.Fatal(err) }
+	snapshot, err := sources.SaveSnapshot(root, "feed", sources.FetchResult{
+		URL: "https://feed.example/signed.json", StatusCode: 200, ContentType: "application/json",
+		Body: envelope, DownloadedAt: now.Add(-time.Hour), Verification: &evidence,
+	})
+	if err != nil { t.Fatal(err) }
+	if err := sources.SaveSourceState(root, "feed", "blocked-domains", "domain-list", snapshot, parsed); err != nil { t.Fatal(err) }
+	return config.Source{
+		ID: "feed", Category: "blocked-domains", Format: "domain-list",
+		UpdateInterval: "24h", Enabled: true,
+		Signature: &config.SourceSignature{
+			Type: "ed25519-snyfer-exact-list", PublicKey: publicKeyBase64,
+			MaxAge: "48h", RollbackProtection: true,
+		},
+	}
+}
+
+func TestSourceNeedsUpdateWhenSignedLKGExceedsMaxAge(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now().UTC()
+	source := seedSignedSourceStateForCLITest(t, root, now, now.Add(-72*time.Hour))
+	due, err := sourceNeedsUpdate(root, source, now)
+	if err != nil { t.Fatal(err) }
+	if !due { t.Fatal("expired signed LKG must force a refresh even when update_interval has not elapsed") }
+}
+
+func TestSourceNeedsUpdateFailsClosedOnTamperedSignedLKG(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now().UTC()
+	source := seedSignedSourceStateForCLITest(t, root, now, now.Add(-time.Hour))
+	state, err := sources.LoadSourceState(root, source.ID)
+	if err != nil { t.Fatal(err) }
+	stamp := state.UpdatedAt.UTC().Format("20060102T150405.000000000Z")
+	rawPath := filepath.Join(root, "snapshots", "raw", source.ID, stamp+"-"+state.RawSHA256[:12]+".txt")
+	if err := os.WriteFile(rawPath, []byte("evil.example\n"), 0o640); err != nil { t.Fatal(err) }
+	if _, err := sourceNeedsUpdate(root, source, now); err == nil || !strings.Contains(err.Error(), "snapshot hash mismatch") {
+		t.Fatalf("tampered signed LKG must fail closed instead of being refreshed or consumed: %v", err)
 	}
 }
