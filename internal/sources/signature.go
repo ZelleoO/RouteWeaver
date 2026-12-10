@@ -174,6 +174,10 @@ func validateCachedSignedSourceIntegrity(root string, source config.Source, stat
 		return fmt.Errorf("reverify cached signed source envelope: %w", err)
 	}
 	stored := state.Verification
+	if stored.VerifiedAt.Before(state.UpdatedAt.Add(-5*time.Minute)) ||
+		stored.VerifiedAt.After(state.UpdatedAt.Add(5*time.Minute)) {
+		return fmt.Errorf("cached source verification timestamp does not match snapshot download time")
+	}
 	if verified.Type != stored.Type || verified.Version != stored.Version ||
 		!verified.BuiltAt.Equal(stored.BuiltAt) || verified.KeySHA256 != stored.KeySHA256 ||
 		verified.EnvelopeSHA256 != stored.EnvelopeSHA256 || verified.DomainsSHA256 != stored.DomainsSHA256 {
