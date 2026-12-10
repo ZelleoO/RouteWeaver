@@ -51,3 +51,18 @@ JSON sidecar содержит исходный URL, время загрузки,
 - Для первого снимка источника нет предыдущего baseline для сравнения `max_change_percent`; проверка объёма начинается со второго успешного состояния.
 - Статистика state включает `RejectedEntries`, чтобы число пропущенных записей сохранялось в last-known-good baseline.
 - Эвристика изменения количества записей не заменяет проверку владельца, содержимого и лицензии источника.
+
+
+## Проверка подписанных источников
+
+Подписанные источники проходят отдельный verifier layer до сохранения raw snapshot и передачи данных парсеру. Контракт SourceSignatureVerifier в internal/sources/verifier.go разделяет три операции:
+
+- Verify проверяет provider-specific envelope и возвращает только канонический payload вместе с evidence;
+- ValidateMetadata повторно проверяет сохранённые метаданные подписи при чтении state;
+- ValidatePayload связывает сохранённые parsed entries с хешами исходного envelope и проверенного payload.
+
+Реестр signatureVerifiers — явный allowlist. Неизвестный тип подписи отклоняется без fallback на unsigned ingestion. Сейчас зарегистрирован только ed25519-snyfer-exact-list; его точный envelope, Ed25519 message и canonical domain-list формат остаются внутри Snyfer verifier.
+
+Добавление нового провайдера требует отдельной реализации verifier, регистрации типа, согласованного расширения строгой config validation и тестов на подпись, freshness, payload binding, persisted metadata, rollback и key rotation. Нельзя ослаблять общие trust-transition правила или считать наличие интерфейса разрешением включать источник. Provider-specific формат и его ограничения должны оставаться явно описанными.
+
+Для всех verifier типов сохраняются общие инварианты: signed/unsigned downgrade запрещён, ключ и тип подписи нельзя менять без reviewed baseline reset, версия не может уменьшаться, одинаковая версия не может представлять другое содержимое, а cached state проверяется даже если сетевое обновление ещё не требуется.
