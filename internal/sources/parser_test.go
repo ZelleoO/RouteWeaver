@@ -101,3 +101,50 @@ func TestParseDomainListSkipRejectsAllInvalid(t *testing.T) {
 		t.Fatalf("expected all-invalid feed to exceed percentage limit, got %v", err)
 	}
 }
+
+
+func TestParseDomainListRejectsUnicodeWhitespace(t *testing.T) {
+	cases := map[string]string{
+		"no-break space":    "\u00a0",
+		"thin space":        "\u2009",
+		"ideographic space": "\u3000",
+	}
+	for name, whitespace := range cases {
+		t.Run(name, func(t *testing.T) {
+			input := strings.Repeat("valid.example\n", 200) + "bad" + whitespace + "name.example\n"
+			if _, err := ParseDomainList(strings.NewReader("bad" + whitespace + "name.example\n")); err == nil ||
+				!strings.Contains(err.Error(), "whitespace inside entry") {
+				t.Fatalf("strict parser must reject embedded Unicode whitespace, got %v", err)
+			}
+			got, err := ParseDomainListWithOptions(strings.NewReader(input), ParseOptions{
+				InvalidEntries: "skip", MaxInvalidEntries: 1, MaxInvalidPercent: 1,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Stats.InputEntries != 201 || got.Stats.UniqueEntries != 1 ||
+				got.Stats.Duplicates != 199 || got.Stats.RejectedEntries != 1 {
+				t.Fatalf("Unicode whitespace was not rejected consistently: %+v", got.Stats)
+			}
+		})
+	}
+}
+
+func TestParseIPAndMixedListsRejectUnicodeWhitespace(t *testing.T) {
+	for name, parse := range map[string]func() error{
+		"IP list": func() error {
+			_, err := ParseIPList(strings.NewReader("192.0.2.1\n192.0.2.\u00a02\n"))
+			return err
+		},
+		"mixed list": func() error {
+			_, err := ParseMixedList(strings.NewReader("valid.example\nbad\u2009name.example\n"))
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := parse(); err == nil || !strings.Contains(err.Error(), "whitespace inside entry") {
+				t.Fatalf("parser must reject embedded Unicode whitespace, got %v", err)
+			}
+		})
+	}
+}

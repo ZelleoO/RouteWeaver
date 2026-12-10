@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
@@ -68,7 +69,7 @@ func ParseDomainListWithOptions(reader io.Reader, options ParseOptions) (ParsedL
 	seen := make(map[string]struct{}, len(entries))
 	for _, item := range entries {
 		result.Stats.InputEntries++
-		if strings.ContainsAny(item.Value, " \t") {
+		if strings.IndexFunc(item.Value, unicode.IsSpace) >= 0 {
 			if policy == "reject" {
 				return ParsedList{}, fmt.Errorf("line %d: whitespace inside entry %q", item.Number, item.Value)
 			}
@@ -190,7 +191,7 @@ func readLines(reader io.Reader, allowWhitespace bool) ([]lineEntry, error) {
 		if value == "" || strings.HasPrefix(value, "#") {
 			continue
 		}
-		if !allowWhitespace && strings.ContainsAny(value, " \t") {
+		if !allowWhitespace && strings.IndexFunc(value, unicode.IsSpace) >= 0 {
 			return nil, fmt.Errorf("line %d: whitespace inside entry %q", line, value)
 		}
 		entries = append(entries, lineEntry{Number: line, Value: value})
