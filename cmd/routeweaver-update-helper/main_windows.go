@@ -28,12 +28,30 @@ type result struct {
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		if len(os.Args) == 9 {
-			_ = writeResult(os.Args[6], result{Status: "error", Action: os.Args[1], Error: err.Error()})
-		}
+		writeFailureResult(os.Args[1:], err)
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// writeFailureResult only writes to the result path derived from the target.
+// Never trust the caller-supplied result path on an early validation failure.
+func writeFailureResult(args []string, failure error) {
+	if len(args) != 8 || failure == nil {
+		return
+	}
+	if args[0] != "install" && args[0] != "rollback" {
+		return
+	}
+	target, err := filepath.Abs(args[2])
+	if err != nil {
+		return
+	}
+	resultPath, err := filepath.Abs(args[5])
+	if err != nil || resultPath != target+".update-result.json" {
+		return
+	}
+	_ = writeResult(resultPath, result{Status: "error", Action: args[0], Error: failure.Error()})
 }
 
 func run(args []string) error {
