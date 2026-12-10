@@ -195,7 +195,7 @@ jobs:
 
   macos:
     name: macOS updater lifecycle tests
-    runs-on: macos-26
+    runs-on: macos-26-intel
     permissions:
       contents: read
     steps:
