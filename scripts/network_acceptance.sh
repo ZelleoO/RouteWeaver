@@ -19,9 +19,10 @@ if [[ ! "$probe_timeout" =~ ^[0-9]+$ ]] || (( probe_timeout < 1 || probe_timeout
 fi
 # Bypass HTTP(S)_PROXY/ALL_PROXY: these probes must observe the host routing datapath, not an explicit proxy path.
 curl_timeout_args=(--noproxy "*" --connect-timeout "$probe_timeout" --max-time "$probe_timeout")
+curl_ipv4_args=(--ipv4)
 
 echo "== HTTPS egress =="
-https_ip="$(curl "${curl_timeout_args[@]}" --fail --silent --show-error https://api.ipify.org)"
+https_ip="$(curl "${curl_timeout_args[@]}" "${curl_ipv4_args[@]}" --fail --silent --show-error https://api.ipify.org)"
 printf 'Observed HTTPS egress: %s\n' "$https_ip"
 if [[ "$https_ip" != "$EXPECTED_EGRESS_IPV4" ]]; then
   echo "FAIL: HTTPS egress does not match EXPECTED_EGRESS_IPV4" >&2
@@ -30,8 +31,8 @@ fi
 
 echo
 echo "== DNS source IP =="
-dns_udp_ip="$(dig +time=3 +tries=1 +noedns +short TXT "$DNS_WHOAMI_NAME" @"$DNS_AUTH_NS" | sed -E 's/^"([^"]+)".*/\1/' | head -n1)"
-dns_tcp_ip="$(dig +time=3 +tries=1 +noedns +tcp +short TXT "$DNS_WHOAMI_NAME" @"$DNS_AUTH_NS" | sed -E 's/^"([^"]+)".*/\1/' | head -n1)"
+dns_udp_ip="$(dig -4 +time=3 +tries=1 +noedns +short TXT "$DNS_WHOAMI_NAME" @"$DNS_AUTH_NS" | sed -E 's/^"([^"]+)".*/\1/' | head -n1)"
+dns_tcp_ip="$(dig -4 +time=3 +tries=1 +noedns +tcp +short TXT "$DNS_WHOAMI_NAME" @"$DNS_AUTH_NS" | sed -E 's/^"([^"]+)".*/\1/' | head -n1)"
 if [[ -z "$dns_udp_ip" || -z "$dns_tcp_ip" ]]; then
   echo "FAIL: DNS whoami UDP/TCP query returned no TXT answer" >&2
   exit 1
@@ -48,7 +49,7 @@ if ! curl --help all | grep -q -- '--doh-url'; then
   echo "FAIL: installed curl does not expose --doh-url support" >&2
   exit 2
 fi
-doh_ip="$(curl "${curl_timeout_args[@]}" --fail --silent --show-error --doh-url https://cloudflare-dns.com/dns-query --resolve cloudflare-dns.com:443:1.1.1.1 https://api.ipify.org)"
+doh_ip="$(curl "${curl_timeout_args[@]}" "${curl_ipv4_args[@]}" --fail --silent --show-error --doh-url https://cloudflare-dns.com/dns-query --resolve cloudflare-dns.com:443:1.1.1.1 https://api.ipify.org)"
 printf 'Observed DoH-resolved HTTPS egress: %s\n' "$doh_ip"
 if [[ "$doh_ip" != "$EXPECTED_DOH_EGRESS_IPV4" ]]; then
   echo "FAIL: DoH-resolved HTTPS egress does not match EXPECTED_DOH_EGRESS_IPV4" >&2
@@ -63,7 +64,7 @@ if ! curl --version | grep -q 'HTTP3'; then
 fi
 trace_file="$(mktemp)"
 trap 'rm -f "$trace_file"' EXIT
-http_version="$(curl "${curl_timeout_args[@]}" --fail --silent --show-error --http3-only --output "$trace_file" --write-out '%{http_version}' "$QUIC_URL")"
+http_version="$(curl "${curl_timeout_args[@]}" "${curl_ipv4_args[@]}" --fail --silent --show-error --http3-only --output "$trace_file" --write-out '%{http_version}' "$QUIC_URL")"
 if [[ "$http_version" != "3" ]]; then
   echo "FAIL: expected HTTP/3, curl negotiated HTTP version $http_version" >&2
   exit 1
