@@ -347,6 +347,16 @@ func TestValidateSLSAClaimsAcceptsExpectedRelease(t *testing.T) {
 	}
 }
 
+func TestValidateSLSAClaimsAcceptsParameterizedWorkflowIdentity(t *testing.T) {
+	expected := validExpectedProvenance()
+	expected.workflowPath = ".github/workflows/build-python.yml"
+	expected.sourceRef = "refs/heads/main"
+	expected.eventName = "workflow_dispatch"
+	if err := validateSLSAClaims(validSLSAPredicate(expected), validCertificateSummary(expected), expected); err != nil {
+		t.Fatalf("valid parameterized workflow identity was rejected: %v", err)
+	}
+}
+
 func TestValidateSLSAClaimsRejectsMismatchedProvenance(t *testing.T) {
 	cases := []struct {
 		name string
