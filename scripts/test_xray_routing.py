@@ -111,7 +111,7 @@ def start_dns_servers() -> tuple[threading.Event, dict[str, int], threading.Lock
             "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
             "-keyout", key_path, "-out", cert_path, "-days", "1",
             "-subj", "/CN=localhost",
-            "-addext", "subjectAltName=DNS:localhost",
+            "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
             "-addext", "basicConstraints=critical,CA:TRUE",
         ],
         check=True,
@@ -186,6 +186,26 @@ def main() -> None:
     if len(sys.argv) != 4:
         fail("usage: test_xray_routing.py <xray-binary> <config.json> <asset-dir>")
     binary, config, assets = sys.argv[1:]
+    try:
+        with open(config, "r", encoding="utf-8") as handle:
+            generated = json.load(handle)
+    except (OSError, json.JSONDecodeError) as error:
+        fail(f"could not read generated Xray config: {error}")
+    dns = generated.get("dns")
+    rules = generated.get("routing", {}).get("rules", [])
+    expected_dns_servers = {
+        "127.0.0.1",
+        "tcp://127.0.0.1:5353",
+        "https://127.0.0.1:8443/dns-query",
+    }
+    actual_dns_servers = {server.get("address") for server in dns.get("servers", [])} if isinstance(dns, dict) else set()
+    if not isinstance(dns, dict) or dns.get("tag") != "routeweaver-dns" or dns.get("disableFallback") is not True:
+        fail("RouteWeaver-generated DNS tag or fail-closed setting is missing")
+    if actual_dns_servers != expected_dns_servers:
+        fail(f"RouteWeaver-generated DNS upstreams differ: {actual_dns_servers!r}")
+    if not rules or rules[0].get("ruleTag") != "rw-dns-upstream" or rules[0].get("inboundTag") != ["routeweaver-dns"] or rules[0].get("outboundTag") != "direct-out":
+        fail("RouteWeaver-generated DNS upstream routing rule is missing or selects the wrong outbound")
+    print("PASS: runtime Xray config contains the RouteWeaver-generated DNS object and upstream routing rule")
     dns_stop, dns_counts, dns_lock, doh_cert, doh_process, doh_cert_dir, doh_log = start_dns_servers()
     env = os.environ.copy()
     env["XRAY_LOCATION_ASSET"] = assets
