@@ -75,6 +75,7 @@ type githubAttestation struct {
 type expectedProvenance struct {
 	repositoryURL string
 	owner         string
+	workflowPath  string
 	sourceRef     string
 	eventName     string
 	assetName     string
@@ -139,6 +140,7 @@ func verifyReleaseProvenance(ctx context.Context, client *http.Client, repositor
 	expected := expectedProvenance{
 		repositoryURL: "https://github.com/" + repository,
 		owner: parts[0],
+		workflowPath: releaseWorkflow,
 		sourceRef: workflowRef,
 		eventName: "push",
 		assetName: assetName,
@@ -512,7 +514,7 @@ func validateReleaseSubjects(subjects []provenanceSubject, expected expectedProv
 
 func validateSLSAClaims(predicate map[string]any, cert *certificate.Summary, expected expectedProvenance) error {
 	workflowRef := expected.sourceRef
-	workflowURI := expected.repositoryURL + "/" + releaseWorkflow + "@" + workflowRef
+	workflowURI := expected.repositoryURL + "/" + expected.workflowPath + "@" + workflowRef
 
 	buildDefinition, ok := predicate["buildDefinition"].(map[string]any)
 	if !ok || buildDefinition["buildType"] != githubBuildType {
