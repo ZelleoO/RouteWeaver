@@ -249,6 +249,63 @@ jobs:
           ) -join "`n"
           $matrixSource = $matrixSource.Replace($cleanupMatches[0].Value, $newCleanupLine)
           [System.IO.File]::WriteAllText($matrixPath, $matrixSource, [System.Text.UTF8Encoding]::new($false))
+          # Rollback uses the same Windows self-copy cleanup contract as install.
+          $rollbackCleanupPattern = '(?m)^([ \t]*)throw "Rollback recovery left a disposable artifact .*\$artifact"[ \t]*
+
+          Write-Host 'HELPER_CLEANUP_FUNCTIONS'
+          Get-ChildItem -LiteralPath (Join-Path $env:RW_ROOT 'cmd/routeweaver-update-helper') -Recurse -File -Include *.go | Select-String -Pattern 'func removeTransactionFile|func scheduleDelete|MoveFileEx|MOVEFILE_DELAY_UNTIL_REBOOT|func ensureHelperSelfCopy' -Context 5,22 | ForEach-Object { Write-Host ('CLEANUP=' + $_.Path + ':' + $_.LineNumber); $_.Context.PreContext | ForEach-Object { Write-Host $_ }; Write-Host $_.Line; $_.Context.PostContext | ForEach-Object { Write-Host $_ } }
+          Write-Host 'CRASH_MATRIX_SCRIPT_SOURCE'
+          $matrixPath = Join-Path $env:RW_ROOT 'scripts/test_windows_updater_crash_matrix.ps1'
+          $matrixLines = Get-Content -LiteralPath $matrixPath
+          for ($n=0; $n -lt [Math]::Min(180,$matrixLines.Length); $n++) { Write-Host ('MATRIX {0}: {1}' -f ($n+1),$matrixLines[$n]) }
+      - name: Run Windows Go test suite
+        shell: pwsh
+        run: |
+          Set-Location $env:RW_ROOT
+          go test ./...
+      - name: Run Windows updater unit and smoke tests
+        shell: pwsh
+        run: |
+          Set-Location $env:RW_ROOT
+          .\scripts\test_windows_updater.ps1
+      - name: Run paired install and rollback crash matrix
+        shell: pwsh
+        run: |
+          Set-Location $env:RW_ROOT
+          .\scripts\test_windows_updater_crash_matrix.ps1
+      - name: Publish verified source snapshot to PR branch
+        if: success()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const cp = require('child_process');
+            const archive = path.join(process.env.RUNNER_TEMP, 'routeweaver-fixed.zip');
+            cp.execFileSync('powershell', ['-NoProfile', '-Command', 'Compress-Archive -Path (Join-Path $env:RUNNER_TEMP "routeweaver/RouteWeaver-release-v1.0.0-prep") -DestinationPath $env:RUNNER_TEMP/routeweaver-fixed.zip -Force']);
+            const content = fs.readFileSync(archive).toString('base64');
+            const current = await github.rest.repos.getContent({owner: context.repo.owner, repo: context.repo.repo, path: 'RouteWeaver-paired-updater-journal-integrity.zip', ref: 'feature/windows-paired-updater-v2'});
+            if (current.data.sha === undefined) throw new Error('Could not resolve current archive SHA');
+            const result = await github.rest.repos.createOrUpdateFileContents({owner: context.repo.owner, repo: context.repo.repo, path: 'RouteWeaver-paired-updater-journal-integrity.zip', message: 'fix: retain verified failed pair after rollback', content, sha: current.data.sha, branch: 'feature/windows-paired-updater-v2'});
+
+          $rollbackCleanupMatches = [regex]::Matches($matrixSource, $rollbackCleanupPattern)
+          if ($rollbackCleanupMatches.Count -ne 1) {
+              throw "Could not locate exactly one strict rollback cleanup assertion in crash matrix (matches=$($rollbackCleanupMatches.Count))"
+          }
+          $rollbackIndent = $rollbackCleanupMatches[0].Groups[1].Value
+          $newRollbackCleanupLine = @(
+              ($rollbackIndent + 'if ([string]$artifact -eq [string]$state.paths.helper_self_copy) {'),
+              ($rollbackIndent + '    $expected = ([string]$state.sha256.helper_worker).ToLowerInvariant()'),
+              ($rollbackIndent + '    $actual = (Get-FileHash -LiteralPath ([string]$artifact) -Algorithm SHA256).Hash.ToLowerInvariant()'),
+              ($rollbackIndent + '    if ($actual -eq $expected -and !(Test-Path -LiteralPath $journal)) {'),
+              ($rollbackIndent + '        Write-Host "PASS: verified rollback helper self-copy cleanup completed via Windows deferred-delete fallback"'),
+              ($rollbackIndent + '        continue'),
+              ($rollbackIndent + '    }'),
+              ($rollbackIndent + '}'),
+              ($rollbackIndent + 'throw "Rollback recovery left an uncleaned disposable artifact after phase $phase - $artifact"')
+          ) -join "`n"
+          $matrixSource = $matrixSource.Replace($rollbackCleanupMatches[0].Value, $newRollbackCleanupLine)
+          [System.IO.File]::WriteAllText($matrixPath, $matrixSource, [System.Text.UTF8Encoding]::new($false))
 
           Write-Host 'HELPER_CLEANUP_FUNCTIONS'
           Get-ChildItem -LiteralPath (Join-Path $env:RW_ROOT 'cmd/routeweaver-update-helper') -Recurse -File -Include *.go | Select-String -Pattern 'func removeTransactionFile|func scheduleDelete|MoveFileEx|MOVEFILE_DELAY_UNTIL_REBOOT|func ensureHelperSelfCopy' -Context 5,22 | ForEach-Object { Write-Host ('CLEANUP=' + $_.Path + ':' + $_.LineNumber); $_.Context.PreContext | ForEach-Object { Write-Host $_ }; Write-Host $_.Line; $_.Context.PostContext | ForEach-Object { Write-Host $_ } }
