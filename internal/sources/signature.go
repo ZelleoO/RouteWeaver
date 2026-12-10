@@ -92,16 +92,6 @@ func VerifySnyferSignedFeed(data []byte, publicKeyBase64 string, maxAge time.Dur
 		return nil, metadata, fmt.Errorf("signed source version does not match builtAt Unix timestamp")
 	}
 
-	for i, domain := range envelope.Domains {
-		normalized, normalizeErr := routing.NormalizeDomain(domain)
-		if normalizeErr != nil || normalized != domain {
-			return nil, metadata, fmt.Errorf("signed source contains a non-canonical domain at index %d", i)
-		}
-		if i > 0 && envelope.Domains[i-1] >= domain {
-			return nil, metadata, fmt.Errorf("signed source domains are not strictly sorted and unique")
-		}
-	}
-
 	signature, err := base64.RawURLEncoding.DecodeString(envelope.Signature)
 	if err != nil || len(signature) != ed25519.SignatureSize ||
 		base64.RawURLEncoding.EncodeToString(signature) != envelope.Signature {
@@ -117,6 +107,19 @@ func VerifySnyferSignedFeed(data []byte, publicKeyBase64 string, maxAge time.Dur
 	if !ed25519.Verify(ed25519.PublicKey(publicKey), []byte(message), signature) {
 		return nil, metadata, fmt.Errorf("Ed25519 signature verification failed")
 	}
+
+	// Only inspect individual domain values after cryptographic authenticity has
+	// been established. Before this point the payload is treated as opaque data.
+	for i, domain := range envelope.Domains {
+		normalized, normalizeErr := routing.NormalizeDomain(domain)
+		if normalizeErr != nil || normalized != domain {
+			return nil, metadata, fmt.Errorf("signed source contains a non-canonical domain at index %d", i)
+		}
+		if i > 0 && envelope.Domains[i-1] >= domain {
+			return nil, metadata, fmt.Errorf("signed source domains are not strictly sorted and unique")
+		}
+	}
+
 
 	domainBytes := []byte(strings.Join(envelope.Domains, "\n") + "\n")
 	envelopeDigest := sha256.Sum256(data)
