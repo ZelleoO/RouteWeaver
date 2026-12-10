@@ -110,6 +110,15 @@ jobs:
           $mainLines = Get-Content -LiteralPath (Join-Path $env:RW_ROOT 'cmd/routeweaver/main_windows_test.go')
           Write-Host 'WINDOWS_MAIN_TEST_SOURCE'
           for ($n=0; $n -lt [Math]::Min(180,$mainLines.Length); $n++) { Write-Host ('MAIN {0}: {1}' -f ($n+1),$mainLines[$n]) }
+          # Rollback fixtures must be valid at initial journal encoding: worker digest equals installed helper (previous).
+          $workerDigestOld = 'HelperWorker:   digestTestBytes([]byte("new-helper")),'
+          $workerDigestNew = 'HelperWorker:   digestTestBytes([]byte("old-helper")),'
+          if ($testSource.Contains($workerDigestOld)) {
+            $testSource = $testSource.Replace($workerDigestOld, $workerDigestNew)
+            [System.IO.File]::WriteAllText($testPath, $testSource, [System.Text.UTF8Encoding]::new($false))
+          } elseif (-not $testSource.Contains($workerDigestNew)) {
+            throw 'Could not locate transaction fixture worker digest'
+          }
           $oldArtifacts = '[]string{j.Paths.CLIFailed, j.Paths.HelperFailed, j.Paths.CLIBackup, j.Paths.HelperBackup, j.Paths.CLIStage, j.Paths.HelperStage, j.Paths.HelperWorkerStage, j.Paths.HelperSelfCopy, journalPath}'
           $newArtifacts = '[]string{j.Paths.CLIBackup, j.Paths.HelperBackup, j.Paths.CLIStage, j.Paths.HelperStage, j.Paths.HelperWorkerStage, j.Paths.HelperSelfCopy, journalPath}'
           if ($testSource.Contains($oldArtifacts)) {
@@ -138,6 +147,15 @@ jobs:
           # Keep lifecycle tests aligned with that status rather than the obsolete wording.
           $mainTestPath = Join-Path $env:RW_ROOT 'cmd/routeweaver/main_windows_test.go'
           $mainTestSource = [System.IO.File]::ReadAllText($mainTestPath)
+          # The actual assertion checks a stale status phrase; update the asserted substring, not only its failure message.
+          $oldAssert = 'strings.Contains(output.String(), "Windows update staged")'
+          $newAssert = 'strings.Contains(output.String(), "Windows paired update staged")'
+          if ($mainTestSource.Contains($oldAssert)) {
+            $mainTestSource = $mainTestSource.Replace($oldAssert, $newAssert)
+            [System.IO.File]::WriteAllText($mainTestPath, $mainTestSource, [System.Text.UTF8Encoding]::new($false))
+          } elseif (-not $mainTestSource.Contains($newAssert)) {
+            throw 'Could not locate the stale Windows update status assertion'
+          }
           $oldStatus = 'scheduled Windows replacement'
           $newStatus = 'Windows paired update staged'
           if ($mainTestSource.Contains($oldStatus)) {
