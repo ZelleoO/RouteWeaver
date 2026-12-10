@@ -30,6 +30,7 @@ const (
 	maxAttestationBundleCompressed  = 24 << 20
 	maxAttestationBundleUncompressed = 32 << 20
 	maxAttestationCandidates        = 20
+	maxAttestationBundleURLLength   = 8192
 
 	routeWeaverRepositoryID = int64(1488363084)
 	routeWeaverOwnerID      = int64(364428610)
@@ -257,7 +258,7 @@ func fetchGitHubAttestationBundles(ctx context.Context, apiClient, bundleClient 
 		bundleClient = newAttestationBundleHTTPClient()
 	}
 	var bundles [][]byte
-	for index, attestation := range response.Attestations {
+	for _, attestation := range response.Attestations {
 		if attestation.RepositoryID != repositoryID {
 			continue
 		}
@@ -284,8 +285,7 @@ func fetchGitHubAttestationBundles(ctx context.Context, apiClient, bundleClient 
 		if len(bundles) > maxAttestationCandidates {
 			return nil, fmt.Errorf("GitHub returned too many usable attestation bundles")
 		}
-		_ = index
-	}
+		}
 	if len(bundles) == 0 {
 		return nil, fmt.Errorf("GitHub returned no usable attestation bundle for the expected repository")
 	}
@@ -293,6 +293,9 @@ func fetchGitHubAttestationBundles(ctx context.Context, apiClient, bundleClient 
 }
 
 func validateBundleURL(raw string) (*url.URL, error) {
+	if len(raw) == 0 || len(raw) > maxAttestationBundleURLLength || strings.Contains(raw, "#") {
+		return nil, fmt.Errorf("attestation bundle URL is unsafe")
+	}
 	parsed, err := url.Parse(raw)
 	if err != nil || !parsed.IsAbs() || parsed.Scheme != "https" || parsed.Opaque != "" ||
 		parsed.User != nil || parsed.Fragment != "" || parsed.Hostname() == "" ||
@@ -437,6 +440,7 @@ func isPublicBundleAddress(address netip.Addr) bool {
 		netip.MustParsePrefix("203.0.113.0/24"),
 		netip.MustParsePrefix("240.0.0.0/4"),
 		netip.MustParsePrefix("2001:db8::/32"),
+		netip.MustParsePrefix("2001::/23"),
 	} {
 		if prefix.Contains(address) {
 			return false
