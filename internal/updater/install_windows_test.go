@@ -5,6 +5,7 @@ package updater
 import (
 	"os"
 	"os/exec"
+	"strings"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -129,5 +130,25 @@ func TestWindowsReadyMarkerRequiresCompleteMarker(t *testing.T) {
 	ready, err = windowsReadyMarkerReady(path)
 	if err != nil || !ready {
 		t.Fatalf("complete marker should be ready: ready=%v err=%v", ready, err)
+	}
+}
+
+
+func TestScheduleWindowsRollbackExplainsMissingPreviousHelper(t *testing.T) {
+	dir := t.TempDir()
+	executable := filepath.Join(dir, "routeweaver.exe")
+	if err := os.WriteFile(executable, []byte("current-cli"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(executable+".previous", []byte("previous-cli"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := scheduleWindowsRollback(executable)
+	if err == nil {
+		t.Fatal("rollback without a previous helper must be rejected")
+	}
+	if !strings.Contains(err.Error(), "pre-helper installation") {
+		t.Fatalf("error should explain the unsupported migration rollback case, got: %v", err)
 	}
 }
