@@ -23,7 +23,7 @@
 4. Запросить публичный GitHub REST endpoint `GET /repos/{owner}/{repo}/attestations/sha256:{digest}?predicate_type=provenance`. Отсутствие attestation — ошибка, а не повод перейти на checksum-only режим.
 5. Проверить, что ответ относится к ожидаемому репозиторию и содержит ограниченное число candidate attestations. Не доверять полям API как доказательству подписи.
 6. Получить Sigstore bundle по `bundle_url` с отдельными ограничениями безопасности (ниже).
-7. Проверить bundle через Sigstore trusted root, загружаемый/обновляемый через TUF. Требовать проверку подписи, Fulcio certificate, SCT, transparency-log inclusion и observer timestamps.
+7. Проверить bundle через GitHub-specific trusted root, загружаемый/обновляемый через TUF mirror `https://tuf-repo.github.com`. Для pinned GitHub Actions bundle требовать RFC 3161 signed timestamp (`WithSignedTimestamps(1)`) и проверку Fulcio certificate. Не требовать Rekor inclusion/SCT, если используемый GitHub trust domain не включает их в bundle; это отличается от Sigstore public-good trust domain.
 8. В policy одновременно зафиксировать:
    - алгоритм и digest именно скачанного архива;
    - OIDC issuer `https://token.actions.githubusercontent.com`;
@@ -125,7 +125,7 @@ The action supports a glob subject path and can produce one bundle containing mu
 
 Implemented on `release/v1.0.0-prep` (not yet a stable release):
 
-- Added native Sigstore verification using `sigstore-go v1.4.0`, TUF trusted roots, certificate identity policy, SCT, transparency-log inclusion and observer timestamp checks.
+- Added native Sigstore verification using `sigstore-go v1.4.0`, GitHub-specific TUF root from `https://tuf-repo.github.com`, exact certificate identity policy and RFC 3161 signed timestamp verification (`WithSignedTimestamps(1)`). GitHub's pinned attestation bundle uses the GitHub trust domain and does not require public-good Rekor inclusion or CT SCT verification; the verifier mirrors GitHub CLI's verifier policy.
 - The downloaded archive is hashed locally; the updater queries the GitHub attestation API for that exact SHA-256, resolves the release tag to its current commit, and verifies repository identity, tag/ref, source commit, release workflow path, builder, event and certificate extensions.
 - The API transport accepts bounded inline bundles or Snappy-compressed `bundle_url` payloads. Bundle URL retrieval is HTTPS-only, Azure Blob-host restricted, redirect-disabled, proxy-disabled, DNS-resolved and pinned to public IPs, with compressed/decompressed size limits. Signed query strings are never logged.
 - Production `Install` now fails closed if provenance is missing or any claim does not match; the executable and backup are not touched. `InstallWithVerifier` is a deterministic test seam only.
@@ -133,3 +133,8 @@ Implemented on `release/v1.0.0-prep` (not yet a stable release):
 - Added tests for URL/SSRF controls, Snappy bundle transport, SLSA claim mismatch rejection, multi-subject bundles, fail-closed install behavior, and cryptographic verification of upstream Sigstore/GitHub v0.3 bundles.
 
 The GitHub CLI SLSA v1 fixture test also exercises a real signed GitHub bundle v0.3 and the public-good trust root. It is not a RouteWeaver release. The current branch has no public RouteWeaver CLI Release, so the complete self-update flow against a RouteWeaver-produced tag-specific attestation remains an acceptance gate until a future explicitly authorized release candidate exists. Do not create a tag or Release just to test it.
+
+
+### Trust-domain correction from real GitHub bundle inspection
+
+The first design draft assumed the Sigstore public-good trust domain (Fulcio + CT SCT + Rekor). That assumption was incorrect for the pinned GitHub Actions attestation action. Inspection of the actual GitHub CLI v0.3/SLSA v1 fixture and GitHub CLI verifier showed that GitHub uses its own TUF repository (`https://tuf-repo.github.com`), its own trusted root and RFC 3161 signed timestamps. The production verifier now uses that GitHub trust domain and `verify.WithSignedTimestamps(1)`; it does not require a Rekor entry that the GitHub bundle does not contain. The public-good fixture remains only as a separate library compatibility test.
