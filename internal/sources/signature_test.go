@@ -241,7 +241,7 @@ func TestIngestFallbackRejectsUnsignedPreviousStateForSignedSource(t *testing.T)
 	_, err := IngestWithFallback(t.Context(), root, source, config.SourceSettings{
 		FetchTimeout: "1s", MaxDownloadSizeMB: 1,
 	})
-	if err == nil || !strings.Contains(err.Error(), "no matching verified signature") {
+	if err == nil || !strings.Contains(err.Error(), "cached state is unsigned") {
 		t.Fatalf("unsigned cached state bypassed signed-source requirement: %v", err)
 	}
 }
@@ -263,7 +263,7 @@ func TestIngestRejectsSigningKeyRotationWithoutReviewedBaseline(t *testing.T) {
 	_, err := ingestFetchedSource(root, newSource, FetchResult{
 		URL: newSource.URL, StatusCode: 200, Body: newBody, DownloadedAt: now,
 	})
-	if err == nil || !strings.Contains(err.Error(), "signing key changed") {
+	if err == nil || !strings.Contains(err.Error(), "different signing key") {
 		t.Fatalf("unreviewed signing-key rotation was accepted: %v", err)
 	}
 }
