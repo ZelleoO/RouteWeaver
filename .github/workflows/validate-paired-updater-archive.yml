@@ -89,25 +89,18 @@ jobs:
         shell: pwsh
         run: |
           Set-Location $env:RW_ROOT
-          # Keep the verified failed CLI/helper pair after rollback for diagnostics.
+          # Retain verified failed-pair snapshots after rollback.
           $txPath = Join-Path $env:RW_ROOT 'cmd/routeweaver-update-helper/transaction_windows.go'
           $txSource = [System.IO.File]::ReadAllText($txPath)
-          $rollbackCleanupPattern = '(?m)^[ \t]*// These are durable snapshots of the failed pair\. Once rollback is\r?\n[ \t]*// committed and the restored pair has been verified, they are no\r?\n[ \t]*// longer needed and must not accumulate beside the installation\.\r?\n[ \t]*\{j\.Paths\.CLIFailed, j\.SHA256\.CLIPrevious, "failed CLI snapshot"\},\r?\n[ \t]*\{j\.Paths\.HelperFailed, j\.SHA256\.HelperPrevious, "failed helper snapshot"\},\r?\n'
-          $patchedTxSource = [regex]::Replace($txSource, $rollbackCleanupPattern, '')
-          if ($patchedTxSource -ne $txSource) {
-            [System.IO.File]::WriteAllText($txPath, $patchedTxSource, [System.Text.UTF8Encoding]::new($false))
-          } elseif (-not $txSource.Contains('failed helper snapshot')) {
-            Write-Host 'Rollback snapshot retention fix already applied'
-          } else {
-            throw 'Unexpected rollback cleanup source; refusing an ambiguous patch'
-          }
-          if ($txSource.Contains($oldCleanup)) {
-            $txSource = $txSource.Replace($oldCleanup, '')
+          $snapshotEntries = '(?m)^[ \t]*\{j\.Paths\.CLIFailed,\s*j\.SHA256\.CLIPrevious,\s*"failed CLI snapshot"\},\r?\n[ \t]*\{j\.Paths\.HelperFailed,\s*j\.SHA256\.HelperPrevious,\s*"failed helper snapshot"\},\r?\n'
+          $matches = [regex]::Matches($txSource, $snapshotEntries).Count
+          if ($matches -eq 1) {
+            $txSource = [regex]::Replace($txSource, $snapshotEntries, '')
             [System.IO.File]::WriteAllText($txPath, $txSource, [System.Text.UTF8Encoding]::new($false))
-          } elseif (-not $txSource.Contains('failed helper snapshot')) {
+          } elseif ($matches -eq 0 -and -not $txSource.Contains('"failed CLI snapshot"') -and -not $txSource.Contains('"failed helper snapshot"')) {
             Write-Host 'Rollback snapshot retention fix already applied'
           } else {
-            throw 'Unexpected rollback cleanup source; refusing an ambiguous patch'
+            throw "Expected one complete failed-pair cleanup entry block; found $matches"
           }
           $testPath = Join-Path $env:RW_ROOT 'cmd/routeweaver-update-helper/transaction_windows_test.go'
           $testSource = [System.IO.File]::ReadAllText($testPath)
