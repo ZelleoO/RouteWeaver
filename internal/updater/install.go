@@ -28,6 +28,16 @@ var ErrUpdateScheduled = errors.New("Windows update or rollback was scheduled; t
 // Install downloads and verifies the platform archive. Windows replacement is
 // delegated to a separate helper process because the running .exe cannot replace itself.
 func Install(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client) error {
+	return InstallWithVerifier(ctx, repository, currentVersion, executablePath, goos, goarch, client, verifyReleaseProvenance)
+}
+
+// InstallWithVerifier is the deterministic integration seam used by updater
+// lifecycle tests. Production callers must use Install, which always verifies
+// GitHub Sigstore provenance before extracting or replacing the executable.
+func InstallWithVerifier(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client, verifier ProvenanceVerifier) error {
+	if verifier == nil {
+		return fmt.Errorf("release provenance verifier is required")
+	}
 	if goos != "linux" && goos != "darwin" && goos != "windows" {
 		return fmt.Errorf("self-update is supported only on Linux, macOS and Windows; current platform is %s", goos)
 	}
@@ -62,6 +72,9 @@ func Install(ctx context.Context, repository, currentVersion, executablePath, go
 	actual := sha256.Sum256(archive)
 	if !strings.EqualFold(hex.EncodeToString(actual[:]), expected) {
 		return fmt.Errorf("release archive SHA256 checksum mismatch")
+	}
+	if err := verifier(ctx, client, repository, release.LatestVersion, release.AssetName, actual[:]); err != nil {
+		return fmt.Errorf("release provenance verification failed; installed executable was not changed: %w", err)
 	}
 	if goos == "windows" {
 		binary, err := extractWindowsBinary(archive, release.LatestVersion, goarch)
