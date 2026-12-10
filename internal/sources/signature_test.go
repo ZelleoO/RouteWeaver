@@ -420,7 +420,7 @@ func TestVerifySourceSignatureDispatchesKnownVerifier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(body) != "a.example\\n" || metadata.Type != "ed25519-snyfer-exact-list" {
+	if string(body) != "a.example\n" || metadata.Type != "ed25519-snyfer-exact-list" {
 		t.Fatalf("unexpected verified payload: body=%q metadata=%+v", body, metadata)
 	}
 	parsed, err := ParseDomainList(strings.NewReader(string(body)))
