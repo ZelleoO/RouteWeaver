@@ -15,6 +15,8 @@
 
 Каждый архив содержит бинарный файл RouteWeaver, README, Apache License 2.0, NOTICE, документацию и примеры конфигураций. Релиз также содержит `SHA256SUMS`. CI проверяет сборку для всех шести целевых платформ, структуру архивов и наличие обязательных лицензионных файлов.
 
+После публикации любого GitHub Release workflow `Published CLI release smoke` автоматически скачивает каждый из шести platform archives на нативной ОС/архитектуре, сверяет SHA-256, проверяет GitHub build provenance attestation, распаковывает архив и запускает `routeweaver version`. Для Windows дополнительно проверяется наличие `routeweaver-update-helper.exe`. Это post-publish smoke test; он не заменяет проверку полного self-update/rollback lifecycle на чистой системе.
+
 Сборки создаются с `CGO_ENABLED=0`, без сторонних runtime-зависимостей. Для генерации и проверки Xray staging дополнительно нужен отдельный бинарный файл Xray-core подходящей версии.
 
 ## Linux
