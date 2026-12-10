@@ -132,7 +132,7 @@ Implemented on `release/v1.0.0-prep` (not yet a stable release):
 - Minimum build toolchain raised to Go 1.27.0; CI and release builder use Go 1.27.4. This is required by Sigstore Go v1.4.0 and is intentional, not an accidental toolchain drift.
 - Added tests for URL/SSRF controls, Snappy bundle transport, SLSA claim mismatch rejection, multi-subject bundles, fail-closed install behavior, and cryptographic verification of upstream Sigstore/GitHub v0.3 bundles.
 
-The GitHub CLI SLSA v1 fixture test also exercises a real signed GitHub bundle v0.3 and the GitHub-specific trusted-root target. A separate older Sigstore fixture tests the public-good trust root. The GitHub fixture is not a RouteWeaver release. The current branch has no public RouteWeaver CLI Release, so the complete self-update flow against a RouteWeaver-produced tag-specific attestation remains an acceptance gate until a future explicitly authorized release candidate exists. Do not create a tag or Release just to test it.
+The GitHub CLI SLSA v1 fixture test runs as a dedicated `integration` CI test: it fetches the current GitHub trusted root through the embedded bootstrap root and live TUF mirror, then verifies a real signed GitHub bundle v0.3 and its RFC 3161 timestamp. A separate older Sigstore fixture tests the public-good trust root. The GitHub fixture is not a RouteWeaver release. The current branch has no public RouteWeaver CLI Release, so the complete self-update flow against a RouteWeaver-produced tag-specific attestation remains an acceptance gate until a future explicitly authorized release candidate exists. Do not create a tag or Release just to test it.
 
 
 ### Trust-domain correction from real GitHub bundle inspection
