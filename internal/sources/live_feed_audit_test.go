@@ -196,7 +196,7 @@ func TestSnyferLiveFeedAudit(t *testing.T) {
 		t.Fatalf("Snyfer signed envelope has unexpected version/count: version=%d count=%d", envelope.Version, len(envelope.Domains))
 	}
 	verifiedDomains, verification, err := VerifySnyferSignedFeed(
-		signedResponse.Body, publicKeyBase64, maxAge, signedResponse.DownloadedAt,
+		signedResponse.Body, publicKeyBase64, maxAge, time.Now().UTC(),
 	)
 	if err != nil {
 		t.Fatalf("production signed-source verifier rejected live Snyfer feed: %v", err)
