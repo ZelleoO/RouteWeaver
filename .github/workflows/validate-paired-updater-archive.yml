@@ -111,14 +111,20 @@ jobs:
           Write-Host 'WINDOWS_MAIN_TEST_SOURCE'
           for ($n=0; $n -lt [Math]::Min(180,$mainLines.Length); $n++) { Write-Host ('MAIN {0}: {1}' -f ($n+1),$mainLines[$n]) }
           # Rollback fixtures must be valid at initial journal encoding: worker digest equals installed helper (previous).
-          $workerDigestOld = 'HelperWorker:   digestTestBytes([]byte("new-helper")),'
-          $workerDigestNew = 'HelperWorker:   digestTestBytes([]byte("old-helper")),'
+          $workerDigestOld = 'HelperWorker:   digestTestBytes([]byte("old-helper")),'
+          $workerDigestNew = 'HelperWorker:   digestTestBytes([]byte("new-helper")),'
           if ($testSource.Contains($workerDigestOld)) {
             $testSource = $testSource.Replace($workerDigestOld, $workerDigestNew)
-            [System.IO.File]::WriteAllText($testPath, $testSource, [System.Text.UTF8Encoding]::new($false))
           } elseif (-not $testSource.Contains($workerDigestNew)) {
             throw 'Could not locate transaction fixture worker digest'
           }
+          $journalMarker = 'journalPath := path("routeweaver.exe.update-transaction.json")'
+          $rollbackFixture = 'if action == transaction.ActionRollback {' + [Environment]::NewLine + '        j.SHA256.HelperWorker = digestTestBytes([]byte("old-helper"))' + [Environment]::NewLine + '    }' + [Environment]::NewLine + '    ' + $journalMarker
+          if ([regex]::Matches($testSource, [regex]::Escape($journalMarker)).Count -ne 1) { throw 'Could not locate transaction fixture journal marker' }
+          if (-not $testSource.Contains('if action == transaction.ActionRollback {')) {
+            $testSource = $testSource.Replace($journalMarker, $rollbackFixture)
+          }
+          [System.IO.File]::WriteAllText($testPath, $testSource, [System.Text.UTF8Encoding]::new($false))
           $oldArtifacts = '[]string{j.Paths.CLIFailed, j.Paths.HelperFailed, j.Paths.CLIBackup, j.Paths.HelperBackup, j.Paths.CLIStage, j.Paths.HelperStage, j.Paths.HelperWorkerStage, j.Paths.HelperSelfCopy, journalPath}'
           $newArtifacts = '[]string{j.Paths.CLIBackup, j.Paths.HelperBackup, j.Paths.CLIStage, j.Paths.HelperStage, j.Paths.HelperWorkerStage, j.Paths.HelperSelfCopy, journalPath}'
           if ($testSource.Contains($oldArtifacts)) {
