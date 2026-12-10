@@ -78,3 +78,27 @@ sources:
       redistribution_allowed: false
       attribution_required: true
       attribution: "Source candidate: Antifilter.Download domains.lst (https://antifilter.download/). Public page permits copying files and creating derived routing tables; public redistribution in third-party releases requires explicit clarification."
+
+  - id: "snyfer-risk-domains"
+    name: "Snyfer — risk and malicious domains"
+    enabled: false
+    url: "https://raw.githubusercontent.com/snyfer-official/blocklist/main/domains.txt"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "24h"
+    on_error: "keep_previous"
+    min_entries: 10000
+    max_change_percent: 50
+    license:
+      name: "CC BY 4.0 (data and documentation; explicit feed-data grant stated by maintainer)"
+      url: "https://github.com/snyfer-official/blocklist#license"
+      redistribution_allowed: true
+      commercial_use_allowed: true
+      share_alike: false
+      evidence:
+        type: "explicit-data-license"
+        url: "https://github.com/snyfer-official/blocklist#license"
+        scope: "feed-data"
+        reviewed_at: "2026-12-10"
+      attribution_required: true
+      attribution: "Snyfer — https://snyfer.com — CC BY 4.0. Modified by RouteWeaver (normalized and packaged)."
