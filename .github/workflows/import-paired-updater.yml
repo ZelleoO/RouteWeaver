@@ -56,7 +56,7 @@ jobs:
           seen = set()
           with zipfile.ZipFile(archive) as zf:
               for info in zf.infolist():
-                  normalized = info.filename.replace("\\\\", "/")
+                  normalized = info.filename.replace("\\", "/")
                   if normalized not in wanted:
                       continue
                   rel = wanted[normalized]
