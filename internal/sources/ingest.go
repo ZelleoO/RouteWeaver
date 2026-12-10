@@ -217,6 +217,11 @@ func IngestWithFallback(ctx context.Context, root string, source config.Source, 
 	if stateErr != nil {
 		return IngestResult{}, fmt.Errorf("source %q failed (%v) and no usable previous state exists: %w", source.ID, err, stateErr)
 	}
+	if source.Signature != nil {
+		if previous.Verification == nil || previous.Verification.Type != source.Signature.Type {
+			return IngestResult{}, fmt.Errorf("source %q failed and previous state has no matching verified signature", source.ID)
+		}
+	}
 	if previous.Category != source.Category || previous.Format != source.Format {
 		return IngestResult{}, fmt.Errorf("source %q failed and previous state category/format no longer matches configuration", source.ID)
 	}
