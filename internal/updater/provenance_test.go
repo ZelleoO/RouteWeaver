@@ -156,6 +156,7 @@ func validSLSAPredicate(expected expectedProvenance) map[string]any {
 					"repository_id": fmt.Sprint(expected.repositoryID),
 					"repository_owner_id": fmt.Sprint(expected.ownerID),
 					"runner_environment": "github-hosted",
+					"event_name": "push",
 				},
 			},
 			"resolvedDependencies": []any{
@@ -264,6 +265,9 @@ func TestValidateSLSAClaimsRejectsMismatchedProvenance(t *testing.T) {
 		}},
 		{"wrong source commit", func(p map[string]any, _ *certificate.Summary) {
 			p["buildDefinition"].(map[string]any)["resolvedDependencies"].([]any)[0].(map[string]any)["digest"].(map[string]any)["gitCommit"] = strings.Repeat("f", 40)
+		}},
+		{"wrong event", func(p map[string]any, _ *certificate.Summary) {
+			p["buildDefinition"].(map[string]any)["internalParameters"].(map[string]any)["github"].(map[string]any)["event_name"] = "workflow_dispatch"
 		}},
 		{"wrong builder", func(p map[string]any, _ *certificate.Summary) {
 			p["runDetails"].(map[string]any)["builder"].(map[string]any)["id"] = "https://github.com/attacker/workflow.yml@refs/tags/v1.2.3"
