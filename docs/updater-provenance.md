@@ -102,3 +102,34 @@ Reference implementations reviewed:
 - GitHub Actions SLSA provenance format: https://github.com/actions/attest-build-provenance
 
 This addendum is research only; updater code remains unchanged and mandatory provenance verification remains disabled until full tests pass.
+
+
+## Pinned GitHub Actions provenance contract — confirmed against the release action
+
+The current release workflow pins `actions/attest-build-provenance` to commit `977bb373ede98d70efdf65b84cb5f73e068dcc2a` (action v2.0.0). Its composite action invokes the predicate generator at `864457a58d4733d7f1574bd8821fa24e02cf7538` and `actions/attest@v3.0.0`; the action package depends on `@actions/attest ^1.6.0`.
+
+For that pinned action version, the actual SLSA v1 contract is:
+
+- Predicate type: `https://slsa.dev/provenance/v1`.
+- Build type: `https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1`.
+- Builder ID: `https://github.com/actions/runner/github-hosted`.
+- `buildDefinition.externalParameters.workflow`: repository URL, tag ref, and `.github/workflows/release.yml` path.
+- `buildDefinition.internalParameters.github`: event name, repository ID and owner ID. The pinned action's predicate does not include `runner_environment` here; that value is checked in the verified Fulcio certificate extension instead.
+- `buildDefinition.resolvedDependencies`: exactly one source repository URI `git+https://github.com/{owner}/{repo}@refs/tags/{tag}` with the resolved Git commit.
+- `runDetails.metadata.invocationId`: the GitHub Actions run and attempt URL.
+- The builder ID is the hosted runner identity, not the workflow URI. The exact workflow identity is enforced through the certificate SAN and Fulcio BuildSigner/BuildConfig extensions.
+
+The action supports a glob subject path and can produce one bundle containing multiple subjects. The verifier therefore requires exactly one subject matching the selected archive's basename and SHA-256 digest; it does not incorrectly require the whole bundle to contain only one subject.
+
+## Updater implementation checkpoint — 2026-12-10
+
+Implemented on `release/v1.0.0-prep` (not yet a stable release):
+
+- Added native Sigstore verification using `sigstore-go v1.4.0`, TUF trusted roots, certificate identity policy, SCT, transparency-log inclusion and observer timestamp checks.
+- The downloaded archive is hashed locally; the updater queries the GitHub attestation API for that exact SHA-256, resolves the release tag to its current commit, and verifies repository identity, tag/ref, source commit, release workflow path, builder, event and certificate extensions.
+- The API transport accepts bounded inline bundles or Snappy-compressed `bundle_url` payloads. Bundle URL retrieval is HTTPS-only, Azure Blob-host restricted, redirect-disabled, proxy-disabled, DNS-resolved and pinned to public IPs, with compressed/decompressed size limits. Signed query strings are never logged.
+- Production `Install` now fails closed if provenance is missing or any claim does not match; the executable and backup are not touched. `InstallWithVerifier` is a deterministic test seam only.
+- Minimum build toolchain raised to Go 1.27.0; CI and release builder use Go 1.27.4. This is required by Sigstore Go v1.4.0 and is intentional, not an accidental toolchain drift.
+- Added tests for URL/SSRF controls, Snappy bundle transport, SLSA claim mismatch rejection, multi-subject bundles, fail-closed install behavior, and cryptographic verification of upstream Sigstore/GitHub v0.3 bundles.
+
+The GitHub CLI SLSA v1 fixture test also exercises a real signed GitHub bundle v0.3 and the public-good trust root. It is not a RouteWeaver release. The current branch has no public RouteWeaver CLI Release, so the complete self-update flow against a RouteWeaver-produced tag-specific attestation remains an acceptance gate until a future explicitly authorized release candidate exists. Do not create a tag or Release just to test it.
