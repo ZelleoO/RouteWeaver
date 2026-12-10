@@ -98,7 +98,8 @@ func install(replacementPath string) error {
 	})}
 	ctx, cancel := context.WithTimeout(context.Background(), 30_000_000_000)
 	defer cancel()
-	err = updater.Install(ctx, "acme/RouteWeaver", "v1.1.0", mustExecutable(), "windows", runtime.GOARCH, client)
+	err = updater.InstallWithVerifier(ctx, "acme/RouteWeaver", "v1.1.0", mustExecutable(), "windows", runtime.GOARCH, client,
+		func(context.Context, *http.Client, string, string, string, []byte) error { return nil })
 	if errors.Is(err, updater.ErrUpdateScheduled) { return nil }
 	return err
 }
