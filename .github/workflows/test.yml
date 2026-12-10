@@ -48,8 +48,10 @@ jobs:
           /tmp/actionlint .github/workflows/*.yml
       - name: Test synthetic routing-data Release lifecycle
         run: ./scripts/test_routing_data_release_lifecycle.sh
-      - name: Validate external network acceptance script
-        run: bash -n scripts/network_acceptance.sh
+      - name: Test external network acceptance script
+        run: |
+          bash -n scripts/network_acceptance.sh
+          python3 -m unittest scripts.test_network_acceptance -v
       - name: Resolve and verify Go dependencies
         run: go mod tidy
       - name: Format Go files
