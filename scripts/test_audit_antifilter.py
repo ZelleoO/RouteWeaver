@@ -4,6 +4,11 @@ from scripts.audit_antifilter import analyze, invalid_reason, is_domain, normali
 
 
 class AntifilterAuditTests(unittest.TestCase):
+
+    def test_analyze_reports_sanitized_invalid_alabel_error_codes(self):
+        result = analyze(b"xn--ab-0ea.example\n")
+        self.assertEqual(result.invalid_xn_alabels, 1)
+        self.assertEqual(result.invalid_xn_alabel_errors, {"InvalidCodepointContext:U+00B7": 1})
     def test_accepts_plain_ascii_domains_and_deduplicates(self):
         result = analyze(b"Example.COM\nexample.com.\nsub.example.org\n")
         self.assertEqual(result.data_lines, 3)

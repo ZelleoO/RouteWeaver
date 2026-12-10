@@ -39,8 +39,8 @@ func TestNormalizeDomainEnforcesIDNAContextORules(t *testing.T) {
 		"͵α.example",
 		"א׳.example",
 		"カ・ナ.example",
-		"١٢.example",
-		"۱۲.example",
+		"مثال١٢.example",
+		"مثال۱۲.example",
 		"xn--ll-0ea.example",
 	}
 	for _, domain := range accepted {
@@ -55,7 +55,7 @@ func TestNormalizeDomainEnforcesIDNAContextORules(t *testing.T) {
 		"a׳.example",
 		"a״.example",
 		"a・b.example",
-		"١۲.example",
+		"مثال١۲.example",
 		"xn--ab-0ea.example",
 	}
 	for _, domain := range rejected {

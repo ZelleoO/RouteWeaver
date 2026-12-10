@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import re
 import sys
 import time
 import urllib.error
@@ -48,6 +49,7 @@ class Audit:
     underscore_embedded: int
     invalid_ascii_ldh: int
     invalid_xn_alabels: int
+    invalid_xn_alabel_errors: dict[str, int]
 
 
 def normalize_domain(value: str) -> str | None:
@@ -127,6 +129,7 @@ def analyze(data: bytes) -> Audit:
     underscore_embedded = 0
     invalid_ascii_ldh = 0
     invalid_xn_alabels = 0
+    invalid_xn_alabel_errors: dict[str, int] = {}
     first_len = last_len = 0
 
     for line_no, raw in enumerate(decoded.splitlines(), 1):
@@ -161,8 +164,15 @@ def analyze(data: bytes) -> Audit:
             lowered = value.lower()
             if all(char in "abcdefghijklmnopqrstuvwxyz0123456789-." for char in lowered):
                 invalid_ascii_ldh += 1
-            if any(label.startswith("xn--") for label in lowered.split(".")):
-                invalid_xn_alabels += 1
+            for label in lowered.split("."):
+                if label.startswith("xn--"):
+                    invalid_xn_alabels += 1
+                    try:
+                        idna.decode(label, uts46=True, std3_rules=True)
+                    except idna.IDNAError as exc:
+                        match = re.search(r"U\+[0-9A-Fa-f]{4,6}", str(exc))
+                        code = type(exc).__name__ + (":" + match.group(0).upper() if match else "")
+                        invalid_xn_alabel_errors[code] = invalid_xn_alabel_errors.get(code, 0) + 1
             if "_" in value:
                 underscore_records += 1
                 for index, label in enumerate(value.split(".")):
@@ -213,6 +223,7 @@ def analyze(data: bytes) -> Audit:
         underscore_embedded=underscore_embedded,
         invalid_ascii_ldh=invalid_ascii_ldh,
         invalid_xn_alabels=invalid_xn_alabels,
+        invalid_xn_alabel_errors=invalid_xn_alabel_errors,
     )
 
 
@@ -309,6 +320,8 @@ def main() -> int:
             print(f"  - {reason}: {count}")
     print(f"Underscore records: {result.underscore_records} (first-label: {result.underscore_first_label}; other leading labels: {result.underscore_other_label}; embedded: {result.underscore_embedded})")
     print(f"Invalid ASCII LDH-only / xn-- A-label records: {result.invalid_ascii_ldh}/{result.invalid_xn_alabels}")
+    if result.invalid_xn_alabel_errors:
+        print("Invalid xn-- A-label error codes: " + ", ".join(f"{key}={value}" for key, value in sorted(result.invalid_xn_alabel_errors.items())))
     if result.invalid_characters:
         print("Unsupported ASCII character occurrence counts (no records shown):")
         for char, count in sorted(result.invalid_characters.items()):
