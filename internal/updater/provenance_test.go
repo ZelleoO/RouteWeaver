@@ -195,6 +195,49 @@ func validCertificateSummary(expected expectedProvenance) *certificate.Summary {
 	}
 }
 
+func TestValidateReleaseSubjectsAllowsOtherAssetsInSharedBundle(t *testing.T) {
+	expected := validExpectedProvenance()
+	subjects := []provenanceSubject{
+		{Name: "dist/routeweaver-v1.2.3-windows-amd64.zip", Digest: map[string]string{"sha256": strings.Repeat("b", 64)}},
+		{Name: "dist/" + expected.assetName, Digest: map[string]string{"sha256": expected.digestHex}},
+		{Name: "dist/SHA256SUMS", Digest: map[string]string{"sha256": strings.Repeat("c", 64)}},
+	}
+	if err := validateReleaseSubjects(subjects, expected); err != nil {
+		t.Fatalf("multi-subject bundle containing the selected archive was rejected: %v", err)
+	}
+}
+
+func TestValidateReleaseSubjectsRejectsMissingOrDuplicateTarget(t *testing.T) {
+	expected := validExpectedProvenance()
+	cases := []struct {
+		name string
+		subjects []provenanceSubject
+	}{
+		{
+			name: "missing target",
+			subjects: []provenanceSubject{{Name: "routeweaver-other.zip", Digest: map[string]string{"sha256": expected.digestHex}}},
+		},
+		{
+			name: "wrong digest",
+			subjects: []provenanceSubject{{Name: expected.assetName, Digest: map[string]string{"sha256": strings.Repeat("b", 64)}}},
+		},
+		{
+			name: "duplicate target",
+			subjects: []provenanceSubject{
+				{Name: expected.assetName, Digest: map[string]string{"sha256": expected.digestHex}},
+				{Name: "dist/" + expected.assetName, Digest: map[string]string{"sha256": expected.digestHex}},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateReleaseSubjects(tc.subjects, expected); err == nil {
+				t.Fatal("invalid release subject set was accepted")
+			}
+		})
+	}
+}
+
 func TestValidateSLSAClaimsAcceptsExpectedRelease(t *testing.T) {
 	expected := validExpectedProvenance()
 	if err := validateSLSAClaims(validSLSAPredicate(expected), validCertificateSummary(expected), expected); err != nil {
