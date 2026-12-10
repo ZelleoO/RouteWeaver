@@ -1,8 +1,8 @@
 //go:build windows
 
-// Test-only executable used by the Windows updater E2E. It invokes the same
-// updater.Install / updater.Rollback entry points as the production CLI while
-// acting as the executable image that must be replaced after process exit.
+// Test-only executable used by the Windows updater E2E. It exercises the
+// production install/rollback implementation with a deterministic provenance
+// verifier, while acting as the executable image replaced after process exit.
 package main
 
 import (
