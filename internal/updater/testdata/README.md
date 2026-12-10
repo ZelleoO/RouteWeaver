@@ -10,3 +10,10 @@ Upstream: https://github.com/sigstore/sigstore-go/tree/v1.4.0/examples
 They are used only to test Sigstore bundle parsing and cryptographic verification against the public-good trust root. The fixture attestation is historical and uses SLSA provenance v0.2 with a SHA-512 subject; it does not represent RouteWeaver's release workflow and is not accepted by the RouteWeaver production policy. The test explicitly pins its upstream fixture identity and digest.
 
 The upstream project is Apache-2.0 licensed; these test fixtures are retained with source attribution for test purposes.
+
+- `github-provenance-bundle-v0.3.json` — `cli/cli/pkg/cmd/attestation/test/data/github_provenance_demo-0.0.12-py3-none-any-bundle.jsonl`
+- `github-provenance-trusted-root.json` — `cli/cli/pkg/cmd/attestation/test/data/trusted_root.json`
+
+Upstream GitHub CLI fixture source: https://github.com/cli/cli/tree/43d670fd5b2717acf0f6c4069fc15ae9da4e46f9/pkg/cmd/attestation/test/data
+
+The GitHub CLI fixture is a real Sigstore bundle v0.3 with an in-toto Statement v1 and SLSA provenance v1 predicate. Its subject digest is SHA-256. It is used only for cryptographic and schema compatibility tests, not as a RouteWeaver release or trusted RouteWeaver signer.
