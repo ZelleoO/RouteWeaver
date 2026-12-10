@@ -88,6 +88,46 @@ try {
     }
     Write-Host "PASS: production installer lifecycle replaced a running/locked executable and retained backup (deterministic provenance verifier)"
 
+    # A failed rollback must preserve both the current image and the known-good backup.
+    if (Test-Path -LiteralPath $result) { Remove-Item -LiteralPath $result -Force }
+    $badRollbackStage = Join-Path $root "bad-rollback-stage.exe"
+    Copy-Item -LiteralPath $oldParent -Destination $badRollbackStage
+    $rollbackWaiter = Start-Process -FilePath $env:ComSpec -ArgumentList '/c','ping -n 6 127.0.0.1 > nul' -PassThru
+    $badRollbackArgs = @("rollback", [string]$rollbackWaiter.Id, $target, $badRollbackStage, $backup, $result, $ready, ("0" * 64))
+    $badRollbackQuoted = ($badRollbackArgs | ForEach-Object { '"' + $_.Replace('"','""') + '"' }) -join " "
+    $badRollbackHelper = $null
+    try {
+        $badRollbackHelper = Start-Process -FilePath $helper -ArgumentList $badRollbackQuoted -PassThru
+        $readyDeadline = (Get-Date).AddSeconds(10)
+        while (!(Test-Path -LiteralPath $ready) -and (Get-Date) -lt $readyDeadline) {
+            if ($badRollbackHelper.HasExited) { throw "Windows rollback helper exited before signaling readiness (exit $($badRollbackHelper.ExitCode))" }
+            Start-Sleep -Milliseconds 50
+        }
+        if (!(Test-Path -LiteralPath $ready)) { throw "Windows rollback helper did not signal readiness for invalid-digest test" }
+        $rollbackWaiter.WaitForExit()
+        $badRollbackHelper.WaitForExit()
+        if ($badRollbackHelper.ExitCode -eq 0) { throw "Windows helper accepted an invalid rollback staged-binary SHA-256" }
+        if (!(Test-Path -LiteralPath $result)) { throw "Windows rollback helper did not report invalid-digest failure" }
+        $badRollbackStatus = Get-Content -LiteralPath $result -Raw | ConvertFrom-Json
+        if ($badRollbackStatus.status -ne "error" -or $badRollbackStatus.action -ne "rollback" -or $badRollbackStatus.error -notmatch "SHA-256") {
+            throw "Unexpected invalid-digest rollback result: $($badRollbackStatus | ConvertTo-Json -Compress)"
+        }
+        if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $newParent -Algorithm SHA256).Hash) {
+            throw "Invalid-digest rollback modified the current executable"
+        }
+        if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $oldParent -Algorithm SHA256).Hash) {
+            throw "Invalid-digest rollback modified or consumed the known-good backup"
+        }
+        if (Test-Path -LiteralPath "$target.failed") { throw "Invalid-digest rollback created a failed-image copy before validation" }
+        if (Test-Path -LiteralPath $ready) { throw "Invalid-digest rollback helper did not remove its readiness marker" }
+        Write-Host "PASS: helper process rejected invalid rollback payload without changing current executable or known-good backup"
+    }
+    finally {
+        if ($badRollbackHelper -and !$badRollbackHelper.HasExited) { Stop-Process -Id $badRollbackHelper.Id -Force -ErrorAction SilentlyContinue }
+        if ($rollbackWaiter -and !$rollbackWaiter.HasExited) { Stop-Process -Id $rollbackWaiter.Id -Force -ErrorAction SilentlyContinue }
+    }
+    if (Test-Path -LiteralPath $result) { Remove-Item -LiteralPath $result -Force }
+
     Invoke-ParentUpdater "rollback" ""
     if ((& $target --version) -ne "old") { throw "Windows self-update rollback did not restore the previous executable image" }
     $failedCopy = Join-Path $root "failed.exe"
