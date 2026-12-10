@@ -143,11 +143,11 @@ func VerifySnyferSignedFeed(data []byte, publicKeyBase64 string, maxAge time.Dur
 // verifies its Ed25519 signature again before cached data is trusted. Persisted
 // hashes and metadata are consistency checks, not substitutes for the signature.
 func validateCachedSignedSourceIntegrity(root string, source config.Source, state SourceState) error {
-	if source.Signature == nil {
-		return nil
-	}
 	if err := ValidateSourceStateTrust(source, state); err != nil {
 		return err
+	}
+	if source.Signature == nil {
+		return nil
 	}
 	if state.Verification == nil {
 		return fmt.Errorf("cached signed source has no verification metadata")
