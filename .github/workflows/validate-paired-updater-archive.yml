@@ -123,7 +123,7 @@ jobs:
             $artifactIndex = $testSource.IndexOf($newArtifacts)
             $verifyIndex = $testSource.IndexOf($verifyMarker, $artifactIndex)
             if ($artifactIndex -lt 0 -or $verifyIndex -lt 0) { throw 'Could not locate rollback cleanup verification block' }
-            $testSource = $testSource.Insert($verifyIndex, $verifyRetention)
+            $testSource = $testSource.Insert($verifyIndex, $verifyRetention + [Environment]::NewLine)
             [System.IO.File]::WriteAllText($testPath, $testSource, [System.Text.UTF8Encoding]::new($false))
           } elseif (-not $testSource.Contains('failed rollback snapshot was not retained and verified')) {
             throw 'Unexpected rollback cleanup test source; refusing an ambiguous patch'
