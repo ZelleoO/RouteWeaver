@@ -66,11 +66,12 @@ jobs:
                   entries.append((item, relative))
 
               files = {str(path) for item, path in entries if not item.is_dir()}
-              conflicts = sorted(
-                  file_path
-                  for file_path in files
-                  if any(parent in files for parent in pathlib.PurePosixPath(file_path).parents if str(parent) != ".")
-              )
+              conflicts = sorted({
+                  str(path)
+                  for _, path in entries
+                  for parent in path.parents
+                  if str(parent) in files
+              })
               if conflicts:
                   print("ZIP file/directory path conflicts after separator normalization:")
                   for path in conflicts:
