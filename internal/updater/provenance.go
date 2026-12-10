@@ -120,20 +120,9 @@ func verifyReleaseProvenance(ctx context.Context, client *http.Client, repositor
 		return err
 	}
 
-	// GitHub Actions attestations use GitHub's dedicated Sigstore trust
-	// domain and RFC 3161 timestamp service, not the public-good Rekor log.
-	options := tuf.DefaultOptions()
-	options.Root = githubTUFRoot
-	options.RepositoryBaseURL = githubTUFRepositoryBaseURL
-	options.WithContext(ctx)
-	options.WithCacheValidity(1)
-	tufClient, err := tuf.New(options)
+	trustedMaterial, err := loadGitHubTrustedMaterial(ctx)
 	if err != nil {
-		return fmt.Errorf("initialize GitHub attestation TUF client: %w", err)
-	}
-	trustedMaterial, err := root.GetTrustedRoot(tufClient)
-	if err != nil {
-		return fmt.Errorf("load GitHub attestation trusted root through TUF: %w", err)
+		return fmt.Errorf("load GitHub attestation trust material: %w", err)
 	}
 
 	workflowRef := "refs/tags/" + tag
@@ -183,6 +172,26 @@ func verifyReleaseProvenance(ctx context.Context, client *http.Client, repositor
 		return nil
 	}
 	return fmt.Errorf("no GitHub attestation matched the expected RouteWeaver release workflow: %w", errors.Join(candidateErrors...))
+}
+
+func loadGitHubTrustedMaterial(ctx context.Context) (*root.TrustedRoot, error) {
+	// GitHub Actions attestations use GitHub's dedicated Sigstore trust
+	// domain and RFC 3161 timestamp service, not the public-good Rekor log.
+	// Keep TUF refresh enabled on every verification so trust-root rotations
+	// and revocations are not hidden behind a long-lived metadata cache.
+	options := tuf.DefaultOptions()
+	options.Root = githubTUFRoot
+	options.RepositoryBaseURL = githubTUFRepositoryBaseURL
+	options.WithContext(ctx)
+	tufClient, err := tuf.New(options)
+	if err != nil {
+		return nil, fmt.Errorf("initialize GitHub attestation TUF client: %w", err)
+	}
+	trustedMaterial, err := root.GetTrustedRoot(tufClient)
+	if err != nil {
+		return nil, fmt.Errorf("load GitHub attestation trusted root through TUF: %w", err)
+	}
+	return trustedMaterial, nil
 }
 
 func fetchGitHubRepositoryIdentity(ctx context.Context, client *http.Client, repository string) (githubRepositoryIdentity, error) {
