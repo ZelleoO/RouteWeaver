@@ -191,6 +191,85 @@ func TestBuiltCLIBinaryCanBeUpdatedAndRolledBackByCLI(t *testing.T) {
 	if strings.TrimSpace(string(versionOutput)) != "RouteWeaver v1.1.0" { t.Fatalf("rolled-back CLI reported %q", versionOutput) }
 	if _, err := os.Lstat(executable+".previous"); !os.IsNotExist(err) { t.Fatalf("CLI rollback did not consume backup: %v", err) }
 }
+func TestInstallFailsClosedWhenGitHubProvenanceIsMissing(t *testing.T) {
+	const tag = "v1.2.0"
+	oldBinary := []byte("trusted-current-binary")
+	executable := filepath.Join(t.TempDir(), "routeweaver")
+	if err := os.WriteFile(executable, oldBinary, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	archive := []byte("synthetic archive bytes")
+	archiveName := fmt.Sprintf("routeweaver-%s-%s-%s.tar.gz", tag, runtime.GOOS, runtime.GOARCH)
+	if runtime.GOOS == "windows" {
+		archiveName = fmt.Sprintf("routeweaver-%s-windows-%s.zip", tag, runtime.GOARCH)
+	}
+	archiveURL := fmt.Sprintf("https://github.com/acme/RouteWeaver/releases/download/%s/%s", tag, archiveName)
+	checksumURL := fmt.Sprintf("https://github.com/acme/RouteWeaver/releases/download/%s/SHA256SUMS", tag)
+	digest := sha256.Sum256(archive)
+	digestHex := hex.EncodeToString(digest[:])
+	checksums := []byte(fmt.Sprintf("%s  %s\n", digestHex, archiveName))
+	releaseBytes, err := json.Marshal(Release{TagName: tag, Assets: []Asset{
+		{Name: archiveName, Size: int64(len(archive)), BrowserDownloadURL: archiveURL},
+		{Name: "SHA256SUMS", Size: int64(len(checksums)), BrowserDownloadURL: checksumURL},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repositoryBytes, _ := json.Marshal(githubRepositoryIdentity{
+		ID: 42,
+		FullName: "acme/RouteWeaver",
+		Owner: struct {
+			ID int64 `json:"id"`
+			Login string `json:"login"`
+		}{ID: 7, Login: "acme"},
+	})
+	commitBytes, _ := json.Marshal(githubCommitResponse{SHA: "0123456789abcdef0123456789abcdef01234567"})
+	attestationsBytes := []byte(`{"attestations":[]}`)
+	attestationURL := apiBase + "/repos/acme/RouteWeaver/attestations/sha256:" + digestHex + "?predicate_type=provenance&per_page=20"
+	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		var body []byte
+		switch request.URL.String() {
+		case apiBase + "/repos/acme/RouteWeaver/releases/latest":
+			body = releaseBytes
+		case archiveURL:
+			body = archive
+		case checksumURL:
+			body = checksums
+		case apiBase + "/repos/acme/RouteWeaver":
+			body = repositoryBytes
+		case apiBase + "/repos/acme/RouteWeaver/commits/" + tag:
+			body = commitBytes
+		case attestationURL:
+			body = attestationsBytes
+		default:
+			return nil, fmt.Errorf("unexpected request URL %s", request.URL)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status: "200 OK",
+			Header: make(http.Header),
+			Body: io.NopCloser(bytes.NewReader(body)),
+			ContentLength: int64(len(body)),
+			Request: request,
+		}, nil
+	})}
+
+	err = Install(context.Background(), "acme/RouteWeaver", "v1.1.0", executable, runtime.GOOS, runtime.GOARCH, client)
+	if err == nil || !strings.Contains(err.Error(), "no provenance attestations") {
+		t.Fatalf("expected missing GitHub provenance to fail closed, got %v", err)
+	}
+	got, readErr := os.ReadFile(executable)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if !bytes.Equal(got, oldBinary) {
+		t.Fatalf("executable changed after missing provenance: %q", got)
+	}
+	if _, statErr := os.Lstat(executable + ".previous"); !os.IsNotExist(statErr) {
+		t.Fatalf("missing provenance created an executable backup: %v", statErr)
+	}
+}
+
 func TestInstallVerifiesArchiveAndKeepsPreviousBinaryForRollback(t *testing.T) {
 	if runtime.GOOS == "windows" { t.Skip("atomic executable replacement is tested on Unix") }
 	const tag = "v1.2.0"
