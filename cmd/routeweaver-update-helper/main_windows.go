@@ -37,6 +37,14 @@ func main() {
 // writeFailureResult only writes to the result path derived from the target.
 // Never trust the caller-supplied result path on an early validation failure.
 func writeFailureResult(args []string, failure error) {
+	helperExecutable, err := os.Executable()
+	if err != nil {
+		return
+	}
+	writeFailureResultInDirectory(args, failure, filepath.Dir(helperExecutable))
+}
+
+func writeFailureResultInDirectory(args []string, failure error, helperDir string) {
 	if len(args) != 8 || failure == nil {
 		return
 	}
@@ -45,6 +53,10 @@ func writeFailureResult(args []string, failure error) {
 	}
 	target, err := filepath.Abs(args[2])
 	if err != nil {
+		return
+	}
+	helperDir, err = filepath.Abs(helperDir)
+	if err != nil || filepath.Dir(target) != helperDir {
 		return
 	}
 	resultPath, err := filepath.Abs(args[5])
@@ -72,6 +84,14 @@ func run(args []string) error {
 	resultPath, err := filepath.Abs(args[5]); if err != nil { return err }
 	readyPath, err := filepath.Abs(args[6]); if err != nil { return err }
 	dir := filepath.Dir(target)
+	helperExecutable, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("resolve helper executable path: %w", err)
+	}
+	helperDir, err := filepath.Abs(filepath.Dir(helperExecutable))
+	if err != nil || helperDir != dir {
+		return errors.New("target must be in the helper executable directory")
+	}
 	dirInfo, err := os.Lstat(dir)
 	if err != nil { return fmt.Errorf("inspect executable directory: %w", err) }
 	if !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 { return errors.New("executable parent must be a real directory") }
