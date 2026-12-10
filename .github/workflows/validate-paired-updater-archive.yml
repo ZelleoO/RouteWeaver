@@ -98,6 +98,10 @@ jobs:
           $insert2 = "    Copy-Item -LiteralPath `$helperOld -Destination `$helper -Force`r`n`$needle2"
           if (!$content.Contains($needle2)) { throw "Missing paired-upgrade fixture anchor" }
           $content = $content.Replace($needle2, $insert2)
+          $stageCopyAnchor = '    Copy-Item -LiteralPath $newParent -Destination $badStage'
+          $stageCopyFix = '    $badStage = Join-Path $root "bad-digest-stage.exe"' + "`r`n" + $stageCopyAnchor
+          if (!$content.Contains($stageCopyAnchor)) { throw 'Missing bad-stage copy anchor' }
+          $content = $content.Replace($stageCopyAnchor, $stageCopyFix)
           $badArgsAnchor = '    $badArgs = @("install", [string]$waiter.Id, $target, $badStage, $backup, $result, $ready, ("0" * 64))'
           $badArgsDebug = $badArgsAnchor + "`r`n    Write-Host ('BADVARS waiter={0} target={1} badStage={2} backup={3} result={4} ready={5}' -f `$waiter.Id, `$target, `$badStage, `$backup, `$result, `$ready)"
           if (!$content.Contains($badArgsAnchor)) { throw 'Missing badArgs diagnostic anchor' }
