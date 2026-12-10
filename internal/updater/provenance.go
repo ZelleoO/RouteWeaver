@@ -44,9 +44,11 @@ const (
 type ProvenanceVerifier func(ctx context.Context, client *http.Client, repository, tag, assetName string, digest []byte) error
 
 type githubRepositoryIdentity struct {
-	ID    int64 `json:"id"`
-	Owner struct {
-		ID int64 `json:"id"`
+	ID       int64  `json:"id"`
+	FullName string `json:"full_name"`
+	Owner    struct {
+		ID    int64  `json:"id"`
+		Login string `json:"login"`
 	} `json:"owner"`
 }
 
@@ -182,8 +184,10 @@ func fetchGitHubRepositoryIdentity(ctx context.Context, client *http.Client, rep
 	if err := getGitHubJSON(ctx, client, endpoint, &identity, 64<<10); err != nil {
 		return githubRepositoryIdentity{}, fmt.Errorf("read GitHub repository identity: %w", err)
 	}
-	if identity.ID <= 0 || identity.Owner.ID <= 0 {
-		return githubRepositoryIdentity{}, fmt.Errorf("GitHub repository response has invalid immutable identity")
+	parts := strings.Split(repository, "/")
+	if identity.ID <= 0 || identity.Owner.ID <= 0 || len(parts) != 2 ||
+		!strings.EqualFold(identity.FullName, repository) || !strings.EqualFold(identity.Owner.Login, parts[0]) {
+		return githubRepositoryIdentity{}, fmt.Errorf("GitHub repository response has an unexpected immutable identity")
 	}
 	return identity, nil
 }
