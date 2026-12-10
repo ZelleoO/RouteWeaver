@@ -2,6 +2,7 @@ package sources
 
 import (
 	"crypto/sha256"
+	"errors"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -31,6 +32,14 @@ func SaveSourceState(root string, sourceID, category, format string, snapshot Sa
 	}
 	if err := validateParsedCategory(category, parsed); err != nil {
 		return fmt.Errorf("source state category mismatch: %w", err)
+	}
+	previous, previousErr := LoadSourceState(root, sourceID)
+	if previousErr == nil {
+		if err := validateSourceTrustTransition(previous.Verification, snapshot.Metadata.Verification); err != nil {
+			return fmt.Errorf("refusing source state trust transition: %w", err)
+		}
+	} else if !errors.Is(previousErr, os.ErrNotExist) {
+		return fmt.Errorf("load previous source state before replacement: %w", previousErr)
 	}
 	state := SourceState{
 		SchemaVersion: "1.0", SourceID: sourceID, Category: category, Format: format,
@@ -73,6 +82,26 @@ func LoadSourceState(root, sourceID string) (SourceState, error) {
 	return state, nil
 }
 
+
+
+func validateSourceTrustTransition(previous, next *SignatureMetadata) error {
+	if (previous == nil) != (next == nil) {
+		return fmt.Errorf("signed/unsigned trust mode change requires an operator-reviewed baseline reset")
+	}
+	if previous == nil {
+		return nil
+	}
+	if previous.Type != next.Type || previous.KeySHA256 != next.KeySHA256 {
+		return fmt.Errorf("signature type or pinned signing key changed")
+	}
+	if next.Version < previous.Version {
+		return fmt.Errorf("signed source version rollback: new %d, stored %d", next.Version, previous.Version)
+	}
+	if next.Version == previous.Version && next.EnvelopeSHA256 != previous.EnvelopeSHA256 {
+		return fmt.Errorf("signed source reused version %d with different envelope content", next.Version)
+	}
+	return nil
+}
 
 func validSourceVerification(value *SignatureMetadata, rawSHA256 string, parsed ParsedList) bool {
 	if value == nil {
