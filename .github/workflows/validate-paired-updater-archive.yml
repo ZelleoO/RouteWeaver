@@ -85,41 +85,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           Expand-Archive -LiteralPath (Join-Path $env:RUNNER_TEMP "routeweaver.zip") -DestinationPath $dest -Force
           "RW_ROOT=$(Join-Path $dest 'RouteWeaver-release-v1.0.0-prep')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-      - name: Correct legacy-helper fixture in Windows E2E harness
-        shell: pwsh
-        run: |
-          $scriptPath = Join-Path $env:RW_ROOT "scripts/test_windows_updater.ps1"
-          $content = Get-Content -LiteralPath $scriptPath -Raw
-          $needle1 = '    $badStage = Join-Path $root "bad-digest-stage.exe"'
-          $insert1 = "    Copy-Item -LiteralPath `$helperNew -Destination `$helper -Force`r`n`$needle1"
-          if (!$content.Contains($needle1)) { throw "Missing invalid-digest fixture anchor" }
-          $content = $content.Replace($needle1, $insert1)
-          $needle2 = '    $stage = Join-Path $root "install-stage.exe"'
-          $insert2 = "    Copy-Item -LiteralPath `$helperOld -Destination `$helper -Force`r`n`$needle2"
-          if (!$content.Contains($needle2)) { throw "Missing paired-upgrade fixture anchor" }
-          $content = $content.Replace($needle2, $insert2)
-          $parentStart = '        try { $parent = Start-Process -FilePath $target -ArgumentList $quoted -PassThru -Wait }'
-          $parentReplace = '        $parentOut = Join-Path $root "parent.stdout.log"' + "`r`n" +
-            '        $parentErr = Join-Path $root "parent.stderr.log"' + "`r`n" +
-            '        try { $parent = Start-Process -FilePath $target -ArgumentList $quoted -PassThru -Wait -RedirectStandardOutput $parentOut -RedirectStandardError $parentErr }'
-          if (!$content.Contains($parentStart)) { throw 'Missing parent process diagnostic anchor' }
-          $content = $content.Replace($parentStart, $parentReplace)
-          $parentError = '        if ($parent.ExitCode -ne 0) { throw "RouteWeaver updater parent failed with exit code $($parent.ExitCode)" }'
-          $parentErrorReplace = '        if ($parent.ExitCode -ne 0) {' + "`r`n" +
-            '            $diagnostic = Get-Content -LiteralPath $parentErr -Raw -ErrorAction SilentlyContinue' + "`r`n" +
-            '            throw "RouteWeaver updater parent failed with exit code $($parent.ExitCode): $diagnostic"' + "`r`n" +
-            '        }'
-          if (!$content.Contains($parentError)) { throw 'Missing parent error diagnostic anchor' }
-          $content = $content.Replace($parentError, $parentErrorReplace)
-          $stageCopyAnchor = '    Copy-Item -LiteralPath $newParent -Destination $badStage'
-          $stageCopyFix = '    $badStage = Join-Path $root "bad-digest-stage.exe"' + "`r`n" + $stageCopyAnchor
-          if (!$content.Contains($stageCopyAnchor)) { throw 'Missing bad-stage copy anchor' }
-          $content = $content.Replace($stageCopyAnchor, $stageCopyFix)
-          $badArgsAnchor = '    $badArgs = @("install", [string]$waiter.Id, $target, $badStage, $backup, $result, $ready, ("0" * 64))'
-          $badArgsDebug = $badArgsAnchor + "`r`n    Write-Host ('BADVARS waiter={0} target={1} badStage={2} backup={3} result={4} ready={5}' -f `$waiter.Id, `$target, `$badStage, `$backup, `$result, `$ready)"
-          if (!$content.Contains($badArgsAnchor)) { throw 'Missing badArgs diagnostic anchor' }
-          $content = $content.Replace($badArgsAnchor, $badArgsDebug)
-          Set-Content -LiteralPath $scriptPath -Value $content -Encoding utf8
       - name: Run Windows updater unit and smoke tests
         shell: pwsh
         run: |
