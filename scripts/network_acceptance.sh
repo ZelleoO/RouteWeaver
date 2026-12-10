@@ -75,6 +75,25 @@ if [[ -n "${EXPECTED_EGRESS_IPV6:-}" ]]; then
   [[ "$ip6" == "$EXPECTED_EGRESS_IPV6" ]] || { echo "FAIL: IPv6 egress mismatch" >&2; exit 1; }
 fi
 
+if [[ -n "${VPN_OUTAGE_PROBE_URL:-}" ]]; then
+  echo
+  echo "== VPN outage fail-closed probe =="
+  timeout_seconds="${VPN_OUTAGE_TIMEOUT_SECONDS:-10}"
+  if [[ ! "$timeout_seconds" =~ ^[1-9][0-9]?$ ]] || (( timeout_seconds > 60 )); then
+    echo "FAIL: VPN_OUTAGE_TIMEOUT_SECONDS must be an integer from 1 to 60" >&2
+    exit 2
+  fi
+  # Run only while the configured VPN outbound is intentionally unavailable.
+  # The URL must be a known-reachable destination that the active policy forces
+  # through VPN; any successful HTTP response indicates an unsafe DIRECT fallback.
+  if curl --silent --show-error --output /dev/null --max-time "$timeout_seconds" "$VPN_OUTAGE_PROBE_URL"; then
+    echo "FAIL: Force-VPN destination remained reachable while VPN outbound was unavailable" >&2
+    exit 1
+  else
+    echo "PASS: Force-VPN destination failed while VPN outbound was unavailable"
+  fi
+fi
+
 if [[ -n "${EXPECTED_DNS_EGRESS_IPV6:-}" ]]; then
   echo
   echo "== DNS IPv6 source IP =="
