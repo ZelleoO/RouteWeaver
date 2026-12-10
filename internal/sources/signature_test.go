@@ -469,3 +469,64 @@ func TestIngestFallbackRejectsExpiredSignedLastKnownGood(t *testing.T) {
 		t.Fatalf("stale-state rejection modified the previous state: %+v", state)
 	}
 }
+
+
+// A persisted hash and self-consistent JSON are not cryptographic proof. The
+// fallback path must reopen the immutable envelope and verify Ed25519 again.
+func TestIngestFallbackRejectsTamperedCachedSignedSnapshot(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	source := signedTestSource(encodedKey)
+	source.URL = "https://127.0.0.1/list.txt"
+	root := t.TempDir()
+	body := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"})
+	seedSignedSourceState(t, root, source, body, now.Add(-30*time.Second))
+
+	state, err := LoadSourceState(root, source.ID)
+	if err != nil { t.Fatal(err) }
+	stamp := state.UpdatedAt.UTC().Format("20060102T150405.000000000Z")
+	rawPath := filepath.Join(root, "snapshots", "raw", source.ID, stamp+"-"+state.RawSHA256[:12]+".txt")
+	if err := os.WriteFile(rawPath, []byte("evil.example\n"), 0o640); err != nil { t.Fatal(err) }
+
+	_, err = IngestWithFallback(t.Context(), root, source, config.SourceSettings{
+		FetchTimeout: "1s", MaxDownloadSizeMB: 1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "snapshot hash mismatch") {
+		t.Fatalf("tampered cached signed snapshot was reused: %v", err)
+	}
+}
+
+// An attacker or damaged process can alter both parsed state and its adjacent
+// digest fields. Reverification must compare those fields with the signed bytes.
+func TestIngestFallbackRejectsSelfConsistentForgedCachedState(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	source := signedTestSource(encodedKey)
+	source.URL = "https://127.0.0.1/list.txt"
+	root := t.TempDir()
+	body := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"})
+	seedSignedSourceState(t, root, source, body, now.Add(-30*time.Second))
+
+	state, err := LoadSourceState(root, source.ID)
+	if err != nil { t.Fatal(err) }
+	state.Parsed.Domains = []string{"evil.example"}
+	state.Parsed.Stats = ParseStats{InputEntries: 1, UniqueEntries: 1}
+	forgedDigest := sha256.Sum256([]byte("evil.example\n"))
+	state.Verification.DomainsSHA256 = hex.EncodeToString(forgedDigest[:])
+	encoded, err := json.Marshal(state)
+	if err != nil { t.Fatal(err) }
+	statePath := filepath.Join(root, "state", "sources", source.ID+".json")
+	if err := os.WriteFile(statePath, encoded, 0o640); err != nil { t.Fatal(err) }
+
+	// The structural state validator accepts internally consistent metadata;
+	// only re-verification against the publisher's signature detects the forgery.
+	if _, err := LoadSourceState(root, source.ID); err != nil {
+		t.Fatalf("forged fixture should pass structural validation to exercise crypto check: %v", err)
+	}
+	_, err = IngestWithFallback(t.Context(), root, source, config.SourceSettings{
+		FetchTimeout: "1s", MaxDownloadSizeMB: 1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "metadata does not match the signed envelope") {
+		t.Fatalf("self-consistent forged cached state was reused: %v", err)
+	}
+}
