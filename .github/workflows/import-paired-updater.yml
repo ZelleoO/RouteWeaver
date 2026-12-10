@@ -1,0 +1,85 @@
+name: Import validated paired updater snapshot
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/import-paired-updater.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout integration branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch exact validated archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin feature/windows-paired-updater-v2
+          git show FETCH_HEAD:RouteWeaver-paired-updater-journal-integrity.zip > /tmp/paired-updater.zip
+          echo "Archive SHA256:"
+          sha256sum /tmp/paired-updater.zip
+          echo "93b8a0e6f6511c36e00b43b9bf354b98f533e802850bf83b30265e4a18a2265e  /tmp/paired-updater.zip" | sha256sum -c -
+      - name: Import selected paired-updater files without replacing provenance or CLI entrypoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, zipfile, shutil
+          archive = pathlib.Path("/tmp/paired-updater.zip")
+          repo = pathlib.Path(".")
+          prefix = "RouteWeaver-release-v1.0.0-prep/"
+          selected = [
+              "internal/updater/install.go",
+              "internal/updater/install_windows.go",
+              "internal/updater/install_nonwindows.go",
+              "internal/updater/install_test.go",
+              "internal/updater/install_windows_test.go",
+              "internal/updater/transaction/journal.go",
+              "internal/updater/transaction/journal_test.go",
+              "cmd/routeweaver-update-helper/main_windows.go",
+              "cmd/routeweaver-update-helper/transaction_windows.go",
+              "cmd/routeweaver-update-helper/transaction_windows_test.go",
+              "cmd/routeweaver-update-helper/transaction_failpoint_windows.go",
+              "cmd/routeweaver-update-helper/transaction_failpoint_e2e_windows.go",
+              "cmd/routeweaver-updater-e2e-parent/main_windows.go",
+              "scripts/test_windows_updater.ps1",
+              "scripts/test_windows_updater_crash_matrix.ps1",
+          ]
+          wanted = {prefix + item: item for item in selected}
+          seen = set()
+          with zipfile.ZipFile(archive) as zf:
+              for info in zf.infolist():
+                  normalized = info.filename.replace("\\\\", "/")
+                  if normalized not in wanted:
+                      continue
+                  rel = wanted[normalized]
+                  if rel in seen:
+                      raise SystemExit(f"duplicate archive entry: {rel}")
+                  if info.is_dir():
+                      raise SystemExit(f"expected file, got directory: {rel}")
+                  data = zf.read(info)
+                  target = repo / rel
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(data)
+                  seen.add(rel)
+          missing = sorted(set(selected) - seen)
+          if missing:
+              raise SystemExit("missing required archive files: " + ", ".join(missing))
+          print(f"Imported {len(seen)} validated files.")
+          PY
+      - name: Commit imported updater implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add internal/updater cmd/routeweaver-update-helper cmd/routeweaver-updater-e2e-parent scripts/test_windows_updater.ps1 scripts/test_windows_updater_crash_matrix.ps1
+          git commit -m "Integrate validated paired Windows updater v2"
+          git push origin HEAD
