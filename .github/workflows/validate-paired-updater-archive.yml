@@ -1,0 +1,65 @@
+name: Validate paired updater archive
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "RouteWeaver-paired-updater-journal-integrity.zip"
+      - ".github/workflows/validate-paired-updater-archive.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-tests:
+    name: Go source tests (archive snapshot)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout archive branch
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Extract source snapshot
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/routeweaver"
+          unzip -q RouteWeaver-paired-updater-journal-integrity.zip -d "$RUNNER_TEMP/routeweaver"
+          echo "RW_ROOT=$RUNNER_TEMP/routeweaver/RouteWeaver-release-v1.0.0-prep" >> "$GITHUB_ENV"
+      - name: Run full Go test suite
+        shell: bash
+        run: |
+          cd "$RW_ROOT"
+          go test ./...
+
+  windows-updater-e2e:
+    name: Windows paired updater crash and recovery matrix
+    runs-on: windows-latest
+    steps:
+      - name: Checkout archive branch
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Extract source snapshot
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP "routeweaver"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -LiteralPath "RouteWeaver-paired-updater-journal-integrity.zip" -DestinationPath $dest -Force
+          "RW_ROOT=$(Join-Path $dest 'RouteWeaver-release-v1.0.0-prep')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Run Windows updater unit and smoke tests
+        shell: pwsh
+        run: |
+          Set-Location $env:RW_ROOT
+          .\scripts\test_windows_updater.ps1
+      - name: Run paired install and rollback crash matrix
+        shell: pwsh
+        run: |
+          Set-Location $env:RW_ROOT
+          .\scripts\test_windows_updater_crash_matrix.ps1
