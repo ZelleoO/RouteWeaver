@@ -31,6 +31,23 @@ func ReadEntries(r io.Reader) ([]string, error) {
 	return entries, nil
 }
 
+func validateALabelRoundTrip(value string) error {
+	for _, label := range strings.Split(value, ".") {
+		if !strings.HasPrefix(label, "xn--") {
+			continue
+		}
+		unicodeLabel, err := idna.Lookup.ToUnicode(label)
+		if err != nil {
+			return fmt.Errorf("invalid A-label %q: %w", label, err)
+		}
+		canonical, err := idna.Lookup.ToASCII(unicodeLabel)
+		if err != nil || canonical != label {
+			return fmt.Errorf("non-canonical A-label %q", label)
+		}
+	}
+	return nil
+}
+
 // NormalizeDomain accepts a plain DNS name, not a URL, wildcard, port or IP.
 func NormalizeDomain(input string) (string, error) {
 	value := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(input)), ".")
@@ -39,6 +56,9 @@ func NormalizeDomain(input string) (string, error) {
 	}
 	if _, err := netip.ParseAddr(value); err == nil {
 		return "", fmt.Errorf("IP address %q is not a domain", input)
+	}
+	if err := validateALabelRoundTrip(value); err != nil {
+		return "", fmt.Errorf("invalid domain %q: %w", input, err)
 	}
 	ascii, err := idna.Lookup.ToASCII(value)
 	if err != nil {
