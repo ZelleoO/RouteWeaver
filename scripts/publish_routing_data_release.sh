@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 fail() {
-  printf 'Routing-data release publication failed: %s\\n' "$*" >&2
+  printf 'Routing-data release publication failed: %s\n' "$*" >&2
   exit 1
 }
 
@@ -62,4 +62,4 @@ gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
 published="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq '.draft == false and .make_latest == false')"
 [[ "$published" == "true" ]] || fail "GitHub API did not confirm draft=false and make_latest=false"
 
-printf 'Published %s without changing the repository Latest release.\\n' "$tag"
+printf 'Published %s without changing the repository Latest release.\n' "$tag"
