@@ -8,13 +8,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
-	"errors"
 	"net/http"
 	"os"
-	"path/filepath"
 	pathpkg "path"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -23,7 +23,7 @@ const maxExtractedBinarySize = 128 << 20
 
 var ErrAlreadyLatest = errors.New("RouteWeaver is already up to date")
 
-var ErrUpdateScheduled = errors.New("Windows update or rollback was scheduled; the helper will replace the executable after this process exits")
+var ErrUpdateScheduled = errors.New("Windows paired CLI/helper transaction was scheduled; the staged helper will replace both executables after this process exits")
 
 // Install downloads and verifies the platform archive. Windows replacement is
 // delegated to a separate helper process because the running .exe cannot replace itself.
@@ -77,9 +77,13 @@ func InstallWithVerifier(ctx context.Context, repository, currentVersion, execut
 		return fmt.Errorf("release provenance verification failed; installed executable was not changed: %w", err)
 	}
 	if goos == "windows" {
-		binary, err := extractWindowsBinary(archive, release.LatestVersion, goarch)
-		if err != nil { return fmt.Errorf("extract verified RouteWeaver binary: %w", err) }
-		return scheduleWindowsInstall(executablePath, binary)
+		// Both staged images are bound to the same provenance-verified archive;
+		// never accept a CLI-only Windows payload or update the pair independently.
+		binaries, err := extractWindowsBinaries(archive, release.LatestVersion, goarch)
+		if err != nil {
+			return fmt.Errorf("extract verified Windows release executables: %w", err)
+		}
+		return scheduleWindowsInstall(executablePath, binaries.cli, binaries.helper)
 	}
 	binary, err := extractUnixBinary(archive, release.LatestVersion, goos, goarch)
 	if err != nil {
@@ -222,38 +226,126 @@ func extractUnixBinary(archive []byte, version, goos, goarch string) ([]byte, er
 	return binary, nil
 }
 
+type windowsReleaseBinaries struct {
+	cli    []byte
+	helper []byte
+}
+
+// extractWindowsBinary is retained as a narrow compatibility helper for tests
+// and callers that only need the CLI member. Production Windows installation
+// uses extractWindowsBinaries and requires both members from the same archive.
 func extractWindowsBinary(archive []byte, version, goarch string) ([]byte, error) {
+	binaries, err := extractWindowsArchiveEntries(archive, version, goarch, false)
+	if err != nil {
+		return nil, err
+	}
+	return binaries.cli, nil
+}
+
+func extractWindowsBinaries(archive []byte, version, goarch string) (windowsReleaseBinaries, error) {
+	return extractWindowsArchiveEntries(archive, version, goarch, true)
+}
+
+func extractWindowsArchiveEntries(archive []byte, version, goarch string, requireHelper bool) (windowsReleaseBinaries, error) {
 	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
-	if err != nil { return nil, fmt.Errorf("open ZIP archive: %w", err) }
-	expected := fmt.Sprintf("routeweaver-%s-windows-%s/routeweaver.exe", version, goarch)
-	var binary []byte
+	if err != nil {
+		return windowsReleaseBinaries{}, fmt.Errorf("open ZIP archive: %w", err)
+	}
+	root := fmt.Sprintf("routeweaver-%s-windows-%s/", version, goarch)
+	rootDirectory := strings.TrimSuffix(root, "/")
+	expectedCLI := root + "routeweaver.exe"
+	expectedHelper := root + "routeweaver-update-helper.exe"
+	allowedMetadata := map[string]struct{}{
+		root + "README.md": {},
+		root + "LICENSE":   {},
+		root + "NOTICE":    {},
+	}
+	seenEntries := make(map[string]struct{}, len(reader.File))
+	var binaries windowsReleaseBinaries
 	var total uint64
-	if len(reader.File) > 10000 { return nil, fmt.Errorf("archive contains too many entries") }
+	if len(reader.File) > 10000 {
+		return windowsReleaseBinaries{}, fmt.Errorf("archive contains too many entries")
+	}
 	for _, file := range reader.File {
 		raw := file.Name
-		if strings.Contains(raw, "\\") || strings.HasPrefix(raw, "/") || strings.Contains(raw, ":") { return nil, fmt.Errorf("archive contains an unsafe path %q", raw) }
+		if strings.Contains(raw, "\\") || strings.HasPrefix(raw, "/") || strings.Contains(raw, ":") {
+			return windowsReleaseBinaries{}, fmt.Errorf("archive contains an unsafe path %q", raw)
+		}
 		name := strings.TrimSuffix(raw, "/")
+		if raw != name && !file.FileInfo().IsDir() {
+			return windowsReleaseBinaries{}, fmt.Errorf("archive contains an unsafe path %q", raw)
+		}
 		clean := pathpkg.Clean(name)
-		if name == "" || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || clean != name { return nil, fmt.Errorf("archive contains an unsafe path %q", raw) }
+		if name == "" || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || clean != name {
+			return windowsReleaseBinaries{}, fmt.Errorf("archive contains an unsafe path %q", raw)
+		}
+		if _, duplicate := seenEntries[name]; duplicate {
+			return windowsReleaseBinaries{}, fmt.Errorf("archive contains duplicate entry %q", name)
+		}
+		seenEntries[name] = struct{}{}
 		mode := file.Mode()
-		if mode&os.ModeSymlink != 0 || (!file.FileInfo().IsDir() && !mode.IsRegular()) { return nil, fmt.Errorf("archive contains a link or special file %q", name) }
-		if file.UncompressedSize64 > maxExtractedBinarySize { return nil, fmt.Errorf("archive entry %q exceeds size limit", name) }
+		if mode&os.ModeSymlink != 0 || (!file.FileInfo().IsDir() && !mode.IsRegular()) {
+			return windowsReleaseBinaries{}, fmt.Errorf("archive contains a link or special file %q", name)
+		}
+		if file.UncompressedSize64 > maxExtractedBinarySize {
+			return windowsReleaseBinaries{}, fmt.Errorf("archive entry %q exceeds size limit", name)
+		}
 		total += file.UncompressedSize64
-		if total > 512<<20 { return nil, fmt.Errorf("archive uncompressed size exceeds limit") }
-		if file.FileInfo().IsDir() || name != expected { continue }
-		if binary != nil { return nil, fmt.Errorf("archive contains duplicate RouteWeaver binaries") }
+		if total > 512<<20 {
+			return windowsReleaseBinaries{}, fmt.Errorf("archive uncompressed size exceeds limit")
+		}
+		supportPath := name == root+"docs" || strings.HasPrefix(name, root+"docs/") ||
+			name == root+"config" || strings.HasPrefix(name, root+"config/")
+		if file.FileInfo().IsDir() {
+			if name != rootDirectory && !supportPath {
+				return windowsReleaseBinaries{}, fmt.Errorf("archive contains an unexpected directory %q", name)
+			}
+			continue
+		}
+		if _, metadata := allowedMetadata[name]; metadata {
+			continue
+		}
+		if supportPath {
+			continue
+		}
+		if name != expectedCLI && name != expectedHelper {
+			return windowsReleaseBinaries{}, fmt.Errorf("archive contains an unexpected file %q", name)
+		}
+		var destination *[]byte
+		if name == expectedCLI {
+			destination = &binaries.cli
+		} else {
+			destination = &binaries.helper
+		}
+		if *destination != nil {
+			return windowsReleaseBinaries{}, fmt.Errorf("archive contains duplicate executable %s", name)
+		}
 		input, err := file.Open()
-		if err != nil { return nil, fmt.Errorf("open RouteWeaver binary: %w", err) }
+		if err != nil {
+			return windowsReleaseBinaries{}, fmt.Errorf("open %s: %w", name, err)
+		}
 		data, readErr := io.ReadAll(io.LimitReader(input, maxExtractedBinarySize+1))
 		closeErr := input.Close()
-		if readErr != nil { return nil, fmt.Errorf("read RouteWeaver binary: %w", readErr) }
-		if closeErr != nil { return nil, fmt.Errorf("close RouteWeaver binary: %w", closeErr) }
-		if len(data) == 0 || len(data) > maxExtractedBinarySize || uint64(len(data)) != file.UncompressedSize64 { return nil, fmt.Errorf("RouteWeaver binary has an invalid size") }
-		binary = data
+		if readErr != nil {
+			return windowsReleaseBinaries{}, fmt.Errorf("read %s: %w", name, readErr)
+		}
+		if closeErr != nil {
+			return windowsReleaseBinaries{}, fmt.Errorf("close %s: %w", name, closeErr)
+		}
+		if len(data) == 0 || len(data) > maxExtractedBinarySize || uint64(len(data)) != file.UncompressedSize64 {
+			return windowsReleaseBinaries{}, fmt.Errorf("%s has an invalid size", name)
+		}
+		*destination = data
 	}
-	if binary == nil { return nil, fmt.Errorf("archive does not contain expected binary %s", expected) }
-	return binary, nil
+	if binaries.cli == nil {
+		return windowsReleaseBinaries{}, fmt.Errorf("archive does not contain expected binary %s", expectedCLI)
+	}
+	if requireHelper && binaries.helper == nil {
+		return windowsReleaseBinaries{}, fmt.Errorf("archive does not contain expected helper %s", expectedHelper)
+	}
+	return binaries, nil
 }
+
 func replaceExecutable(executablePath string, replacement []byte) error {
 	absolute, err := filepath.Abs(executablePath)
 	if err != nil {
@@ -330,7 +422,9 @@ func replaceExecutable(executablePath string, replacement []byte) error {
 // Rollback restores the retained previous executable and consumes the backup
 // only after the replacement has been durably written.
 func Rollback(executablePath string) error {
-	if runtime.GOOS == "windows" { return scheduleWindowsRollback(executablePath) }
+	if runtime.GOOS == "windows" {
+		return scheduleWindowsRollback(executablePath)
+	}
 	absolute, err := filepath.Abs(executablePath)
 	if err != nil {
 		return fmt.Errorf("resolve executable path: %w", err)
