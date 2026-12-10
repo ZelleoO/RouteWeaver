@@ -90,12 +90,23 @@ if [[ -n "${VPN_OUTAGE_PROBE_URL:-}" ]]; then
   # Run only while the configured VPN outbound is intentionally unavailable.
   # The URL must be a known-reachable destination that the active policy forces
   # through VPN; any successful HTTP response indicates an unsafe DIRECT fallback.
-  if curl --silent --show-error --output /dev/null --max-time "$timeout_seconds" "$VPN_OUTAGE_PROBE_URL"; then
-    echo "FAIL: Force-VPN destination remained reachable while VPN outbound was unavailable" >&2
-    exit 1
-  else
-    echo "PASS: Force-VPN destination failed while VPN outbound was unavailable"
-  fi
+  set +e
+  curl --silent --show-error --output /dev/null --max-time "$timeout_seconds" "$VPN_OUTAGE_PROBE_URL"
+  probe_status=$?
+  set -e
+  case "$probe_status" in
+    0)
+      echo "FAIL: Force-VPN destination remained reachable while VPN outbound was unavailable" >&2
+      exit 1
+      ;;
+    7|28)
+      echo "PASS: Force-VPN destination connection failed while VPN outbound was unavailable (curl exit $probe_status)"
+      ;;
+    *)
+      echo "FAIL: VPN outage probe was inconclusive (curl exit $probe_status); expected connection refused/unreachable or timeout" >&2
+      exit 1
+      ;;
+  esac
 fi
 
 if [[ -n "${EXPECTED_DNS_EGRESS_IPV6:-}" ]]; then
