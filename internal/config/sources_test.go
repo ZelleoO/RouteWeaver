@@ -257,7 +257,7 @@ func TestDecodeSourceFileRejectsUnsafeSignaturePolicy(t *testing.T) {
 		{"invalid key", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "not-a-key"},
 		{"unbounded max age", "48h", "999h"},
 		{"rollback disabled", "rollback_protection: true", "rollback_protection: false"},
-		{"wrong format", "format: \"domain-list\"", "format: \"mixed-list\""},
+		{"wrong format", "format: \"domain-list\"", "format: \"ip-list\""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
