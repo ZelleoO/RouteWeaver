@@ -107,9 +107,9 @@ jobs:
           $negativeTestPatch = '    # Switch from the intentionally legacy starting helper to the protocol-v2 helper for the digest-validation test.' + [Environment]::NewLine + '    Copy-Item -LiteralPath $helperNew -Destination $helper -Force' + [Environment]::NewLine + $negativeTestMarker
           if ([regex]::Matches($source, [regex]::Escape($negativeTestMarker)).Count -ne 1) { throw 'Expected exactly one negative digest test marker' }
           $source = $source.Replace($negativeTestMarker, $negativeTestPatch)
-          $assertion = 'if ((Get-FileHash -LiteralPath "$helper.previous" -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $helperOld -Algorithm SHA256).Hash) {' + [Environment]::NewLine + '        throw "Windows self-update did not preserve the previous helper image"' + [Environment]::NewLine + '    }';
+          $assertion = 'throw "Windows self-update did not preserve the previous helper image"';
           $diagnostic = 'Write-Host ("HELPER_OLD=" + (Get-FileHash -LiteralPath $helperOld -Algorithm SHA256).Hash)' + [Environment]::NewLine + '    Write-Host ("HELPER_TARGET=" + (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash)' + [Environment]::NewLine + '    if (Test-Path -LiteralPath "$helper.previous") { Write-Host ("HELPER_BACKUP=" + (Get-FileHash -LiteralPath "$helper.previous" -Algorithm SHA256).Hash) } else { Write-Host "HELPER_BACKUP=MISSING" }' + [Environment]::NewLine + '    if (Test-Path -LiteralPath "$target.update-transaction.json") { Get-Content -LiteralPath "$target.update-transaction.json" -Raw | Write-Host }' + [Environment]::NewLine + $assertion;
-          if ([regex]::Matches($source, [regex]::Escape($assertion)).Count -ne 1) { throw 'Expected exactly one helper-backup assertion' }
+          if ([regex]::Matches($source, [regex]::Escape($assertion)).Count -ne 1) { throw 'Expected exactly one helper-backup failure marker' }
           $source = $source.Replace($assertion, $diagnostic)
           [System.IO.File]::WriteAllText($scriptPath, $source, [System.Text.UTF8Encoding]::new($false))
       - name: Run Windows updater unit and smoke tests
