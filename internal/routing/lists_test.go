@@ -89,3 +89,20 @@ func TestNormalizeDomainRejectsDisallowedIDNACodepointsInALabels(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeDomainRejectsNonPVALIDDecodedALabels(t *testing.T) {
+	for _, domain := range []string{
+		"xn--ab-1ca.example",
+		"xn--ab-90t.example",
+		"xn--ab-l13a.example",
+		"xn--ab-fea.example",
+		"xn--ab-0u72a.example",
+		"xn--ab-jv72a.example",
+		"xn--ab-z2t.example",
+		"xn--ab-g5x.example",
+	} {
+		if _, err := NormalizeDomain(domain); err == nil {
+			t.Errorf("NormalizeDomain(%q) accepted a non-PVALID decoded U-label", domain)
+		}
+	}
+}

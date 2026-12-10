@@ -77,6 +77,22 @@ func validateContextO(label string) error {
 	return nil
 }
 
+func validateIDNAPValid(label string) error {
+	for _, character := range label {
+		if unicode.IsLetter(character) || unicode.IsMark(character) || unicode.IsDigit(character) {
+			continue
+		}
+		switch character {
+		case '-', '\u00b7', '\u0375', '\u05f3', '\u05f4', '\u30fb',
+			'\u200c', '\u200d', '\u06fd', '\u06fe', '\u0f0b', '\u3007', '\u19da':
+			continue
+		default:
+			return fmt.Errorf("disallowed IDNA codepoint U+%04X", character)
+		}
+	}
+	return nil
+}
+
 func validateIDNALabels(value string) error {
 	for _, label := range strings.Split(value, ".") {
 		var unicodeLabel string
@@ -90,6 +106,9 @@ func validateIDNALabels(value string) error {
 		}
 		if err != nil {
 			return fmt.Errorf("invalid IDNA label: %w", err)
+		}
+		if err := validateIDNAPValid(unicodeLabel); err != nil {
+			return err
 		}
 		if err := validateContextO(unicodeLabel); err != nil {
 			return err
