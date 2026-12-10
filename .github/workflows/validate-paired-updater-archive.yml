@@ -57,11 +57,27 @@ jobs:
           destination.mkdir(parents=True, exist_ok=True)
 
           with zipfile.ZipFile(archive) as zf:
+              entries = []
               for item in zf.infolist():
                   normalized = item.filename.replace("\\", "/")
                   relative = pathlib.PurePosixPath(normalized)
                   if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
                       raise SystemExit(f"unsafe ZIP entry: {item.filename!r}")
+                  entries.append((item, relative))
+
+              files = {str(path) for item, path in entries if not item.is_dir()}
+              conflicts = sorted(
+                  file_path
+                  for file_path in files
+                  if any(parent in files for parent in pathlib.PurePosixPath(file_path).parents if str(parent) != ".")
+              )
+              if conflicts:
+                  print("ZIP file/directory path conflicts after separator normalization:")
+                  for path in conflicts:
+                      print(f"  {path}")
+                  raise SystemExit("archive contains paths that cannot be represented as a directory tree")
+
+              for item, relative in sorted(entries, key=lambda pair: (len(pair[1].parts), str(pair[1]))):
                   target = (destination / pathlib.Path(*relative.parts)).resolve()
                   if destination not in target.parents and target != destination:
                       raise SystemExit(f"ZIP entry escapes destination: {item.filename!r}")
@@ -118,12 +134,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           Expand-Archive -LiteralPath (Join-Path $env:RUNNER_TEMP "routeweaver.zip") -DestinationPath $dest -Force
           "RW_ROOT=$(Join-Path $dest 'RouteWeaver-release-v1.0.0-prep')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-      - name: Verify extracted archive is unchanged
-        shell: pwsh
-        run: |
-          Set-Location $env:RW_ROOT
-          git status --short 2>$null
-          Write-Host "No source instrumentation or test rewriting is performed by this workflow."
       - name: Run Windows Go test suite
         shell: pwsh
         run: |
