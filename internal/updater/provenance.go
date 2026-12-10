@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	_ "embed"
 	"fmt"
 	"io"
 	"net"
@@ -36,11 +37,15 @@ const (
 	routeWeaverOwnerID      = int64(364428610)
 
 	githubOIDCIssuer = "https://token.actions.githubusercontent.com"
+	githubTUFRepositoryBaseURL = "https://tuf-repo.github.com"
 	slsaV1Predicate  = "https://slsa.dev/provenance/v1"
 	githubBuildType       = "https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1"
 	githubRunnerBuilderID = "https://github.com/actions/runner/github-hosted"
 	releaseWorkflow       = ".github/workflows/release.yml"
 )
+
+//go:embed trustroot/github-tuf-root.json
+var githubTUFRoot []byte
 
 type ProvenanceVerifier func(ctx context.Context, client *http.Client, repository, tag, assetName string, digest []byte) error
 
@@ -115,14 +120,20 @@ func verifyReleaseProvenance(ctx context.Context, client *http.Client, repositor
 		return err
 	}
 
-	options := tuf.DefaultOptions().WithContext(ctx).WithCacheValidity(1)
+	// GitHub Actions attestations use GitHub's dedicated Sigstore trust
+	// domain and RFC 3161 timestamp service, not the public-good Rekor log.
+	options := tuf.DefaultOptions()
+	options.Root = githubTUFRoot
+	options.RepositoryBaseURL = githubTUFRepositoryBaseURL
+	options.WithContext(ctx)
+	options.WithCacheValidity(1)
 	tufClient, err := tuf.New(options)
 	if err != nil {
-		return fmt.Errorf("initialize Sigstore trusted-root client: %w", err)
+		return fmt.Errorf("initialize GitHub attestation TUF client: %w", err)
 	}
 	trustedMaterial, err := root.GetTrustedRoot(tufClient)
 	if err != nil {
-		return fmt.Errorf("load Sigstore trusted root through TUF: %w", err)
+		return fmt.Errorf("load GitHub attestation trusted root through TUF: %w", err)
 	}
 
 	workflowRef := "refs/tags/" + tag
@@ -131,12 +142,7 @@ func verifyReleaseProvenance(ctx context.Context, client *http.Client, repositor
 	if err != nil {
 		return fmt.Errorf("configure expected GitHub release workflow identity: %w", err)
 	}
-	verifier, err := verify.NewVerifier(
-		trustedMaterial,
-		verify.WithSignedCertificateTimestamps(1),
-		verify.WithTransparencyLog(1),
-		verify.WithObserverTimestamps(1),
-	)
+	verifier, err := verify.NewVerifier(trustedMaterial, verify.WithSignedTimestamps(1))
 	if err != nil {
 		return fmt.Errorf("initialize Sigstore bundle verifier: %w", err)
 	}
