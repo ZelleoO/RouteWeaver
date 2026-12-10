@@ -98,6 +98,10 @@ jobs:
           $insert2 = "    Copy-Item -LiteralPath `$helperOld -Destination `$helper -Force`r`n`$needle2"
           if (!$content.Contains($needle2)) { throw "Missing paired-upgrade fixture anchor" }
           $content = $content.Replace($needle2, $insert2)
+          $badArgsAnchor = '    $badArgs = @("install", [string]$waiter.Id, $target, $badStage, $backup, $result, $ready, ("0" * 64))'
+          $badArgsDebug = $badArgsAnchor + "`r`n    for (`$i = 0; `$i -lt `$badArgs.Count; `$i++) { Write-Host (`"BADARG[$i] null=`$(`$null -eq `$badArgs[`$i]) type=`$(`$badArgs[`$i].GetType().FullName)`") }"
+          if (!$content.Contains($badArgsAnchor)) { throw 'Missing badArgs diagnostic anchor' }
+          $content = $content.Replace($badArgsAnchor, $badArgsDebug)
           Set-Content -LiteralPath $scriptPath -Value $content -Encoding utf8
       - name: Run Windows updater unit and smoke tests
         shell: pwsh
