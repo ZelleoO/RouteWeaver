@@ -43,11 +43,13 @@ func scheduleWindowsReplacement(action, executablePath string, replacement []byt
 	if !parentInfo.IsDir() || parentInfo.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("executable parent must be a real directory")
 	}
+	if err := rejectWindowsReparsePoint(parent); err != nil { return fmt.Errorf("executable parent must not be a reparse point: %w", err) }
 	currentInfo, err := os.Lstat(absolute)
 	if err != nil { return fmt.Errorf("inspect current executable: %w", err) }
 	if !currentInfo.Mode().IsRegular() || currentInfo.Mode()&os.ModeSymlink != 0 || currentInfo.Size() < 1 || currentInfo.Size() > maxExtractedBinarySize {
 		return fmt.Errorf("current executable must be a regular non-symlink file of valid size")
 	}
+	if err := rejectWindowsReparsePoint(absolute); err != nil { return fmt.Errorf("current executable must not be a reparse point: %w", err) }
 	if len(replacement) == 0 || len(replacement) > maxExtractedBinarySize {
 		return fmt.Errorf("replacement executable has an invalid or excessive size")
 	}
@@ -65,6 +67,7 @@ func scheduleWindowsReplacement(action, executablePath string, replacement []byt
 	if !helperInfo.Mode().IsRegular() || helperInfo.Mode()&os.ModeSymlink != 0 || helperInfo.Size() < 1 || helperInfo.Size() > maxExtractedBinarySize {
 		return fmt.Errorf("Windows update helper must be a regular non-symlink executable")
 	}
+	if err := rejectWindowsReparsePoint(helperPath); err != nil { return fmt.Errorf("Windows update helper must not be a reparse point: %w", err) }
 	resultPath := absolute + ".update-result.json"
 	readyPath := absolute + ".update-ready"
 	if info, err := os.Lstat(resultPath); err == nil {
@@ -106,3 +109,13 @@ func scheduleWindowsReplacement(action, executablePath string, replacement []byt
 	return fmt.Errorf("Windows update helper did not become ready within 10 seconds")
 }
 
+
+// rejectWindowsReparsePoint checks the native Windows attribute rather than
+// relying only on os.FileMode, which does not expose every reparse-backed type.
+func rejectWindowsReparsePoint(path string) error {
+	attributes, err := syscall.GetFileAttributes(syscall.StringToUTF16Ptr(path))
+	if err != nil { return err }
+	const fileAttributeReparsePoint = 0x0400
+	if attributes&fileAttributeReparsePoint != 0 { return fmt.Errorf("reparse point is not allowed") }
+	return nil
+}
