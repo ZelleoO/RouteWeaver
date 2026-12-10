@@ -75,9 +75,19 @@ func TestSigstoreGoVerifierAcceptsGitHubSLSAV1BundleV03(t *testing.T) {
 	}
 	cert := result.Signature.Certificate
 	t.Logf("verified GitHub certificate summary: %+v", cert)
-	if cert.Issuer != githubOIDCIssuer ||
-		cert.SubjectAlternativeName != "https://github.com/actions/attest-demo/.github/workflows/build-python.yml@refs/heads/main" {
-		t.Fatalf("unexpected GitHub certificate identity: issuer=%q SAN=%q", cert.Issuer, cert.SubjectAlternativeName)
+	expected := expectedProvenance{
+		repositoryURL: "https://github.com/actions/attest-demo",
+		owner: "actions",
+		sourceRef: "refs/heads/main",
+		eventName: "workflow_dispatch",
+		assetName: "github_provenance_demo-0.0.12-py3-none-any.whl",
+		commit: "a6c23b9806c593664f68637c8f9d45dfcf98b2db",
+		digestHex: "ae57936def59bc4c75edd3a837d89bcefc6d3a5e31d55a6fa7a71624f92c3c3b",
+		repositoryID: 763287532,
+		ownerID: 44036562,
+	}
+	if err := validateVerifiedProvenance(result, expected); err != nil {
+		t.Fatalf("validate real GitHub SLSA v1 predicate and Fulcio extensions: %v", err)
 	}
 }
 
@@ -242,10 +252,10 @@ func (r ioNopCloser) Close() error { return nil }
 
 func validExpectedProvenance() expectedProvenance {
 	return expectedProvenance{
-		repository: "ZelleoO/RouteWeaver",
 		repositoryURL: "https://github.com/ZelleoO/RouteWeaver",
 		owner: "ZelleoO",
-		tag: "v1.2.3",
+		sourceRef: "refs/tags/v1.2.3",
+		eventName: "push",
 		assetName: "routeweaver-v1.2.3-linux-amd64.tar.gz",
 		commit: "0123456789abcdef0123456789abcdef01234567",
 		digestHex: strings.Repeat("a", 64),
@@ -255,8 +265,7 @@ func validExpectedProvenance() expectedProvenance {
 }
 
 func validSLSAPredicate(expected expectedProvenance) map[string]any {
-	workflowRef := "refs/tags/" + expected.tag
-	workflowURI := expected.repositoryURL + "/" + releaseWorkflow + "@" + workflowRef
+	workflowRef := expected.sourceRef
 	return map[string]any{
 		"buildDefinition": map[string]any{
 			"buildType": githubBuildType,
@@ -271,7 +280,7 @@ func validSLSAPredicate(expected expectedProvenance) map[string]any {
 				"github": map[string]any{
 					"repository_id": fmt.Sprint(expected.repositoryID),
 					"repository_owner_id": fmt.Sprint(expected.ownerID),
-					"event_name": "push",
+					"event_name": expected.eventName,
 				},
 			},
 			"resolvedDependencies": []any{
@@ -289,7 +298,7 @@ func validSLSAPredicate(expected expectedProvenance) map[string]any {
 }
 
 func validCertificateSummary(expected expectedProvenance) *certificate.Summary {
-	workflowURI := expected.repositoryURL + "/" + releaseWorkflow + "@refs/tags/" + expected.tag
+	workflowURI := expected.repositoryURL + "/" + releaseWorkflow + "@" + expected.sourceRef
 	return &certificate.Summary{
 		CertificateIssuer: "Fulcio",
 		SubjectAlternativeName: workflowURI,
@@ -297,7 +306,7 @@ func validCertificateSummary(expected expectedProvenance) *certificate.Summary {
 			Issuer: githubOIDCIssuer,
 			SourceRepositoryURI: expected.repositoryURL,
 			SourceRepositoryDigest: expected.commit,
-			SourceRepositoryRef: "refs/tags/" + expected.tag,
+			SourceRepositoryRef: expected.sourceRef,
 			SourceRepositoryIdentifier: fmt.Sprint(expected.repositoryID),
 			SourceRepositoryOwnerURI: "https://github.com/" + expected.owner,
 			SourceRepositoryOwnerIdentifier: fmt.Sprint(expected.ownerID),
@@ -306,7 +315,7 @@ func validCertificateSummary(expected expectedProvenance) *certificate.Summary {
 			BuildSignerURI: workflowURI,
 			BuildSignerDigest: expected.commit,
 			RunnerEnvironment: "github-hosted",
-			BuildTrigger: "push",
+			BuildTrigger: expected.eventName,
 		},
 	}
 }
