@@ -68,15 +68,15 @@ type githubAttestation struct {
 }
 
 type expectedProvenance struct {
-	repository  string
 	repositoryURL string
-	owner       string
-	tag         string
-	assetName   string
-	commit      string
-	digestHex   string
-	repositoryID int64
-	ownerID     int64
+	owner         string
+	sourceRef     string
+	eventName     string
+	assetName     string
+	commit        string
+	digestHex     string
+	repositoryID  int64
+	ownerID       int64
 }
 
 func verifyReleaseProvenance(ctx context.Context, client *http.Client, repository, tag, assetName string, digest []byte) error {
@@ -142,10 +142,10 @@ func verifyReleaseProvenance(ctx context.Context, client *http.Client, repositor
 	}
 
 	expected := expectedProvenance{
-		repository: repository,
 		repositoryURL: "https://github.com/" + repository,
 		owner: parts[0],
-		tag: tag,
+		sourceRef: workflowRef,
+		eventName: "push",
 		assetName: assetName,
 		commit: commit,
 		digestHex: digestHex,
@@ -496,7 +496,7 @@ func validateReleaseSubjects(subjects []provenanceSubject, expected expectedProv
 }
 
 func validateSLSAClaims(predicate map[string]any, cert *certificate.Summary, expected expectedProvenance) error {
-	workflowRef := "refs/tags/" + expected.tag
+	workflowRef := expected.sourceRef
 	workflowURI := expected.repositoryURL + "/" + releaseWorkflow + "@" + workflowRef
 
 	buildDefinition, ok := predicate["buildDefinition"].(map[string]any)
@@ -519,7 +519,7 @@ func validateSLSAClaims(predicate map[string]any, cert *certificate.Summary, exp
 	github, ok := internal["github"].(map[string]any)
 	if !ok || github["repository_id"] != strconv.FormatInt(expected.repositoryID, 10) ||
 		github["repository_owner_id"] != strconv.FormatInt(expected.ownerID, 10) ||
-		github["event_name"] != "push" {
+		github["event_name"] != expected.eventName {
 		return fmt.Errorf("SLSA GitHub repository identity or runner environment does not match")
 	}
 	dependencies, ok := buildDefinition["resolvedDependencies"].([]any)
