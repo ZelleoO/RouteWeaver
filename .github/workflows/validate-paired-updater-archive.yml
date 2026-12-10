@@ -99,6 +99,7 @@ jobs:
           			{j.Paths.CLIFailed, j.SHA256.CLIPrevious, "failed CLI snapshot"},
           			{j.Paths.HelperFailed, j.SHA256.HelperPrevious, "failed helper snapshot"},
           '@)
+          $oldCleanup = $oldCleanup -replace '(?m)^ {10}', ''
           if ($txSource.Contains($oldCleanup)) {
             $txSource = $txSource.Replace($oldCleanup, '')
             [System.IO.File]::WriteAllText($txPath, $txSource, [System.Text.UTF8Encoding]::new($false))
@@ -124,14 +125,7 @@ jobs:
           		}
           	}
           '@
-            $artifactIndex = $testSource.IndexOf($newArtifacts)
-            $verifyIndex = $testSource.IndexOf($verifyMarker, $artifactIndex)
-            if ($artifactIndex -lt 0 -or $verifyIndex -lt 0) { throw 'Could not locate rollback cleanup verification block' }
-            $testSource = $testSource.Insert($verifyIndex, $verifyRetention)
-            [System.IO.File]::WriteAllText($testPath, $testSource, [System.Text.UTF8Encoding]::new($false))
-          } elseif (-not $testSource.Contains('failed rollback snapshot was not retained and verified')) {
-            throw 'Unexpected rollback cleanup test source; refusing an ambiguous patch'
-          }
+            $verifyRetention = $verifyRetention -replace '(?m)^ {10}', ''
             $artifactIndex = $testSource.IndexOf($newArtifacts)
             $verifyIndex = $testSource.IndexOf($verifyMarker, $artifactIndex)
             if ($artifactIndex -lt 0 -or $verifyIndex -lt 0) { throw 'Could not locate rollback cleanup verification block' }
