@@ -99,6 +99,10 @@ jobs:
           $patched2 = 'if ($badHelper.HasExited) { if (Test-Path $stdout) { Get-Content $stdout }; if (Test-Path $stderr) { Get-Content $stderr }; throw "Windows helper exited before signaling readiness (exit $($badHelper.ExitCode))" }'
           if ([regex]::Matches($source, [regex]::Escape($needle2)).Count -ne 1) { throw 'Expected exactly one helper readiness failure assertion' }
           $source = $source.Replace($needle2, $patched2)
+          $needle3 = 'Copy-Item -LiteralPath $helperNew -Destination $helper -Force'
+          $patched3 = $needle3 + [Environment]::NewLine + '    Write-Host ("HELPER_PATH=" + $helper)' + [Environment]::NewLine + '    Write-Host ("HELPER_SHA256=" + (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash)' + [Environment]::NewLine + '    & $helper version' + [Environment]::NewLine + '    & $helper protocol-version' + [Environment]::NewLine + '    if ($LASTEXITCODE -ne 0) { throw "Copied protocol-v2 helper failed its version probe" }'
+          if ([regex]::Matches($source, [regex]::Escape($needle3)).Count -ne 1) { throw 'Expected exactly one protocol-v2 helper copy statement' }
+          $source = $source.Replace($needle3, $patched3)
           [System.IO.File]::WriteAllText($scriptPath, $source, [System.Text.UTF8Encoding]::new($false))
       - name: Run Windows updater unit and smoke tests
         shell: pwsh
