@@ -117,3 +117,20 @@ func TestRunRejectsTargetOutsideHelperDirectory(t *testing.T) {
 		t.Fatalf("expected helper to reject a target outside its directory, got %v", err)
 	}
 }
+
+
+func TestValidateRegularFileRejectsReparsePoint(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.exe")
+	if err := os.WriteFile(target, []byte("valid executable"), 0o700); err != nil { t.Fatal(err) }
+	link := filepath.Join(dir, "linked.exe")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("creating a Windows symlink requires privileges or Developer Mode: %v", err)
+	}
+	if err := validateRegularFile(link, false); err == nil {
+		t.Fatal("expected a reparse-point executable to be rejected")
+	}
+	if err := validateRegularFile(target, false); err != nil {
+		t.Fatalf("ordinary regular executable should be accepted: %v", err)
+	}
+}
