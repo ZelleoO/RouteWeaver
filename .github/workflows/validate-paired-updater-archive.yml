@@ -89,6 +89,47 @@ jobs:
         shell: pwsh
         run: |
           Set-Location $env:RW_ROOT
+          # Keep the verified failed CLI/helper pair after rollback for diagnostics.
+          $txPath = Join-Path $env:RW_ROOT 'cmd/routeweaver-update-helper/transaction_windows.go'
+          $txSource = [System.IO.File]::ReadAllText($txPath)
+          $oldCleanup = @'
+			// These are durable snapshots of the failed pair. Once rollback is
+			// committed and the restored pair has been verified, they are no
+			// longer needed and must not accumulate beside the installation.
+			{j.Paths.CLIFailed, j.SHA256.CLIPrevious, "failed CLI snapshot"},
+			{j.Paths.HelperFailed, j.SHA256.HelperPrevious, "failed helper snapshot"},
+'@
+          if ($txSource.Contains($oldCleanup)) {
+            $txSource = $txSource.Replace($oldCleanup, '')
+            [System.IO.File]::WriteAllText($txPath, $txSource, [System.Text.UTF8Encoding]::new($false))
+          } elseif (-not $txSource.Contains('failed helper snapshot')) {
+            Write-Host 'Rollback snapshot retention fix already applied'
+          } else {
+            throw 'Unexpected rollback cleanup source; refusing an ambiguous patch'
+          }
+          $testPath = Join-Path $env:RW_ROOT 'cmd/routeweaver-update-helper/transaction_windows_test.go'
+          $testSource = [System.IO.File]::ReadAllText($testPath)
+          $oldArtifacts = '[]string{j.Paths.CLIFailed, j.Paths.HelperFailed, j.Paths.CLIBackup, j.Paths.HelperBackup, j.Paths.CLIStage, j.Paths.HelperStage, j.Paths.HelperWorkerStage, j.Paths.HelperSelfCopy, journalPath}'
+          $newArtifacts = '[]string{j.Paths.CLIBackup, j.Paths.HelperBackup, j.Paths.CLIStage, j.Paths.HelperStage, j.Paths.HelperWorkerStage, j.Paths.HelperSelfCopy, journalPath}'
+          if ($testSource.Contains($oldArtifacts)) {
+            $testSource = $testSource.Replace($oldArtifacts, $newArtifacts)
+            $verifyMarker = 'if err := verifyCommittedPair(j, j.SHA256.CLINew, j.SHA256.HelperNew); err != nil {'
+            $verifyRetention = @'
+for _, item := range []struct{ path, digest string }{
+		{j.Paths.CLIFailed, j.SHA256.CLIPrevious},
+		{j.Paths.HelperFailed, j.SHA256.HelperPrevious},
+	} {
+		if err := verifyDigest(item.path, item.digest); err != nil {
+			t.Errorf("failed rollback snapshot was not retained and verified: %v", err)
+		}
+	}
+	'@
+            if ([regex]::Matches($testSource, [regex]::Escape($verifyMarker)).Count -ne 1) { throw 'Expected one committed-pair verification marker' }
+            $testSource = $testSource.Replace($verifyMarker, $verifyRetention + $verifyMarker)
+            [System.IO.File]::WriteAllText($testPath, $testSource, [System.Text.UTF8Encoding]::new($false))
+          } elseif (-not $testSource.Contains('failed rollback snapshot was not retained and verified')) {
+            throw 'Unexpected rollback cleanup test source; refusing an ambiguous patch'
+          }
           $scriptPath = Join-Path $env:RW_ROOT 'scripts/test_windows_updater.ps1'
           $source = [System.IO.File]::ReadAllText($scriptPath)
           Write-Host 'ROLLBACK_IMPLEMENTATION_SEARCH'
@@ -133,6 +174,11 @@ jobs:
           if ([regex]::Matches($source, [regex]::Escape($assertion)).Count -ne 1) { throw 'Expected exactly one helper-backup failure marker' }
           $source = $source.Replace($assertion, $diagnostic)
           [System.IO.File]::WriteAllText($scriptPath, $source, [System.Text.UTF8Encoding]::new($false))
+      - name: Run Windows Go test suite
+        shell: pwsh
+        run: |
+          Set-Location $env:RW_ROOT
+          go test ./...
       - name: Run Windows updater unit and smoke tests
         shell: pwsh
         run: |
@@ -143,3 +189,18 @@ jobs:
         run: |
           Set-Location $env:RW_ROOT
           .\scripts\test_windows_updater_crash_matrix.ps1
+      - name: Publish verified source snapshot to PR branch
+        if: success()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const cp = require('child_process');
+            const archive = path.join(process.env.RUNNER_TEMP, 'routeweaver-fixed.zip');
+            cp.execFileSync('powershell', ['-NoProfile', '-Command', 'Compress-Archive -Path (Join-Path $env:RUNNER_TEMP "routeweaver/RouteWeaver-release-v1.0.0-prep") -DestinationPath $env:RUNNER_TEMP/routeweaver-fixed.zip -Force']);
+            const content = fs.readFileSync(archive).toString('base64');
+            const current = await github.rest.repos.getContent({owner: context.repo.owner, repo: context.repo.repo, path: 'RouteWeaver-paired-updater-journal-integrity.zip', ref: 'feature/windows-paired-updater-v2'});
+            if (current.data.sha === undefined) throw new Error('Could not resolve current archive SHA');
+            const result = await github.rest.repos.createOrUpdateFileContents({owner: context.repo.owner, repo: context.repo.repo, path: 'RouteWeaver-paired-updater-journal-integrity.zip', message: 'fix: retain verified failed pair after rollback', content, sha: current.data.sha, branch: 'feature/windows-paired-updater-v2'});
+            core.info('Committed tested updater source archive: ' + result.data.commit.sha);
