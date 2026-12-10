@@ -5,7 +5,6 @@ package releasefeed
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -198,9 +197,6 @@ func TestPublisherOutputCanBeDownloadedAndVerifiedEndToEnd(t *testing.T) {
 	}
 	if !strings.HasSuffix(latest.ReleaseDir, result.BundleSHA256) {
 		t.Fatalf("latest pointer %q does not identify downloaded bundle %s", latest.ReleaseDir, result.BundleSHA256)
-	}
-	if output == nil {
-		t.Fatal(fmt.Errorf("publisher output was unexpectedly nil"))
 	}
 }
 
