@@ -95,7 +95,7 @@ jobs:
           $asset = "routeweaver-$env:TAG-$env:GOOS-$env:GOARCH.zip"
           $line = Get-Content SHA256SUMS | Where-Object { $_ -match "^[a-fA-F0-9]{64}  $([regex]::Escape($asset))$" }
           if (-not $line) { throw "SHA256SUMS has no exact entry for $asset" }
-          $expected = ($line -split '\\s+')[0].ToLowerInvariant()
+          $expected = ($line -split '\s+')[0].ToLowerInvariant()
           $actual = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw "SHA256 mismatch for $asset" }
           Expand-Archive -Path $asset -DestinationPath extracted
