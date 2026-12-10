@@ -80,7 +80,7 @@ jobs:
           extracted = {}
           with zipfile.ZipFile(io.BytesIO(archive)) as zf:
               for info in zf.infolist():
-                  normalized = info.filename.replace("\\\\", "/")
+                  normalized = info.filename.replace("\\", "/")
                   if normalized not in wanted:
                       continue
                   path = wanted[normalized]
@@ -93,7 +93,7 @@ jobs:
 
           for path in selected:
               encoded = base64.b64encode(extracted[path]).decode()
-              encoded = "\\n".join(encoded[i:i+60] for i in range(0, len(encoded), 60))
+              encoded = "\n".join(encoded[i:i+60] for i in range(0, len(encoded), 60))
               path_url = urllib.parse.quote(path, safe="/")
               status, existing = request("GET", f"{api}/contents/{path_url}?ref={target_branch}", allow_404=True)
               payload = {
