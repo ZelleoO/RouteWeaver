@@ -79,3 +79,26 @@ GitHub REST API поддерживает поиск attestations по subject SH
 - GitHub REST API: https://docs.github.com/en/rest/repos/attestations
 - Sigstore Go verification: https://github.com/sigstore/sigstore-go/blob/v1.4.0/docs/verification.md
 - Sigstore Go v1.4.0 module requirements: https://github.com/sigstore/sigstore-go/blob/v1.4.0/go.mod
+
+
+## Implementation research addendum — GitHub bundle transport
+
+A review of the GitHub CLI implementation revealed an important transport detail missing from the initial design: repository-attestation API responses may contain either an inline Sigstore `bundle` or a signed `bundle_url`. When `bundle_url` is used, the object is Snappy-compressed (GitHub CLI uses `github.com/klauspost/compress/snappy`) and must be decompressed before protobuf JSON parsing. The suffix `.json.sn` in the documented Azure Blob URL reflects this transport. Do not feed compressed bytes directly to `bundle.UnmarshalJSON`.
+
+Implementation requirements refined:
+
+- Prefer a valid inline `bundle` when present; if absent, fetch `bundle_url`. If both are present, verify both or reject inconsistent/multiple representations rather than silently trusting one. The GitHub CLI currently prefers the URL when present, but RouteWeaver should keep one explicit, tested rule.
+- For a fetched bundle, enforce a compressed-byte limit and a separate decompressed-byte limit before Snappy decode / protobuf JSON parsing. Do not trust content-length alone.
+- Validate the response schema and candidate count; filter by exact `predicateType=https://slsa.dev/provenance/v1` after parsing the signed DSSE payload, not solely by API query parameters.
+- The documented sample URL host `tmastaging.blob.core.windows.net` is a staging example; production URL host must be verified from live public API data before finalizing the hostname allowlist. Keep the suffix allowlist narrow to Azure Blob hostnames and never accept `example.com` merely because the REST docs use it as a placeholder.
+- GitHub CLI's transport uses Snappy decoding and parses the decompressed bytes as Sigstore protobuf JSON; its API client also follows pagination and can return inline bundles. RouteWeaver should bound pagination/candidate count and not blindly trust the CLI's broader fetch behavior.
+
+The exact workflow predicate expected from GitHub Actions build provenance is SLSA v1: `https://slsa.dev/provenance/v1`. Its workflow metadata is in `predicate.buildDefinition.externalParameters.workflow`, including `repository`, `ref`, and `path`; `resolvedDependencies` records source repository and commit. Require exact repository URL, tag ref, release workflow path and expected source commit in the verified predicate. Confirm `runDetails.builder.id` against the official GitHub Actions workflow build type documentation/sample rather than guessing a builder string.
+
+Reference implementations reviewed:
+- GitHub CLI API model and filtering: https://github.com/cli/cli/blob/43d670fd5b2717acf0f6c4069fc15ae9da4e46f9/pkg/cmd/attestation/api/attestation.go
+- GitHub CLI fetch/decompress flow: https://github.com/cli/cli/blob/43d670fd5b2717acf0f6c4069fc15ae9da4e46f9/pkg/cmd/attestation/api/client.go
+- GitHub repository attestation API: https://docs.github.com/en/rest/repos/attestations
+- GitHub Actions SLSA provenance format: https://github.com/actions/attest-build-provenance
+
+This addendum is research only; updater code remains unchanged and mandatory provenance verification remains disabled until full tests pass.
