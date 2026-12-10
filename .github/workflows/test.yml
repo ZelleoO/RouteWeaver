@@ -281,10 +281,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location \\
-            -H "Authorization: Bearer $GH_TOKEN" \\
-            -H "Accept: application/vnd.github+json" \\
-            "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" \\
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" \
             --output source.zip
           mkdir source
           unzip -q source.zip -d source
@@ -360,11 +360,11 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $output -ne "RouteWeaver $env:VERSION") { throw "Native archive CLI smoke failed: $output" }
           Push-Location $root
           try {
-            & .\\routeweaver.exe validate-config
+            & .\routeweaver.exe validate-config
             if ($LASTEXITCODE -ne 0) { throw "validate-config failed" }
-            & .\\routeweaver.exe validate-sources
+            & .\routeweaver.exe validate-sources
             if ($LASTEXITCODE -ne 0) { throw "validate-sources failed" }
-            & .\\routeweaver.exe validate-lists
+            & .\routeweaver.exe validate-lists
             if ($LASTEXITCODE -ne 0) { throw "validate-lists failed" }
           } finally { Pop-Location }
           Write-Output "PASS: native archive clean extraction and CLI smoke on $env:GOOS/$env:GOARCH"
