@@ -8,17 +8,77 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/snappy"
+	"github.com/sigstore/sigstore-go/pkg/bundle"
 	"github.com/sigstore/sigstore-go/pkg/fulcio/certificate"
+	"github.com/sigstore/sigstore-go/pkg/root"
+	"github.com/sigstore/sigstore-go/pkg/verify"
 )
 
 type provenanceTestRoundTripper func(*http.Request) (*http.Response, error)
 
 func (fn provenanceTestRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
 	return fn(request)
+}
+
+func TestSigstoreGoVerifierAcceptsUpstreamPublicGoodFixture(t *testing.T) {
+	fixtureDir := filepath.Join("testdata")
+	bundleBytes, err := os.ReadFile(filepath.Join(fixtureDir, "sigstore-public-good-bundle.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootBytes, err := os.ReadFile(filepath.Join(fixtureDir, "sigstore-public-good-root.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var signedBundle bundle.Bundle
+	if err := signedBundle.UnmarshalJSON(bundleBytes); err != nil {
+		t.Fatalf("parse upstream Sigstore bundle: %v", err)
+	}
+	trustedRoot, err := root.NewTrustedRootFromJSON(rootBytes)
+	if err != nil {
+		t.Fatalf("parse upstream Sigstore trusted root: %v", err)
+	}
+	verifier, err := verify.NewVerifier(
+		trustedRoot,
+		verify.WithSignedCertificateTimestamps(1),
+		verify.WithTransparencyLog(1),
+		verify.WithObserverTimestamps(1),
+	)
+	if err != nil {
+		t.Fatalf("initialize Sigstore verifier: %v", err)
+	}
+	digest, err := hex.DecodeString("76176ffa33808b54602c7c35de5c6e9a4deb96066dba6533f50ac234f4f1f4c6b3527515dc17c06fbe2860030f410eee69ea20079bd3a2c6f3dcf3b329b10751")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := verify.NewShortCertificateIdentity(
+		githubOIDCIssuer,
+		"",
+		"https://github.com/sigstore/sigstore-js/.github/workflows/release.yml@refs/heads/main",
+		"",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := verifier.Verify(
+		&signedBundle,
+		verify.NewPolicy(
+			verify.WithArtifactDigest("sha512", digest),
+			verify.WithCertificateIdentity(identity),
+		),
+	)
+	if err != nil {
+		t.Fatalf("verify upstream Sigstore signature, certificate, SCT, Rekor proof and observer timestamp: %v", err)
+	}
+	if result == nil || result.Statement == nil || result.Signature == nil || result.Signature.Certificate == nil {
+		t.Fatal("Sigstore verifier returned an incomplete verification result")
+	}
 }
 
 func TestValidateBundleURL(t *testing.T) {
