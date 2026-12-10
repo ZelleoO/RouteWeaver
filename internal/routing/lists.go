@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/netip"
 	"strings"
+	"unicode"
 
 	"golang.org/x/net/idna"
 )
@@ -31,18 +32,65 @@ func ReadEntries(r io.Reader) ([]string, error) {
 	return entries, nil
 }
 
-func validateALabelRoundTrip(value string) error {
-	for _, label := range strings.Split(value, ".") {
-		if !strings.HasPrefix(label, "xn--") {
-			continue
+func validateContextO(label string) error {
+	runes := []rune(label)
+	hasKatakanaMiddleDot := false
+	hasJapaneseScript := false
+	hasArabicIndic := false
+	hasExtendedArabicIndic := false
+
+	for i, character := range runes {
+		switch character {
+		case '\u00b7':
+			if i == 0 || i == len(runes)-1 || runes[i-1] != 'l' || runes[i+1] != 'l' {
+				return fmt.Errorf("U+00B7 must appear between two lowercase Latin l characters")
+			}
+		case '\u0375':
+			if i == len(runes)-1 || !unicode.In(runes[i+1], unicode.Greek) {
+				return fmt.Errorf("U+0375 must be followed by a Greek-script character")
+			}
+		case '\u05f3', '\u05f4':
+			if i == 0 || !unicode.In(runes[i-1], unicode.Hebrew) {
+				return fmt.Errorf("Hebrew punctuation must follow a Hebrew-script character")
+			}
+		case '\u30fb':
+			hasKatakanaMiddleDot = true
 		}
+
+		if character != '\u30fb' &&
+			(unicode.In(character, unicode.Han) || unicode.In(character, unicode.Hiragana) || unicode.In(character, unicode.Katakana)) {
+			hasJapaneseScript = true
+		}
+		if character >= '\u0660' && character <= '\u0669' {
+			hasArabicIndic = true
+		}
+		if character >= '\u06f0' && character <= '\u06f9' {
+			hasExtendedArabicIndic = true
+		}
+	}
+	if hasKatakanaMiddleDot && !hasJapaneseScript {
+		return fmt.Errorf("U+30FB requires a Han, Hiragana or Katakana character in the label")
+	}
+	if hasArabicIndic && hasExtendedArabicIndic {
+		return fmt.Errorf("Arabic-Indic and Extended Arabic-Indic digits cannot be mixed in one label")
+	}
+	return nil
+}
+
+func validateIDNALabels(value string) error {
+	for _, label := range strings.Split(value, ".") {
 		unicodeLabel, err := idna.Lookup.ToUnicode(label)
 		if err != nil {
-			return fmt.Errorf("invalid A-label %q: %w", label, err)
+			return fmt.Errorf("invalid IDNA label: %w", err)
 		}
-		canonical, err := idna.Lookup.ToASCII(unicodeLabel)
-		if err != nil || canonical != label {
-			return fmt.Errorf("non-canonical A-label %q", label)
+		if err := validateContextO(unicodeLabel); err != nil {
+			return err
+		}
+		if strings.HasPrefix(label, "xn--") {
+			canonical, err := idna.Lookup.ToASCII(unicodeLabel)
+			if err != nil || canonical != label {
+				return fmt.Errorf("non-canonical A-label %q", label)
+			}
 		}
 	}
 	return nil
@@ -57,7 +105,7 @@ func NormalizeDomain(input string) (string, error) {
 	if _, err := netip.ParseAddr(value); err == nil {
 		return "", fmt.Errorf("IP address %q is not a domain", input)
 	}
-	if err := validateALabelRoundTrip(value); err != nil {
+	if err := validateIDNALabels(value); err != nil {
 		return "", fmt.Errorf("invalid domain %q: %w", input, err)
 	}
 	ascii, err := idna.Lookup.ToASCII(value)

@@ -32,3 +32,35 @@ func TestNormalizeDomainRejectsNonCanonicalALabels(t *testing.T) {
 		t.Fatalf("canonical A-label was rejected: got=%q err=%v", got, err)
 	}
 }
+
+func TestNormalizeDomainEnforcesIDNAContextORules(t *testing.T) {
+	accepted := []string{
+		"l·l.example",
+		"͵α.example",
+		"א׳.example",
+		"カ・ナ.example",
+		"١٢.example",
+		"۱۲.example",
+		"xn--ll-0ea.example",
+	}
+	for _, domain := range accepted {
+		if got, err := NormalizeDomain(domain); err != nil || got == "" {
+			t.Errorf("NormalizeDomain(%q) rejected a valid ContextO label: got=%q err=%v", domain, got, err)
+		}
+	}
+
+	rejected := []string{
+		"a·b.example",
+		"͵a.example",
+		"a׳.example",
+		"a״.example",
+		"a・b.example",
+		"١۲.example",
+		"xn--ab-0ea.example",
+	}
+	for _, domain := range rejected {
+		if _, err := NormalizeDomain(domain); err == nil {
+			t.Errorf("NormalizeDomain(%q) accepted an invalid ContextO label", domain)
+		}
+	}
+}

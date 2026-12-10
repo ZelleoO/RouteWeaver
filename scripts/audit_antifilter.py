@@ -92,6 +92,11 @@ def invalid_reason(value: str) -> str:
         return "domain-too-long"
     labels = value.lower().removesuffix(".").split(".")
     for label in labels:
+        if label.startswith("xn--"):
+            try:
+                idna.decode(label, uts46=True, std3_rules=True)
+            except idna.IDNAError:
+                return "invalid-idna-label"
         if len(label) >= 4 and label[2:4] == "--" and not label.startswith("xn--"):
             return "invalid-dns-label"
         if not label or len(label) > 63 or label.startswith("-") or label.endswith("-"):
@@ -153,12 +158,11 @@ def analyze(data: bytes) -> Audit:
             invalid += 1
             reason = invalid_reason(value)
             reasons[reason] = reasons.get(reason, 0) + 1
-            if reason == "unsupported-character":
-                lowered = value.lower()
-                if all(char in "abcdefghijklmnopqrstuvwxyz0123456789-." for char in lowered):
-                    invalid_ascii_ldh += 1
-                if any(label.startswith("xn--") for label in lowered.split(".")):
-                    invalid_xn_alabels += 1
+            lowered = value.lower()
+            if all(char in "abcdefghijklmnopqrstuvwxyz0123456789-." for char in lowered):
+                invalid_ascii_ldh += 1
+            if any(label.startswith("xn--") for label in lowered.split(".")):
+                invalid_xn_alabels += 1
             if "_" in value:
                 underscore_records += 1
                 for index, label in enumerate(value.split(".")):

@@ -52,6 +52,7 @@ class AntifilterAuditTests(unittest.TestCase):
         self.assertFalse(is_domain("*.example.org"))
         self.assertFalse(is_domain("ab--cd.example"))
         self.assertEqual(invalid_reason("ab--cd.example"), "invalid-dns-label")
+        self.assertEqual(invalid_reason("xn--ab-0ea.example"), "invalid-idna-label")
         for separator in ("\x1c", "\x1d", "\x1e", "\x1f"):
             value = "bad" + separator + "name.example"
             self.assertFalse(is_domain(value))
