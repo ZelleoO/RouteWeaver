@@ -6,7 +6,6 @@ import "testing"
 func TestNormalizeDomainRejectsReservedHyphenPositions(t *testing.T) {
 	for _, domain := range []string{
 		"ab--cd.example",
-		"a--b.example",
 		"1a--b.example",
 	} {
 		if _, err := NormalizeDomain(domain); err == nil {

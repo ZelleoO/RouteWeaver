@@ -52,6 +52,10 @@ class AntifilterAuditTests(unittest.TestCase):
         self.assertFalse(is_domain("*.example.org"))
         self.assertFalse(is_domain("ab--cd.example"))
         self.assertEqual(invalid_reason("ab--cd.example"), "invalid-dns-label")
+        for separator in ("\x1c", "\x1d", "\x1e", "\x1f"):
+            value = "bad" + separator + "name.example"
+            self.assertFalse(is_domain(value))
+            self.assertEqual(invalid_reason(value), "embedded-whitespace")
 
 
     def test_live_feed_measurements_fit_bounded_skip_thresholds(self):

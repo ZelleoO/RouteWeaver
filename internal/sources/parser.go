@@ -45,6 +45,11 @@ func ParseDomainList(reader io.Reader) (ParsedList, error) {
 
 // ParseDomainListWithOptions supports explicitly bounded skipping of malformed
 // records. The default and zero-value policy is strict rejection.
+
+func isWhitespace(character rune) bool {
+	return unicode.IsSpace(character) || (character >= '\u001c' && character <= '\u001f')
+}
+
 func ParseDomainListWithOptions(reader io.Reader, options ParseOptions) (ParsedList, error) {
 	policy := options.InvalidEntries
 	if policy == "" {
@@ -69,7 +74,7 @@ func ParseDomainListWithOptions(reader io.Reader, options ParseOptions) (ParsedL
 	seen := make(map[string]struct{}, len(entries))
 	for _, item := range entries {
 		result.Stats.InputEntries++
-		if strings.IndexFunc(item.Value, unicode.IsSpace) >= 0 {
+		if strings.IndexFunc(item.Value, isWhitespace) >= 0 {
 			if policy == "reject" {
 				return ParsedList{}, fmt.Errorf("line %d: whitespace inside entry %q", item.Number, item.Value)
 			}
@@ -191,7 +196,7 @@ func readLines(reader io.Reader, allowWhitespace bool) ([]lineEntry, error) {
 		if value == "" || strings.HasPrefix(value, "#") {
 			continue
 		}
-		if !allowWhitespace && strings.IndexFunc(value, unicode.IsSpace) >= 0 {
+		if !allowWhitespace && strings.IndexFunc(value, isWhitespace) >= 0 {
 			return nil, fmt.Errorf("line %d: whitespace inside entry %q", line, value)
 		}
 		entries = append(entries, lineEntry{Number: line, Value: value})

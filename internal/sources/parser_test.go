@@ -108,6 +108,10 @@ func TestParseDomainListRejectsUnicodeWhitespace(t *testing.T) {
 		"no-break space":    "\u00a0",
 		"thin space":        "\u2009",
 		"ideographic space": "\u3000",
+		"file separator":    "\u001c",
+		"group separator":    "\u001d",
+		"record separator":   "\u001e",
+		"unit separator":     "\u001f",
 	}
 	for name, whitespace := range cases {
 		t.Run(name, func(t *testing.T) {
