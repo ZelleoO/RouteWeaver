@@ -91,6 +91,8 @@ class RoutingDataReleasePublisherTests(unittest.TestCase):
     def test_publishes_only_after_uploading_all_assets_and_verifies_not_latest(self):
         result = self.run_publisher(str(self.release_dir.relative_to(self.root)))
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.endswith("\\n"), result.stdout)
+        self.assertNotIn("\\\\n", result.stdout)
         calls = self.calls()
         self.assertEqual(len(calls), 4, calls)
         create = calls[0]
