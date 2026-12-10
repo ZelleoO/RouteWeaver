@@ -217,7 +217,6 @@ func validSLSAPredicate(expected expectedProvenance) map[string]any {
 				"github": map[string]any{
 					"repository_id": fmt.Sprint(expected.repositoryID),
 					"repository_owner_id": fmt.Sprint(expected.ownerID),
-					"runner_environment": "github-hosted",
 					"event_name": "push",
 				},
 			},
@@ -229,7 +228,7 @@ func validSLSAPredicate(expected expectedProvenance) map[string]any {
 			},
 		},
 		"runDetails": map[string]any{
-			"builder": map[string]any{"id": workflowURI},
+			"builder": map[string]any{"id": githubRunnerBuilderID},
 			"metadata": map[string]any{"invocationId": expected.repositoryURL + "/actions/runs/12345/attempts/1"},
 		},
 	}
@@ -332,7 +331,7 @@ func TestValidateSLSAClaimsRejectsMismatchedProvenance(t *testing.T) {
 			p["buildDefinition"].(map[string]any)["internalParameters"].(map[string]any)["github"].(map[string]any)["event_name"] = "workflow_dispatch"
 		}},
 		{"wrong builder", func(p map[string]any, _ *certificate.Summary) {
-			p["runDetails"].(map[string]any)["builder"].(map[string]any)["id"] = "https://github.com/attacker/workflow.yml@refs/tags/v1.2.3"
+			p["runDetails"].(map[string]any)["builder"].(map[string]any)["id"] = "https://github.com/attacker/runner"
 		}},
 		{"wrong invocation", func(p map[string]any, _ *certificate.Summary) {
 			p["runDetails"].(map[string]any)["metadata"].(map[string]any)["invocationId"] = "https://github.com/attacker/repo/actions/runs/1/attempts/1"
