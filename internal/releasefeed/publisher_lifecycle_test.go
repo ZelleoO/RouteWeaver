@@ -22,7 +22,7 @@ import sys
 
 args = sys.argv[1:]
 with open(os.environ["GH_CALL_LOG"], "a", encoding="utf-8") as log:
-    log.write(json.dumps(args) + "\\n")
+    log.write(json.dumps(args) + "\n")
 
 if args[:2] == ["release", "create"]:
     tag = args[2]
