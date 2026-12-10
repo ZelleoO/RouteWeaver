@@ -76,3 +76,75 @@ Run the Windows lifecycle suite on native Windows CI. Cross-compilation or fake 
 ## Current limitations
 
 This document is a design proposal, not implementation evidence. Until the implementation and native Windows process tests pass, self-update continues to update only `routeweaver.exe`; users must replace the full release archive manually to update the helper. No Release/tag is to be created solely to test this work, and no production deployment is authorized by this design.
+
+
+## Transaction journal contract (implementation gate)
+
+The journal is the source of truth for recovery. File presence alone is never a phase indicator. The implementation must use a versioned, strictly decoded JSON record with unknown-field rejection and bounded size.
+
+Minimum record:
+
+```json
+{
+  "schema_version": 1,
+  "protocol_version": 2,
+  "transaction_id": "random-128-bit-hex",
+  "action": "install",
+  "phase": "prepared",
+  "created_utc": "RFC3339 timestamp",
+  "paths": {
+    "cli_target": "absolute path",
+    "helper_target": "absolute path",
+    "cli_stage": "absolute path",
+    "helper_stage": "absolute path",
+    "helper_self_copy": "absolute path",
+    "cli_backup": "absolute path",
+    "helper_backup": "absolute path",
+    "cli_failed": "absolute path",
+    "helper_failed": "absolute path"
+  },
+  "sha256": {
+    "cli_new": "64 lowercase hex",
+    "helper_new": "64 lowercase hex",
+    "cli_previous": "64 lowercase hex",
+    "helper_previous": "64 lowercase hex"
+  }
+}
+```
+
+All paths must be absolute, in the same validated installation directory, and match the transaction's deterministic filename policy. A journal with a different schema/protocol version, invalid digest, duplicate/aliased path, reparse-point path, unexpected phase, or inconsistent action must fail closed and remain available for diagnosis. Do not silently delete or overwrite an unrecognized journal.
+
+### Allowed phase transitions
+
+Install:
+`prepared -> parent_exited -> helper_self_copy_verified -> backups_durable -> helper_replaced -> cli_replaced -> committed`
+
+Rollback:
+`rollback_prepared -> parent_exited -> failed_pair_durable -> helper_restored -> cli_restored -> rollback_committed`
+
+Recovery may transition only from an explicitly recognized interrupted phase to either a verified old pair or a verified new pair. It must not skip a phase based on the apparent existence of a target file. Before each destructive operation, persist and flush the intent phase; after the operation, re-open and hash the resulting file, then persist the completion phase. The journal must distinguish "intent recorded, operation outcome unknown" from "operation verified complete".
+
+### Recovery decision table
+
+| Recorded phase | Required inspection | Safe action |
+| --- | --- | --- |
+| `prepared` / `parent_exited` | Both installed files still match previous hashes | Remove only transaction-owned staging files; close as aborted |
+| `helper_self_copy_verified` | Previous installed pair intact; self-copy matches new helper hash | Continue only after revalidating all paths and both staged hashes |
+| `backups_durable` | Both backups match previous hashes | Continue helper replacement, or restore pair if any staged input is invalid |
+| `helper_replaced` | Helper target matches new helper hash; CLI target and both backups match expected hashes | Continue CLI replacement; otherwise restore helper from verified backup |
+| `cli_replaced` | Both targets match new hashes and both backups match previous hashes | Commit only after durable terminal result can be written |
+| `committed` | Both installed targets match new hashes | Treat as completed; preserve backups for explicit rollback |
+| Any mismatch / unknown phase | Preserve journal and every existing transaction artifact | Stop and require explicit operator recovery; never overwrite either target |
+
+Rollback follows the symmetric rule: preserve the currently installed pair as failed images, restore the previous helper first from a staged non-running copy, then restore the previous CLI, verifying both hashes after each operation. The only previous-image backups are not consumed during the transaction. They remain until the rollback terminal state and result are durably recorded; cleanup is a separate, idempotent step.
+
+### Durability and locking requirements
+
+- Acquire an installation-scoped exclusive lock before inspecting or creating a transaction. A second updater must refuse while a journal/lock indicates an active transaction.
+- Create journal and stage files with exclusive creation, restrictive permissions, and reparse-point checks before and after opening. Flush file contents before advancing the phase.
+- Journal replacement must be atomic on Windows using a same-directory temporary file and a write-through replacement primitive; do not assume directory `fsync` semantics from Unix apply on Windows.
+- Re-open and validate the journal after each replacement. A truncated, oversized, malformed, or replaced journal is a recovery error, not an empty transaction.
+- Result JSON is terminal evidence only. A successful result is written only after both installed images and the committed journal phase have been re-read and hash-verified.
+- Transaction-owned temporary names include the random transaction ID. Cleanup may remove only paths enumerated in the validated journal and only after their expected identity/hash has been checked.
+
+These rules refine the implementation and test acceptance criteria; they do not change the current implementation status above.
