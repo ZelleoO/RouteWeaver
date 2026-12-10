@@ -82,13 +82,18 @@ sources:
   - id: "snyfer-risk-domains"
     name: "Snyfer — risk and malicious domains"
     enabled: false
-    url: "https://raw.githubusercontent.com/snyfer-official/blocklist/main/domains.txt"
+    url: "https://raw.githubusercontent.com/snyfer-official/blocklist/main/signed.json"
     format: "domain-list"
     category: "blocked-domains"
     update_interval: "24h"
     on_error: "keep_previous"
     min_entries: 10000
     max_change_percent: 50
+    signature:
+      type: "ed25519-snyfer-exact-list"
+      public_key: "YVW2zsIyjP805yuyAXLct/s/SX7o57iGxcqYd4QTTLg="
+      max_age: "48h"
+      rollback_protection: true
     license:
       name: "CC BY 4.0 (data and documentation; explicit feed-data grant stated by maintainer)"
       url: "https://github.com/snyfer-official/blocklist#license"
