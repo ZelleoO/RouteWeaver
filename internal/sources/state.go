@@ -24,7 +24,7 @@ type SourceState struct {
 func SaveSourceState(root string, sourceID, category, format string, snapshot SavedSnapshot, parsed ParsedList) error {
 	if !safeSourceID.MatchString(sourceID) || validateParsedStats(parsed) != nil ||
 		!validStateCategory(category) || !validStateFormat(format) ||
-		!validSHA256(snapshot.Metadata.SHA256) || !validStateTimestamp(snapshot.Metadata.Downloaded) {
+		!validSHA256(snapshot.Metadata.SHA256) || !validStateTimestamp(snapshot.Metadata.Downloaded) || !validSignatureMetadata(snapshot.Metadata.Verification) {
 		return fmt.Errorf("invalid source state identity, hash or parsed data")
 	}
 	if err := validateParsedCategory(category, parsed); err != nil {
