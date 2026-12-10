@@ -237,6 +237,7 @@ func TestIngestFallbackRejectsUnsignedPreviousStateForSignedSource(t *testing.T)
 		t.Fatal(err)
 	}
 	source := signedTestSource(base64.StdEncoding.EncodeToString(make([]byte, ed25519.PublicKeySize)))
+	source.URL = "https://127.0.0.1/list.txt"
 	_, err := IngestWithFallback(t.Context(), root, source, config.SourceSettings{
 		FetchTimeout: "1s", MaxDownloadSizeMB: 1,
 	})
