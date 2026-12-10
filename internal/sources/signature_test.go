@@ -286,3 +286,25 @@ func TestIngestFallbackRejectsStateVerifiedByDifferentKey(t *testing.T) {
 		t.Fatalf("state from old signing key was used as fallback: %v", err)
 	}
 }
+
+
+func TestIngestWithFallbackUsesOnlyMatchingVerifiedState(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	source := signedTestSource(encodedKey)
+	source.URL = "https://127.0.0.1/list.txt"
+	body := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"})
+	root := t.TempDir()
+	seedSignedSourceState(t, root, source, body, now.Add(-30*time.Second))
+
+	got, err := IngestWithFallback(t.Context(), root, source, config.SourceSettings{
+		FetchTimeout: "1s", MaxDownloadSizeMB: 1,
+	})
+	if err != nil { t.Fatal(err) }
+	if !got.UsedPrevious || got.Verification == nil || got.Verification.KeySHA256 == "" || got.LastError == "" {
+		t.Fatalf("expected matching verified last-known-good fallback: %+v", got)
+	}
+	if len(got.Parsed.Domains) != 1 || got.Parsed.Domains[0] != "a.example" {
+		t.Fatalf("unexpected fallback data: %+v", got.Parsed)
+	}
+}
