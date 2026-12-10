@@ -292,7 +292,7 @@ func validateCachedSourceFreshness(source config.Source, state SourceState, now 
 		return fmt.Errorf("cached signed source timestamp is too far in the future")
 	}
 	if age > maxAge {
-		return fmt.Errorf("cached signed source is stale: age %s exceeds max_age %s", age.Round(time.Second), maxAge)
+		return fmt.Errorf("%w: age %s exceeds max_age %s", ErrCachedSourceStale, age.Round(time.Second), maxAge)
 	}
 	return nil
 }
