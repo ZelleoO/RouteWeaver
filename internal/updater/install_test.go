@@ -226,7 +226,7 @@ func TestInstallFailsClosedWhenGitHubProvenanceIsMissing(t *testing.T) {
 	commitBytes, _ := json.Marshal(githubCommitResponse{SHA: "0123456789abcdef0123456789abcdef01234567"})
 	attestationsBytes := []byte(`{"attestations":[]}`)
 	attestationURL := apiBase + "/repos/acme/RouteWeaver/attestations/sha256:" + digestHex + "?predicate_type=provenance&per_page=20"
-	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+	client := &http.Client{Transport: provenanceTestRoundTripper(func(request *http.Request) (*http.Response, error) {
 		var body []byte
 		switch request.URL.String() {
 		case apiBase + "/repos/acme/RouteWeaver/releases/latest":
