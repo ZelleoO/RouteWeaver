@@ -77,7 +77,7 @@ func validSignatureMetadata(value *SignatureMetadata) bool {
 		return true
 	}
 	return value.Type == "ed25519-snyfer-exact-list" &&
-		value.Version > 0 && validStateTimestamp(value.BuiltAt) &&
+		value.Version > 0 && validStateTimestamp(value.BuiltAt) && value.Version == value.BuiltAt.Unix() &&
 		validStateTimestamp(value.VerifiedAt) &&
 		validSHA256(value.KeySHA256) && validSHA256(value.EnvelopeSHA256) &&
 		validSHA256(value.DomainsSHA256)
