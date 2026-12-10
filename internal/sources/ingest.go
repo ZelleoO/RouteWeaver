@@ -221,6 +221,9 @@ func IngestWithFallback(ctx context.Context, root string, source config.Source, 
 	if err := ValidateSourceStateTrust(source, previous); err != nil {
 		return IngestResult{}, fmt.Errorf("source %q failed and cached state trust does not match configuration: %w", source.ID, err)
 	}
+	if err := validateCachedSourceFreshness(source, previous, time.Now().UTC()); err != nil {
+		return IngestResult{}, fmt.Errorf("source %q failed and cached state is not fresh enough for fallback: %w", source.ID, err)
+	}
 	if previous.Category != source.Category || previous.Format != source.Format {
 		return IngestResult{}, fmt.Errorf("source %q failed and previous state category/format no longer matches configuration", source.ID)
 	}
@@ -263,4 +266,33 @@ func firstDomainExamples(singleLabel, publicSuffixes []string, limit int) []stri
 		}
 	}
 	return out
+}
+
+
+// validateCachedSourceFreshness prevents keep_previous from silently extending
+// the trust window of a signed feed beyond the max_age accepted at ingestion.
+// The freshness limit applies to the publisher's signed BuiltAt timestamp,
+// not the local download or verification timestamp.
+func validateCachedSourceFreshness(source config.Source, state SourceState, now time.Time) error {
+	if source.Signature == nil {
+		return nil
+	}
+	if state.Verification == nil {
+		return fmt.Errorf("signed source has no cached verification metadata")
+	}
+	maxAge, err := time.ParseDuration(source.Signature.MaxAge)
+	if err != nil || maxAge <= 0 || maxAge > 30*24*time.Hour {
+		return fmt.Errorf("invalid signature max_age")
+	}
+	if now.IsZero() {
+		return fmt.Errorf("fallback verification clock is required")
+	}
+	age := now.UTC().Sub(state.Verification.BuiltAt)
+	if age < -5*time.Minute {
+		return fmt.Errorf("cached signed source timestamp is too far in the future")
+	}
+	if age > maxAge {
+		return fmt.Errorf("cached signed source is stale: age %s exceeds max_age %s", age.Round(time.Second), maxAge)
+	}
+	return nil
 }
