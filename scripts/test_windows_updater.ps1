@@ -56,7 +56,39 @@ try {
     $failedCopy = Join-Path $root "failed.exe"
     Copy-Item -LiteralPath "$target.failed" -Destination $failedCopy
     if ((& $failedCopy --version) -ne "new") { throw "Rollback did not preserve the replaced executable image" }
+
     if (Test-Path -LiteralPath $backup) { throw "Rollback did not consume previous-version backup" }
+
+    # Exercise the actual RouteWeaver CLI rollback command in a separate process,
+    # not only the updater package through the test-only parent executable.
+    $cliOld = Join-Path $root "routeweaver-cli-old.exe"
+    $cliNew = Join-Path $root "routeweaver-cli-new.exe"
+    $cliTarget = Join-Path $root "routeweaver-cli.exe"
+    $cliBackup = "$cliTarget.previous"
+    $cliResult = "$cliTarget.update-result.json"
+    & go build -trimpath -ldflags "-X main.version=cli-old" -o $cliOld ./cmd/routeweaver
+    if ($LASTEXITCODE -ne 0) { throw "Could not build old RouteWeaver CLI executable" }
+    & go build -trimpath -ldflags "-X main.version=cli-new" -o $cliNew ./cmd/routeweaver
+    if ($LASTEXITCODE -ne 0) { throw "Could not build new RouteWeaver CLI executable" }
+    Copy-Item -LiteralPath $cliNew -Destination $cliTarget
+    Copy-Item -LiteralPath $helperSource -Destination (Join-Path $root "routeweaver-update-helper.exe")
+    Copy-Item -LiteralPath $cliOld -Destination $cliBackup
+
+    $cliProcess = Start-Process -FilePath $cliTarget -ArgumentList "rollback-self-update" -PassThru -Wait
+    if ($cliProcess.ExitCode -ne 0) { throw "Actual RouteWeaver CLI rollback command failed with exit code $($cliProcess.ExitCode)" }
+    $cliDeadline = (Get-Date).AddSeconds(30)
+    while (!(Test-Path -LiteralPath $cliResult) -and (Get-Date) -lt $cliDeadline) { Start-Sleep -Milliseconds 100 }
+    if (!(Test-Path -LiteralPath $cliResult)) { throw "Actual RouteWeaver CLI rollback did not produce a helper result" }
+    $cliStatus = Get-Content -LiteralPath $cliResult -Raw | ConvertFrom-Json
+    if ($cliStatus.status -ne "success" -or $cliStatus.action -ne "rollback") {
+        throw "Actual RouteWeaver CLI rollback helper reported failure: $($cliStatus | ConvertTo-Json -Compress)"
+    }
+    if ((& $cliTarget version) -ne "RouteWeaver cli-old") { throw "Actual RouteWeaver CLI rollback did not restore the previous CLI executable" }
+    $cliFailed = Join-Path $root "routeweaver-cli-failed.exe"
+    Copy-Item -LiteralPath "$cliTarget.failed" -Destination $cliFailed
+    if ((& $cliFailed version) -ne "RouteWeaver cli-new") { throw "Actual RouteWeaver CLI rollback did not preserve the replaced CLI executable" }
+    if (Test-Path -LiteralPath $cliBackup) { throw "Actual RouteWeaver CLI rollback did not consume the previous-version backup" }
+    Write-Host "PASS: actual RouteWeaver CLI rollback-self-update command restored the previous executable through the helper process"
     Write-Host "PASS: production updater.Rollback restored old executable and preserved failed version"
 }
 finally {
