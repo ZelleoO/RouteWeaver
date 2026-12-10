@@ -479,3 +479,34 @@ The same read-only audit job parsed the live Antifilter domain feed with the pro
 - Input entries: 1,904,724; unique: 1,901,686; duplicates: 1,169; rejected: 1,869 (0.0981%), within the audit's parser rejection caps.
 - Domain-scope indicators: 8 single-label entries, 7 public-suffix entries, 195,576 child entries already covered by an ancestor rule across 10 parent rules. Domain names are intentionally suppressed from CI output.
 - This is technical parser/quality evidence only. Broad-rule findings require review, and no explicit public redistribution/commercial permission was established. Antifilter remains read-only and unapproved; do not activate or mirror it in public routing-data Releases.
+
+## Signed-source ingestion hardening — 2026-12-10
+
+Snyfer remains a disabled candidate, but its source contract now uses the upstream signed envelope endpoint signed.json instead of the unsigned derived domains.txt. The candidate pins the Ed25519 public key observed in the upstream publisher's scripts/sync.mjs, sets max_age: 48h, and requires rollback protection. This does not enable the feed or change the production source registry.
+
+### Verification order and failure behavior
+
+1. Download the bounded HTTPS response.
+2. Decode only the signed envelope structure needed to reconstruct the publisher's signed message.
+3. Verify Ed25519 using the pinned 32-byte public key and the publisher's exact message format (version, builtAt, domain count and SHA-256 of JSON-encoded domains).
+4. Only after signature verification, validate canonical domain spelling and strict sort/uniqueness.
+5. Check freshness (48h maximum, 5-minute future-clock tolerance) and the persisted version/key baseline.
+6. Only after all signature and rollback checks pass, save the original signed envelope as an immutable raw snapshot and pass the derived newline list to the existing parser and quality checks.
+
+A bad signature, malformed envelope, unsupported algorithm, stale/future timestamp, version rollback, same-version content change, unsigned prior baseline or signing-key change returns an error before a new raw snapshot is saved and before the list parser sees domain entries. on_error: keep_previous may reuse only a prior state carrying verified metadata for the same signature type and same pinned-key fingerprint. It cannot fall back to an unsigned state or a state signed by a different key.
+
+### Persisted evidence and rollback semantics
+
+Snapshot metadata and last-known-good source state now retain signature type, publisher version, signed builtAt, local verifiedAt, SHA-256 fingerprint of the pinned public key, raw signed-envelope SHA-256 and derived domains SHA-256. The raw snapshot remains the original signed JSON envelope; derived list data is not substituted for the signed artifact.
+
+- Lower version than the stored verified state: rejected.
+- Same version and identical signed-envelope hash: accepted (normal unchanged refresh).
+- Same version with a different signed-envelope hash: rejected.
+- Higher version with the same pinned key and a fresh valid signature: accepted.
+- Key rotation or migration from an unsigned baseline: rejected pending an operator-reviewed trust-baseline reset.
+
+Threat-model limitation: this is persistent local anti-rollback protection relative to RouteWeaver's last-known-good state file. It is not tamper-proof against a local administrator or attacker who can restore/replace the state directory. A stronger local-adversary guarantee would require a separately protected monotonic store or a TUF-style trusted metadata chain. Do not describe the current check as hardware-backed anti-rollback.
+
+### Test coverage added
+
+Unit tests cover valid signatures; altered payloads; wrong keys; malformed/truncated/trailing JSON; unknown fields; stale and future timestamps; unsorted, duplicate and non-canonical domains; rollback; same-version mutation; key rotation; persistence of verification evidence; and rejection of unsigned/different-key cached fallback. Candidate configuration schema tests cover malformed keys, unsupported algorithms, excessive max age, disabled rollback protection and incompatible feed format.
