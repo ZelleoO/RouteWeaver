@@ -45,6 +45,7 @@ func TestGitHubSLSAV1BundleAgainstLiveGitHubTUF(t *testing.T) {
 	expected := expectedProvenance{
 		repositoryURL: "https://github.com/actions/attest-demo",
 		owner: "actions",
+		workflowPath: ".github/workflows/build-python.yml",
 		sourceRef: "refs/heads/main",
 		eventName: "workflow_dispatch",
 		assetName: "github_provenance_demo-0.0.12-py3-none-any.whl",
@@ -53,7 +54,7 @@ func TestGitHubSLSAV1BundleAgainstLiveGitHubTUF(t *testing.T) {
 		repositoryID: 763287532,
 		ownerID: 44036562,
 	}
-	workflowIdentity := expected.repositoryURL + "/" + releaseWorkflow + "@" + expected.sourceRef
+	workflowIdentity := expected.repositoryURL + "/" + expected.workflowPath + "@" + expected.sourceRef
 	identity, err := verify.NewShortCertificateIdentity(githubOIDCIssuer, "", workflowIdentity, "")
 	if err != nil {
 		t.Fatal(err)
