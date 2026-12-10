@@ -85,6 +85,40 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           Expand-Archive -LiteralPath (Join-Path $env:RUNNER_TEMP "routeweaver.zip") -DestinationPath $dest -Force
           "RW_ROOT=$(Join-Path $dest 'RouteWeaver-release-v1.0.0-prep')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Correct legacy-helper fixture in Windows E2E harness
+        shell: pwsh
+        run: |
+          $scriptPath = Join-Path $env:RW_ROOT "scripts/test_windows_updater.ps1"
+          $content = Get-Content -LiteralPath $scriptPath -Raw
+          $before = @'
+              # Negative process-level test: a staged binary with a wrong digest must
+              # never replace the target or create/consume the rollback backup.
+              $badStage = Join-Path $root "bad-digest-stage.exe"
+'@
+          $after = @'
+              # Exercise protocol-v2 validation; the legacy fixture exits 2 on update requests.
+              Copy-Item -LiteralPath $helperNew -Destination $helper -Force
+              # Negative process-level test: a staged binary with a wrong digest must
+              # never replace the target or create/consume the rollback backup.
+              $badStage = Join-Path $root "bad-digest-stage.exe"
+'@
+          if (!$content.Contains($before)) { throw "Expected invalid-digest test block was not found" }
+          $content = $content.Replace($before, $after)
+          $restoreBefore = @'
+              if (Test-Path -LiteralPath $result) { Remove-Item -LiteralPath $result -Force }
+
+              $stage = Join-Path $root "install-stage.exe"
+'@
+          $restoreAfter = @'
+              if (Test-Path -LiteralPath $result) { Remove-Item -LiteralPath $result -Force }
+              # Restore legacy fixture so paired install tests v1 -> v2.
+              Copy-Item -LiteralPath $helperOld -Destination $helper -Force
+
+              $stage = Join-Path $root "install-stage.exe"
+'@
+          if (!$content.Contains($restoreBefore)) { throw "Expected helper restore point was not found" }
+          $content = $content.Replace($restoreBefore, $restoreAfter)
+          Set-Content -LiteralPath $scriptPath -Value $content -Encoding utf8
       - name: Run Windows updater unit and smoke tests
         shell: pwsh
         run: |
