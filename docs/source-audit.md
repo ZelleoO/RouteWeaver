@@ -470,7 +470,7 @@ Read-only CI job [48509442561](https://github.com/ZelleoO/RouteWeaver/actions/ru
 - Upstream `stats.json` version, timestamp, count and both checksums matched the signed envelope. Upstream metadata states CC-BY-4.0 and includes attribution; README separately states CC BY 4.0 for data/documentation and commercial reuse with attribution.
 - RouteWeaver production parser: input 20,005; unique 20,005; duplicates 0; rejected 0. Domain-scope indicators: single-label 0, public suffix 0, parent-covered child entries 0.
 - Important limitation: the signed envelope carries only a global `builtAt`; it has no per-domain observation timestamps. Per-domain staleness and false-positive rates cannot be established from this feed. It is a threat/risk-domain list, not an RKN or foreign-geoblock feed.
-- The audit verifies the upstream signature in CI only. RouteWeaver's generic runtime fetcher does not yet verify this signature during ingestion. Keep `snyfer-risk-domains` disabled until runtime signature enforcement or a verified ingestion path, stale-entry/false-positive review and explicit source-policy approval are complete. No feed data was copied into the repository or Release artifacts.
+- At the initial audit checkpoint, signature verification existed only in CI. The subsequent signed-ingestion implementation now verifies Ed25519 before snapshot retention or parser access, persists signature evidence, and enforces a same-key monotonic version baseline. Keep `snyfer-risk-domains` disabled pending per-domain freshness/false-positive review and explicit source-policy approval. No feed data was copied into the repository or Release artifacts.
 
 ### Antifilter — parser and domain-scope indicators
 
