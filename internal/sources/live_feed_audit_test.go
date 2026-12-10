@@ -2,12 +2,9 @@ package sources
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"sort"
@@ -16,8 +13,6 @@ import (
 	"time"
 
 	"golang.org/x/net/publicsuffix"
-
-	"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
 
 type parentCoverage struct {
@@ -200,44 +195,17 @@ func TestSnyferLiveFeedAudit(t *testing.T) {
 	if envelope.Version <= 0 || len(envelope.Domains) < 10_000 || len(envelope.Domains) > 200_000 {
 		t.Fatalf("Snyfer signed envelope has unexpected version/count: version=%d count=%d", envelope.Version, len(envelope.Domains))
 	}
-	builtAt, err := time.Parse(time.RFC3339Nano, envelope.BuiltAt)
+	verifiedDomains, verification, err := VerifySnyferSignedFeed(
+		signedResponse.Body, publicKeyBase64, maxAge, signedResponse.DownloadedAt,
+	)
 	if err != nil {
-		t.Fatalf("parse Snyfer builtAt timestamp: %v", err)
+		t.Fatalf("production signed-source verifier rejected live Snyfer feed: %v", err)
 	}
-	age := time.Since(builtAt)
-	if age < -5*time.Minute || age > maxAge {
-		t.Fatalf("Snyfer signed snapshot is outside freshness window: age=%s max=%s", age, maxAge)
+	if verification.Version != envelope.Version || len(strings.Split(strings.TrimSpace(string(verifiedDomains)), "\n")) != len(envelope.Domains) {
+		t.Fatal("production verifier metadata or derived domain count does not match the envelope")
 	}
-
-	for i, domain := range envelope.Domains {
-		normalized, normalizeErr := routing.NormalizeDomain(domain)
-		if normalizeErr != nil || normalized != domain {
-			t.Fatalf("Snyfer signed feed contains a non-canonical domain at index %d", i)
-		}
-		if i > 0 && envelope.Domains[i-1] >= domain {
-			t.Fatalf("Snyfer domains are not strictly sorted and unique at index %d", i)
-		}
-	}
-
-	publicKey, err := base64.StdEncoding.DecodeString(publicKeyBase64)
-	if err != nil || len(publicKey) != ed25519.PublicKeySize {
-		t.Fatal("pinned Snyfer Ed25519 public key is invalid")
-	}
-	signature, err := base64.RawURLEncoding.DecodeString(envelope.Signature)
-	if err != nil || len(signature) != ed25519.SignatureSize ||
-		base64.RawURLEncoding.EncodeToString(signature) != envelope.Signature {
-		t.Fatal("Snyfer signature is not canonical base64url Ed25519")
-	}
-	domainsJSON, err := json.Marshal(envelope.Domains)
-	if err != nil {
-		t.Fatalf("canonicalize Snyfer domain array: %v", err)
-	}
-	domainsDigest := sha256.Sum256(domainsJSON)
-	message := fmt.Sprintf("snyfer-exact-list|v=%d|builtAt=%s|count=%d|sha256=%s",
-		envelope.Version, envelope.BuiltAt, len(envelope.Domains), hex.EncodeToString(domainsDigest[:]))
-	if !ed25519.Verify(ed25519.PublicKey(publicKey), []byte(message), signature) {
-		t.Fatal("Snyfer Ed25519 signature verification failed")
-	}
+	t.Logf("Production Ed25519 verifier passed: version=%d builtAt=%s key_sha256=%s",
+		verification.Version, verification.BuiltAt.Format(time.RFC3339), verification.KeySHA256)
 
 	statsResponse, err := FetchHTTPS(ctx, statsURL, FetchOptions{Timeout: 30 * time.Second, MaxBytes: 1 << 20})
 	if err != nil {
