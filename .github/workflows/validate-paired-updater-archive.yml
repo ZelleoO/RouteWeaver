@@ -99,7 +99,7 @@ jobs:
           if (!$content.Contains($needle2)) { throw "Missing paired-upgrade fixture anchor" }
           $content = $content.Replace($needle2, $insert2)
           $badArgsAnchor = '    $badArgs = @("install", [string]$waiter.Id, $target, $badStage, $backup, $result, $ready, ("0" * 64))'
-          $badArgsDebug = $badArgsAnchor + "`r`n    for (`$i = 0; `$i -lt `$badArgs.Count; `$i++) { Write-Host (`"BADARG[$i] null=`$(`$null -eq `$badArgs[`$i]) type=`$(`$badArgs[`$i].GetType().FullName)`") }"
+          $badArgsDebug = $badArgsAnchor + "`r`n    Write-Host ('BADVARS waiter={0} target={1} badStage={2} backup={3} result={4} ready={5}' -f `$waiter.Id, `$target, `$badStage, `$backup, `$result, `$ready)"
           if (!$content.Contains($badArgsAnchor)) { throw 'Missing badArgs diagnostic anchor' }
           $content = $content.Replace($badArgsAnchor, $badArgsDebug)
           Set-Content -LiteralPath $scriptPath -Value $content -Encoding utf8
