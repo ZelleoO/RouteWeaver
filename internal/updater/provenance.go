@@ -510,7 +510,7 @@ func validateSLSAClaims(predicate map[string]any, cert *certificate.Summary, exp
 	github, ok := internal["github"].(map[string]any)
 	if !ok || github["repository_id"] != strconv.FormatInt(expected.repositoryID, 10) ||
 		github["repository_owner_id"] != strconv.FormatInt(expected.ownerID, 10) ||
-		github["runner_environment"] != "github-hosted" {
+		github["runner_environment"] != "github-hosted" || github["event_name"] != "push" {
 		return fmt.Errorf("SLSA GitHub repository identity or runner environment does not match")
 	}
 	dependencies, ok := buildDefinition["resolvedDependencies"].([]any)
