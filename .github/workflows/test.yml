@@ -213,7 +213,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7.1.0
         with:
-          go-version: "1.23.x"
+          go-version: "1.27.4"
       - name: Test macOS executable update and rollback
         run: go test ./internal/updater -run "TestBuiltCLIBinaryCanBeUpdatedAndRolledBackByCLI|TestInstallVerifiesArchiveAndKeepsPreviousBinaryForRollback" -count=1 -v
   antifilter-read-only-audit:
