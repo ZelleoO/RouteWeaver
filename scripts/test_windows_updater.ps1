@@ -42,6 +42,43 @@ try {
         if (Test-Path -LiteralPath $ready) { throw "Helper did not remove its readiness marker" }
     }
 
+    # Negative process-level test: a staged binary with a wrong digest must
+    # never replace the target or create/consume the rollback backup.
+    $badStage = Join-Path $root "bad-digest-stage.exe"
+    Copy-Item -LiteralPath $newParent -Destination $badStage
+    $waiter = Start-Process -FilePath $env:ComSpec -ArgumentList '/c','ping -n 6 127.0.0.1 > nul' -PassThru
+    $badArgs = @("install", [string]$waiter.Id, $target, $badStage, $backup, $result, $ready, ("0" * 64))
+    $badQuoted = ($badArgs | ForEach-Object { '"' + $_.Replace('"','""') + '"' }) -join " "
+    $badHelper = $null
+    try {
+        $badHelper = Start-Process -FilePath $helper -ArgumentList $badQuoted -PassThru
+        $readyDeadline = (Get-Date).AddSeconds(10)
+        while (!(Test-Path -LiteralPath $ready) -and (Get-Date) -lt $readyDeadline) {
+            if ($badHelper.HasExited) { throw "Windows helper exited before signaling readiness (exit $($badHelper.ExitCode))" }
+            Start-Sleep -Milliseconds 50
+        }
+        if (!(Test-Path -LiteralPath $ready)) { throw "Windows helper did not signal readiness for invalid-digest test" }
+        $waiter.WaitForExit()
+        $badHelper.WaitForExit()
+        if ($badHelper.ExitCode -eq 0) { throw "Windows helper accepted a staged binary with an invalid SHA-256" }
+        if (!(Test-Path -LiteralPath $result)) { throw "Windows helper did not report invalid-digest failure" }
+        $badStatus = Get-Content -LiteralPath $result -Raw | ConvertFrom-Json
+        if ($badStatus.status -ne "error" -or $badStatus.action -ne "install" -or $badStatus.error -notmatch "SHA-256") {
+            throw "Unexpected invalid-digest helper result: $($badStatus | ConvertTo-Json -Compress)"
+        }
+        if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $oldParent -Algorithm SHA256).Hash) {
+            throw "Invalid-digest update modified the current executable"
+        }
+        if (Test-Path -LiteralPath $backup) { throw "Invalid-digest update created a rollback backup before validation" }
+        if (Test-Path -LiteralPath $ready) { throw "Invalid-digest helper did not remove its readiness marker" }
+        Write-Host "PASS: helper process rejected a staged binary with a mismatched SHA-256 without changing target or backup"
+    }
+    finally {
+        if ($badHelper -and !$badHelper.HasExited) { Stop-Process -Id $badHelper.Id -Force -ErrorAction SilentlyContinue }
+        if ($waiter -and !$waiter.HasExited) { Stop-Process -Id $waiter.Id -Force -ErrorAction SilentlyContinue }
+    }
+    if (Test-Path -LiteralPath $result) { Remove-Item -LiteralPath $result -Force }
+
     $stage = Join-Path $root "install-stage.exe"
     Copy-Item -LiteralPath $newParent -Destination $stage
     Invoke-ParentUpdater "install" $stage
