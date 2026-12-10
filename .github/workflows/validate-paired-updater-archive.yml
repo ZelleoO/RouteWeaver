@@ -96,6 +96,8 @@ jobs:
           $lines = Get-Content -LiteralPath $tx
           Write-Host 'TRANSACTION_ROLLBACK_SOURCE'
           for ($n=490; $n -lt [Math]::Min(640,$lines.Length); $n++) { Write-Host ('{0}: {1}' -f ($n+1),$lines[$n]) }
+          Write-Host 'ENSURE_BACKUP_SOURCE'
+          for ($n=160; $n -lt [Math]::Min(260,$lines.Length); $n++) { Write-Host ('{0}: {1}' -f ($n+1),$lines[$n]) }
           Get-ChildItem -LiteralPath $env:RW_ROOT -Recurse -File -Include *.go,*.ps1 | Select-String -Pattern 'rollback_committed|routeweaver-failed-|failed-.*\.exe' -Context 3,5 | ForEach-Object { Write-Host $_.Path; Write-Host $_.Line; $_.Context.PreContext | ForEach-Object { Write-Host $_ }; $_.Context.PostContext | ForEach-Object { Write-Host $_ } }
           Get-ChildItem -LiteralPath $env:RW_ROOT -Recurse -File -Include *.go | Select-String -Pattern 'CLIFailed|HelperFailed|func .*Rollback|rollback' -Context 2,8 | ForEach-Object { Write-Host ('SOURCE=' + $_.Path + ':' + $_.LineNumber); $_.Context.PreContext | ForEach-Object { Write-Host $_ }; Write-Host $_.Line; $_.Context.PostContext | ForEach-Object { Write-Host $_ } }
           $needle = '$badHelper = Start-Process -FilePath $helper -ArgumentList $badQuoted -PassThru'
