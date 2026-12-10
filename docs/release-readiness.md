@@ -140,3 +140,14 @@ The macOS updater lifecycle job repeatedly remained queued/cancelled before runn
 Оставшиеся release blockers: production RKN/foreign-geoblock feeds с доказанными правами; production `config/sources.yaml`; реальный routing-data Release lifecycle; настоящие RouteWeaver-tagged prerelease assets и tag-specific provenance acceptance; clean-machine install/update/rollback; external DIRECT/VPN egress, DNS leak, QUIC/HTTP3 и VPN outage acceptance; DNS upstream/IPOnDemand; расширенная deployment matrix; release artifact/secrets hygiene.
 
 PR #1 остаётся открытым, не слитым. Не создавать tag/Release, не активировать feeds и не выполнять production deployment до закрытия оставшихся gates.
+
+
+## Native archive clean-install acceptance — 2026-12-10, HEAD 9b6e3bb
+
+- [Go Test push run 48508238385](https://github.com/ZelleoO/RouteWeaver/actions/runs/48508238385) completed SUCCESS on exact HEAD 9b6e3bb62a7d5cc8106250a836c8fbf2bfd2d35d006bf6d3637c1476542ae4b2.
+- The new native archive matrix built a release-shaped archive on the target runner, extracted it into a fresh directory, checked the CLI, docs/config/license/notice files and ran version, validate-config, validate-sources, and validate-lists. Native smoke passed on Linux amd64/arm64, Windows amd64/arm64 and macOS Intel amd64.
+- Native updater lifecycle tests passed on Linux, Windows and macOS Intel. The Windows suite also exercises the separate updater helper and locked-executable update/rollback path. macOS Intel native tests cover built CLI update/rollback and archive install/backup/rollback.
+- Native macOS ARM64 was attempted using both macos-26 and macos-15 labels, but GitHub did not assign a runner. The ARM64 native matrix job was removed to prevent CI from remaining indefinitely queued. Darwin/arm64 remains cross-built and packaging-smoke-tested; native Apple Silicon execution remains unverified. This is an infrastructure coverage limitation, not a code test failure.
+- [3x-ui isolated E2E run 48508245800](https://github.com/ZelleoO/RouteWeaver/actions/runs/48508245800) completed SUCCESS on the same HEAD: pinned 3x-ui 3.12.0 + Xray-core 26.11.9, disposable panel API, guarded apply, active routing assertions and negative rollback.
+- Scope boundary: these tests prove native archive construction, clean extraction, CLI startup/validation and updater lifecycle against controlled test releases. They do not prove install/update from a real published RouteWeaver Release, tag-specific SLSA attestation acceptance for an actual RouteWeaver tag, or external network egress/DNS/QUIC behavior. Those gates remain open.
+- No stable tag/Release, merge to main, feed activation or production deployment was performed.
