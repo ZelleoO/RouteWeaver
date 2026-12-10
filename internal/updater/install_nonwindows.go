@@ -4,7 +4,7 @@ package updater
 
 import "fmt"
 
-func scheduleWindowsInstall(string, []byte) error {
+func scheduleWindowsInstall(string, []byte, []byte) error {
 	return fmt.Errorf("Windows self-update helper is unavailable on this platform")
 }
 
