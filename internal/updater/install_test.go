@@ -179,7 +179,7 @@ func TestBuiltCLIBinaryCanBeUpdatedAndRolledBackByCLI(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	archive := makeCLIArchive(t, "v1.2.0", runtime.GOOS, runtime.GOARCH, "routeweaver", newBinary)
 	client := installTestClientForPlatform(t, "v1.2.0", runtime.GOOS, runtime.GOARCH, archive, nil, "")
-	if err := Install(context.Background(), "acme/RouteWeaver", "v1.1.0", executable, runtime.GOOS, runtime.GOARCH, client); err != nil { t.Fatalf("install new CLI binary: %v", err) }
+	if err := installWithTestProvenance(context.Background(), "acme/RouteWeaver", "v1.1.0", executable, runtime.GOOS, runtime.GOARCH, client); err != nil { t.Fatalf("install new CLI binary: %v", err) }
 	versionOutput, err := exec.Command(executable, "version").CombinedOutput()
 	if err != nil { t.Fatalf("run updated CLI: %v\n%s", err, versionOutput) }
 	if strings.TrimSpace(string(versionOutput)) != "RouteWeaver v1.2.0" { t.Fatalf("updated CLI reported %q", versionOutput) }
@@ -200,7 +200,7 @@ func TestInstallVerifiesArchiveAndKeepsPreviousBinaryForRollback(t *testing.T) {
 	if err:=os.WriteFile(executable,oldBinary,0o755); err!=nil { t.Fatal(err) }
 	archive:=makeCLIArchive(t,tag,"linux","amd64","routeweaver",newBinary)
 	client:=installTestClient(t,tag,archive,nil,"")
-	if err:=Install(context.Background(),"acme/RouteWeaver","1.1.0",executable,"linux","amd64",client); err!=nil { t.Fatalf("Install failed: %v",err) }
+	if err:=installWithTestProvenance(context.Background(),"acme/RouteWeaver","1.1.0",executable,"linux","amd64",client); err!=nil { t.Fatalf("Install failed: %v",err) }
 	got,err:=os.ReadFile(executable); if err!=nil { t.Fatal(err) }
 	if !bytes.Equal(got,newBinary) { t.Fatalf("installed binary = %q, want %q",got,newBinary) }
 	backup,err:=os.ReadFile(executable+".previous"); if err!=nil { t.Fatalf("previous binary backup missing: %v",err) }
@@ -217,7 +217,7 @@ func TestInstallChecksumMismatchLeavesExecutableUntouched(t *testing.T) {
 	if err:=os.WriteFile(executable,oldBinary,0o755); err!=nil { t.Fatal(err) }
 	archive:=makeCLIArchive(t,"v1.2.0","linux","amd64","routeweaver",[]byte("untrusted-new-binary"))
 	client:=installTestClient(t,"v1.2.0",archive,nil,strings.Repeat("0",64))
-	err:=Install(context.Background(),"acme/RouteWeaver","1.1.0",executable,"linux","amd64",client)
+	err:=installWithTestProvenance(context.Background(),"acme/RouteWeaver","1.1.0",executable,"linux","amd64",client)
 	if err==nil || !strings.Contains(err.Error(),"checksum") { t.Fatalf("expected checksum error, got %v",err) }
 	got,readErr:=os.ReadFile(executable); if readErr!=nil { t.Fatal(readErr) }
 	if !bytes.Equal(got,oldBinary) { t.Fatalf("executable changed after checksum failure: %q",got) }
@@ -229,7 +229,7 @@ func TestInstallRejectsExistingBackupInsteadOfOverwritingIt(t *testing.T) {
 	if err:=os.WriteFile(executable,[]byte("current"),0o755); err!=nil { t.Fatal(err) }
 	if err:=os.WriteFile(executable+".previous",[]byte("older-backup"),0o600); err!=nil { t.Fatal(err) }
 	archive:=makeCLIArchive(t,"v1.2.0","linux","amd64","routeweaver",[]byte("new"))
-	err:=Install(context.Background(),"acme/RouteWeaver","1.1.0",executable,"linux","amd64",installTestClient(t,"v1.2.0",archive,nil,""))
+	err:=installWithTestProvenance(context.Background(),"acme/RouteWeaver","1.1.0",executable,"linux","amd64",installTestClient(t,"v1.2.0",archive,nil,""))
 	if err==nil || !strings.Contains(err.Error(),"backup") { t.Fatalf("expected existing backup refusal, got %v",err) }
 	got,_:=os.ReadFile(executable+".previous")
 	if string(got)!="older-backup" { t.Fatalf("existing backup was overwritten: %q",got) }
@@ -241,7 +241,7 @@ func TestInstallWindowsVerifiesZIPBeforeHelperHandoff(t *testing.T) {
 	oldBinary := []byte("windows-binary")
 	if err := os.WriteFile(executable, oldBinary, 0o755); err != nil { t.Fatal(err) }
 	archive := makeWindowsCLIArchive(t, tag, "amd64", "routeweaver-"+tag+"-windows-amd64/routeweaver.exe", 0o755, []byte("new-windows-binary"))
-	err := Install(context.Background(), "acme/RouteWeaver", "1.1.0", executable, "windows", "amd64", installWindowsTestClient(t, tag, archive))
+	err := installWithTestProvenance(context.Background(), "acme/RouteWeaver", "1.1.0", executable, "windows", "amd64", installWindowsTestClient(t, tag, archive))
 	if err == nil { t.Fatal("expected helper handoff to be unavailable in this test process") }
 	if runtime.GOOS == "windows" {
 		if !strings.Contains(err.Error(), "helper is missing") { t.Fatalf("expected missing helper error after ZIP verification, got %v", err) }
@@ -262,7 +262,7 @@ func TestInstallRejectsArchivePathTraversal(t *testing.T) {
 	if err:=tw.Close(); err!=nil { t.Fatal(err) }; if err:=gz.Close(); err!=nil { t.Fatal(err) }
 	executable:=filepath.Join(t.TempDir(),"routeweaver")
 	if err:=os.WriteFile(executable,[]byte("current"),0o755); err!=nil { t.Fatal(err) }
-	err:=Install(context.Background(),"acme/RouteWeaver","1.1.0",executable,"linux","amd64",installTestClient(t,"v1.2.0",compressed.Bytes(),nil,""))
+	err:=installWithTestProvenance(context.Background(),"acme/RouteWeaver","1.1.0",executable,"linux","amd64",installTestClient(t,"v1.2.0",compressed.Bytes(),nil,""))
 	if err==nil { t.Fatal("expected archive traversal rejection") }
 	if _,err:=os.Lstat(filepath.Join(filepath.Dir(executable),"routeweaver")); err!=nil { t.Fatalf("current executable disappeared: %v",err) }
 }
@@ -355,4 +355,10 @@ func TestRollbackRejectsSymlinkBackupWithoutChangingExecutable(t *testing.T) {
 	if string(got) != "current-binary" {
 		t.Fatalf("executable changed after rejected rollback: %q", got)
 	}
+}
+
+
+func installWithTestProvenance(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client) error {
+	return InstallWithVerifier(ctx, repository, currentVersion, executablePath, goos, goarch, client,
+		func(context.Context, *http.Client, string, string, string, []byte) error { return nil })
 }
