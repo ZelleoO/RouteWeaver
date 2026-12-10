@@ -429,3 +429,29 @@ The Roskomnadzor operator portal [398-fz.rkn.gov.ru/tooperators](https://398-fz.
 - Antifilter remains read-only audit only; its service-level permission to copy/derive lists is still insufficiently explicit for RouteWeaver's public third-party Release mirrors and commercial-use policy.
 - Empty/incomplete production categories remain preferable to publishing data with unclear rights or broad shared-CDN ranges.
 - Next evidence required: written maintainer confirmation covering raw-data redistribution, derived GeoSite/GeoIP artifacts, public GitHub Release mirrors, commercial use (if applicable), and exact upstream components.
+
+## Проверка источников с явной лицензией на данные — 2026-12-10
+
+### Snyfer Blocklist — допущен только в disabled candidates
+
+Проверены актуальные README, LICENSE и stats.json репозитория [snyfer-official/blocklist](https://github.com/snyfer-official/blocklist):
+
+- Проверенный upstream commit: `adcff8d3ccf054e4b7d23caf227e38b1cb7dac5f` (2026-12-10).
+- README прямо указывает: **Data and documentation — CC BY 4.0**, коммерческое повторное использование разрешено при атрибуции Snyfer, ссылке на лицензию и уведомлении об изменениях. Scripts/tests/workflow отдельно лицензированы MIT.
+- LICENSE — Creative Commons Attribution 4.0 International. Это явное data-specific заявление владельца репозитория, а не вывод из лицензии кода.
+- `stats.json` на момент проверки: 20,005 доменов; sourceUpdatedAt `2026-12-10T03:13:15.651Z`; SHA-256 `domains.txt` = `f845a5fdce2db1e38f3738bd163b9e61da16a066e70f6ff1b8ba4cc7db2a1159`; license `CC-BY-4.0`.
+- Семантика: домены, отмеченные Snyfer как рискованные по trust score <40, regulatory warning, positive blacklist detection или verdict `dangerous`. Это threat/risk feed, **не** список блокировок РКН и **не** foreign-geoblock feed.
+- README предупреждает, что включение автоматическое, ручного approval и публичного site report для каждой записи нет, старые/inactive записи автоматически не удаляются, возможны false positives. Поэтому лицензия подтверждена, но качество/точность и политика удаления устаревших записей требуют отдельной оценки.
+- Upstream workflow проверяет Ed25519-подписанный source и публикует производные `domains.txt`; RouteWeaver Fetcher пока не проверяет подпись Snyfer для plain-text feed. Этот риск должен быть явно принят или закрыт отдельной проверкой до production use.
+
+Добавлен как выключенный кандидат `snyfer-risk-domains` в `config/sources.candidates.yaml` с `redistribution_allowed: true`, `commercial_use_allowed: true`, `share_alike: false`, явным evidence scope `feed-data` и attribution. **Он не включён в рабочий registry и не считается production-approved:** необходимо завершить quality review, false-positive/stale-entry policy и решить вопрос проверки upstream signature. Не смешивать его в одну неразличимую выборку с RKN blocked domains; source provenance должен сохраняться в manifest.
+
+### Ruarxive russia-blocked — лицензия есть, но кандидат не подходит v1
+
+Публичная документация [ruarxive russia-blocked](https://ruarxive.org/kb/instruments/ruarxive-tools/russia-blocked) заявляет CC BY 4.0 для материалов и данных и описывает ежемесячный мониторинг примерно 2,250 значимых российских государственных сайтов. Метрика фиксирует сайты, которые не открываются из-за рубежа, но доступны из России; причины включают geo-blocking, DDoS/WAF и TLS/другие ограничения. Это обратная семантика относительно RKN-blocked list и ограниченный госдоменный реестр, а не общий список для Force VPN/Force Direct пользователей в РФ.
+
+Дополнительно исходный [infoculture/govdomains](https://github.com/infoculture/govdomains) README указывает для материалов Creative Commons Attribution-ShareAlike 3.0. Поэтому нельзя автоматически считать, что весь derived dataset можно распространять под CC BY 4.0 без отдельного подтверждения прав на upstream material; ShareAlike также конфликтует с текущим v1 requirement `share_alike: false`. В candidate registry не добавлять.
+
+### Вывод
+
+Snyfer — первый найденный кандидат с явным заявлением CC BY 4.0 именно на данные и коммерческое повторное использование, но это отдельный security-risk feed, а не замена недостающим RKN/геоблок данным. Он оставлен disabled до quality/signature review. Ruarxive исключён из v1 из-за несовпадения семантики и ShareAlike upstream. Остальные проверенные RKN/geo-block кандидаты по-прежнему не имеют достаточного доказательства прав на публичную перепубликацию. Рабочий `config/sources.yaml` и production routing-data Release не создавались.
