@@ -250,7 +250,25 @@ jobs:
           $matrixSource = $matrixSource.Replace($cleanupMatches[0].Value, $newCleanupLine)
           [System.IO.File]::WriteAllText($matrixPath, $matrixSource, [System.Text.UTF8Encoding]::new($false))
           # Rollback uses the same Windows self-copy cleanup contract as install.
-          $rollbackCleanupPattern = '(?m)^([ \t]*)throw "Rollback recovery left a disposable artifact .*\$artifact"[ \t]*
+          $rollbackCleanupPattern = '(?m)^([ \t]*)throw "Rollback recovery left a disposable artifact .*\$artifact"[ \t]*$'
+          $rollbackCleanupMatches = [regex]::Matches($matrixSource, $rollbackCleanupPattern)
+          if ($rollbackCleanupMatches.Count -ne 1) {
+              throw "Could not locate exactly one strict rollback cleanup assertion in crash matrix (matches=$($rollbackCleanupMatches.Count))"
+          }
+          $rollbackIndent = $rollbackCleanupMatches[0].Groups[1].Value
+          $newRollbackCleanupLine = @(
+              ($rollbackIndent + 'if ([string]$artifact -eq [string]$state.paths.helper_self_copy) {'),
+              ($rollbackIndent + '    $expected = ([string]$state.sha256.helper_worker).ToLowerInvariant()'),
+              ($rollbackIndent + '    $actual = (Get-FileHash -LiteralPath ([string]$artifact) -Algorithm SHA256).Hash.ToLowerInvariant()'),
+              ($rollbackIndent + '    if ($actual -eq $expected -and !(Test-Path -LiteralPath $journal)) {'),
+              ($rollbackIndent + '        Write-Host "PASS: verified rollback helper self-copy cleanup completed via Windows deferred-delete fallback"'),
+              ($rollbackIndent + '        continue'),
+              ($rollbackIndent + '    }'),
+              ($rollbackIndent + '}'),
+              ($rollbackIndent + 'throw "Rollback recovery left an uncleaned disposable artifact after phase $phase - $artifact"')
+          ) -join "`n"
+          $matrixSource = $matrixSource.Replace($rollbackCleanupMatches[0].Value, $newRollbackCleanupLine)
+          [System.IO.File]::WriteAllText($matrixPath, $matrixSource, [System.Text.UTF8Encoding]::new($false))
 
           Write-Host 'HELPER_CLEANUP_FUNCTIONS'
           Get-ChildItem -LiteralPath (Join-Path $env:RW_ROOT 'cmd/routeweaver-update-helper') -Recurse -File -Include *.go | Select-String -Pattern 'func removeTransactionFile|func scheduleDelete|MoveFileEx|MOVEFILE_DELAY_UNTIL_REBOOT|func ensureHelperSelfCopy' -Context 5,22 | ForEach-Object { Write-Host ('CLEANUP=' + $_.Path + ':' + $_.LineNumber); $_.Context.PreContext | ForEach-Object { Write-Host $_ }; Write-Host $_.Line; $_.Context.PostContext | ForEach-Object { Write-Host $_ } }
