@@ -257,6 +257,25 @@ jobs:
           }
           $rollbackIndent = $rollbackCleanupMatches[0].Groups[1].Value
           $newRollbackCleanupLine = @(
+              # Rollback intentionally retains the failed CLI/helper pair as forensic
+              # recovery artifacts. Accept only the exact journal-declared paths and
+              # SHA-256 digests, and only after the transaction journal is gone.
+              ($rollbackIndent + 'if ([string]$artifact -eq [string]$state.paths.cli_failed) {'),
+              ($rollbackIndent + '    $expected = ([string]$state.sha256.cli_new).ToLowerInvariant()'),
+              ($rollbackIndent + '    $actual = (Get-FileHash -LiteralPath ([string]$artifact) -Algorithm SHA256).Hash.ToLowerInvariant()'),
+              ($rollbackIndent + '    if ($actual -eq $expected -and !(Test-Path -LiteralPath $journal)) {'),
+              ($rollbackIndent + '        Write-Host "PASS: verified failed CLI snapshot retained after rollback"'),
+              ($rollbackIndent + '        continue'),
+              ($rollbackIndent + '    }'),
+              ($rollbackIndent + '}'),
+              ($rollbackIndent + 'if ([string]$artifact -eq [string]$state.paths.helper_failed) {'),
+              ($rollbackIndent + '    $expected = ([string]$state.sha256.helper_new).ToLowerInvariant()'),
+              ($rollbackIndent + '    $actual = (Get-FileHash -LiteralPath ([string]$artifact) -Algorithm SHA256).Hash.ToLowerInvariant()'),
+              ($rollbackIndent + '    if ($actual -eq $expected -and !(Test-Path -LiteralPath $journal)) {'),
+              ($rollbackIndent + '        Write-Host "PASS: verified failed helper snapshot retained after rollback"'),
+              ($rollbackIndent + '        continue'),
+              ($rollbackIndent + '    }'),
+              ($rollbackIndent + '}'),
               ($rollbackIndent + 'if ([string]$artifact -eq [string]$state.paths.helper_self_copy) {'),
               ($rollbackIndent + '    $expected = ([string]$state.sha256.helper_worker).ToLowerInvariant()'),
               ($rollbackIndent + '    $actual = (Get-FileHash -LiteralPath ([string]$artifact) -Algorithm SHA256).Hash.ToLowerInvariant()'),
