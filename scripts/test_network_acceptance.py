@@ -29,6 +29,11 @@ if "--noproxy" not in args or args[args.index("--noproxy") + 1] != "*":
 
 if os.environ.get("FAKE_VPN_URL") and os.environ["FAKE_VPN_URL"] in args:
     raise SystemExit(int(os.environ.get("FAKE_VPN_EXIT", "7")))
+if "--http3-only" in args or "--doh-url" in args or "https://api.ipify.org" in args:
+    if "--ipv4" not in args:
+        raise SystemExit("IPv4 acceptance probe must explicitly force IPv4")
+if "--ipv6" in args and "--ipv4" in args:
+    raise SystemExit("IPv6 acceptance probe cannot force IPv4")
 if "--doh-url" in args:
     print(os.environ.get("FAKE_DOH_IP", "198.51.100.10"))
     raise SystemExit(int(os.environ.get("FAKE_DOH_EXIT", "0")))
@@ -53,6 +58,8 @@ import sys
 args = sys.argv[1:]
 if "-6" in args:
     value = os.environ.get("FAKE_DNS_IPV6", "2001:db8::10")
+elif "-4" not in args:
+    raise SystemExit("IPv4 DNS acceptance probe must explicitly force IPv4")
 elif "+tcp" in args:
     value = os.environ.get("FAKE_DNS_TCP_IP", "198.51.100.10")
 else:
