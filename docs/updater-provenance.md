@@ -1,6 +1,6 @@
 # Проверка происхождения CLI при self-update
 
-Статус: проектирование; автоматическая проверка provenance в self-updater ещё не реализована.
+Статус: реализовано в рабочей ветке `release/v1.0.0-prep`; обязательная проверка включена в production self-update. Полная проверка RouteWeaver-tagged prerelease остаётся release acceptance gate до появления разрешённого prerelease.
 
 ## Текущее состояние публикации
 
