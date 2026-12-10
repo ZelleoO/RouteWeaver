@@ -132,6 +132,10 @@ class NetworkAcceptanceTests(unittest.TestCase):
         result = self.run_script(FAKE_QUIC_IP="203.0.113.20")
         self.assert_rejected(result, "QUIC egress does not match")
 
+    def test_rejects_invalid_probe_timeout(self):
+        result = self.run_script(NETWORK_PROBE_TIMEOUT_SECONDS="0")
+        self.assert_rejected(result, "NETWORK_PROBE_TIMEOUT_SECONDS must be an integer")
+
     def test_accepts_vpn_outage_connection_refused_or_timeout(self):
         for exit_code in (7, 28):
             with self.subTest(exit_code=exit_code):
