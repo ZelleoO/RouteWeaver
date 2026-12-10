@@ -147,7 +147,11 @@ func TestWindowsSelfUpdateAndRollbackProcessLifecycle(t *testing.T) {
 	}
 	build("v1.1.0", oldBinary, "./cmd/routeweaver")
 	build("v1.2.0", newBinary, "./cmd/routeweaver")
-	build("v1.2.0", helper, "./cmd/routeweaver-update-helper")
+	helperBuild := exec.Command("go", "build", "-trimpath", "-o", helper, "./cmd/routeweaver-update-helper")
+	helperBuild.Dir = repoRoot
+	if data, err := helperBuild.CombinedOutput(); err != nil {
+		t.Fatalf("build Windows update helper: %v\\n%s", err, data)
+	}
 
 	oldBytes, err := os.ReadFile(oldBinary)
 	if err != nil {
