@@ -37,7 +37,7 @@ func (snyferExactListVerifier) ValidatePayload(metadata SignatureMetadata, rawSH
 	if metadata.EnvelopeSHA256 != rawSHA256 || len(parsed.Prefixes) != 0 {
 		return false
 	}
-	digest := sha256.Sum256([]byte(strings.Join(parsed.Domains, "\\n") + "\\n"))
+	digest := sha256.Sum256([]byte(strings.Join(parsed.Domains, "\n") + "\n"))
 	return hex.EncodeToString(digest[:]) == metadata.DomainsSHA256
 }
 
