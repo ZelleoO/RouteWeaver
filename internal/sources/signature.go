@@ -32,6 +32,17 @@ type snyferSignedEnvelope struct {
 	Signature string   `json:"sig"`
 }
 
+// SignatureKeyFingerprint returns the stable SHA-256 fingerprint of a configured
+// base64-encoded Ed25519 public key.
+func SignatureKeyFingerprint(publicKeyBase64 string) (string, error) {
+	publicKey, err := base64.StdEncoding.DecodeString(publicKeyBase64)
+	if err != nil || len(publicKey) != ed25519.PublicKeySize {
+		return "", fmt.Errorf("invalid pinned Ed25519 public key")
+	}
+	digest := sha256.Sum256(publicKey)
+	return hex.EncodeToString(digest[:]), nil
+}
+
 // VerifySnyferSignedFeed verifies the upstream Ed25519 envelope before returning
 // any domain data to the parser. The signed message format is defined by the
 // upstream Snyfer publisher: version, builtAt, count and SHA-256 of JSON domains.
