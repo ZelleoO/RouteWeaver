@@ -27,7 +27,7 @@
 - [x] CLI self-update для Linux/macOS: HTTPS download, asset size checks, SHA256SUMS verification, безопасное извлечение ожидаемого бинарного файла, atomic replacement и сохранение предыдущей версии.
 - [x] Windows self-update через отдельный `routeweaver-update-helper.exe`: readiness handshake, ожидание завершения родительского процесса, staged SHA-256 verification, backup и failed-version preservation.
 - [x] Linux CLI executable lifecycle: обновление собранного бинарника из synthetic Release fixture, запуск новой версии и rollback отдельной командой CLI.
-- [x] Windows production updater lifecycle E2E: `updater.Install` и `updater.Rollback` заменяют реально запущенный/заблокированный executable.
+- [x] Windows updater lifecycle E2E: production install/rollback implementation replaces a running/locked executable; deterministic tests inject a test-only provenance verifier because no RouteWeaver public Release exists yet.
 - [x] Synthetic routing-data Release lifecycle: реальный publisher script → fake GitHub CLI → production downloader → repeat update → corrupted update rejected with LKG preserved.
 - [x] Unit tests updater: успешная установка/rollback, checksum mismatch, duplicate/missing checksum, path traversal, symlink/special archive entries, symlink executable, сохранение существующего backup и platform guards.
 
@@ -42,12 +42,22 @@
 - [ ] Проверить clean install и обновление/rollback на реальных опубликованных prerelease archives и чистых Linux/macOS/Windows системах.
 - [x] Реализовать отдельный Windows self-update helper и проверить production updater.Install/updater.Rollback lifecycle на реально запущенном executable.
 - [x] Release workflow публикует GitHub build provenance attestations для архивов и SHA256SUMS и проверяет их перед публикацией; SemVer tags с prerelease suffix автоматически публикуются как GitHub Pre-release.
-- [ ] Добавить самостоятельную проверку attestation в CLI updater: сейчас updater проверяет SHA256SUMS из того же Release, но не проверяет provenance bundle автоматически.
+- [x] Реализовать самостоятельную проверку GitHub build provenance в CLI updater: exact archive SHA-256, GitHub-specific TUF trust root, RFC 3161 signed timestamp, exact GitHub OIDC workflow identity, SLSA v1 repository/ref/commit/builder/run claims; missing or invalid provenance fails closed.
+- [ ] Завершить CI acceptance для GitHub TUF integration test и повторно получить зелёные Linux/Windows/macOS/3x-ui jobs на одном commit.
+- [ ] Выполнить полный self-update acceptance на будущем явно разрешённом RouteWeaver prerelease Release с реальной tag-specific attestation; не создавать tag/Release только ради теста.
 - [ ] Закрыть production-интеграцию Xray/3x-ui: расширить deployment matrix, проверить реальные DIRECT/VPN egress, DNS, DNS leaks и QUIC; сохранить безопасный отказ при несовместимых unmanaged rules.
 - [x] Реализовать ограниченный Xray DNS policy/config generation: UDP/TCP/DoH upstream, inboundTag routing через DIRECT/VPN, явный guard существующего DNS block и fail-closed system-DNS fallback. DoT не поддерживается Xray-core 26.11.9, DoQ local mode обходит routing; оба режима исключены из v1. 3x-ui preview fail-closed для DNS-enabled fragments.
 - [ ] Проверить доступность публичных DNS upstream, DNS leaks, реальный QUIC handshake и внешнее поведение IPOnDemand. DoQ intentionally unsupported in routed DNS policy.
 - [ ] Проверить отсутствие секретов, непроверенных сторонних данных и файлов рабочего состояния в Release.
 - [ ] Только после прохождения обязательных критериев создать стабильный тег v1.0.0.
+
+## Self-update provenance — implementation checkpoint
+
+- Minimum Go version is now 1.27.0 because `sigstore-go v1.4.0` requires it; CI and release builders use Go 1.27.4.
+- The GitHub Actions bundle trust domain is not the Sigstore public-good Rekor domain. RouteWeaver uses GitHub's dedicated TUF mirror `https://tuf-repo.github.com`, the embedded GitHub bootstrap root, the current trusted-root target and RFC 3161 signed timestamps.
+- GitHub bundle v0.3/SLSA v1 claims are checked against the exact repository, tag/ref, source commit, release workflow path, builder, event and Fulcio certificate extensions. Multi-subject bundles are supported while requiring exactly one matching asset name+digest.
+- A separate integration-tagged CI test fetches the live GitHub TUF trusted root and verifies an upstream GitHub SLSA v1 bundle. It is not a RouteWeaver Release.
+- The self-update implementation is fail-closed. No stable Release, tag or production deployment has been created.
 
 ## Текущие ограничения
 
@@ -55,7 +65,7 @@
 - Реальный routing-data Release ещё не опубликован. Publisher/downloader прошли воспроизводимый synthetic lifecycle, включая repeat update и LKG recovery, но production bundle на разрешённых feeds ещё не проверен.
 - Windows self-update поддерживается через helper; helper должен находиться рядом с CLI. Старые установки без helper требуют однократного ручного обновления полным каталогом. Linux, Windows и macOS updater lifecycle E2E прошли на PR head d6dfa7c.
 - Реальные опубликованные prerelease CLI archives и clean-machine install/update/rollback ещё не проверены. Post-publish smoke workflow создан, но ещё не запускался: в репозитории пока нет prerelease CLI Release.
-- SHA256SUMS загружается с того же GitHub Release, что и архив; это не подпись издателя и не независимая attestation.
+- SHA256SUMS по-прежнему загружается с того же GitHub Release и сам по себе не является подписью издателя. Updater дополнительно проверяет отдельную GitHub build provenance attestation для фактически скачанного архива; реальный RouteWeaver prerelease ещё не опубликован и не проверен.
 - RouteWeaver генерирует optional Xray DNS block для UDP/TCP/DoH и маршрутизирует встроенный Xray DNS resolver через выбранный outbound. DoT не поддерживается закреплённым Xray-core, DoQ local mode обходит routing; оба исключены из v1. Это не перехватывает автоматически все DNS-запросы приложений. 3x-ui preview/apply отклоняет DNS-enabled fragments, чтобы не потерять DNS настройки молча.
 - Обычный Xray guarded activation ограничен Linux/systemd. Не закрыты другие init systems/OS, отдельные service user/group сценарии, backup systemd unit и Xray binary, а также полные DNS/QUIC/egress проверки.
 - 3x-ui apply остаётся экспериментальным: E2E подтверждён только на 3x-ui 3.12.0 + Xray-core 26.11.9. API не предоставляет compare-and-swap; неизвестные/unmanaged rules нельзя автоматически удалять или переписывать.
@@ -85,7 +95,7 @@ Pre-publish native-smoke и post-publish release-smoke ещё не выполн�
 - Production feeds не допущены: Antifilter parser технически проходит malformed-entry budget, но domain-scope quality gate выявил 8 single-label и 7 PSL boundary rules. Feed остаётся REVIEW REQUIRED и выключен. Ни один владелец источника не подтвердил публичную перепубликацию данных.
 - Рабочий `config/sources.yaml` и реальный production routing-data Release не созданы. Synthetic publisher → downloader → repeat update → corrupted update/LKG recovery lifecycle проверяется CI, но не заменяет production bundle на разрешённых feeds.
 - Реальные опубликованные prerelease CLI archives и clean-machine install/update/rollback на Linux/macOS/Windows ещё не проверены. Post-publish smoke workflow ожидает первый prerelease.
-- CLI updater проверяет SHA256SUMS из того же Release, но самостоятельно не проверяет build provenance attestation. Ручная проверка через `gh attestation verify` документирована.
+- CLI updater now implements standalone GitHub provenance verification with GitHub TUF and RFC 3161 timestamps. The current CI must still prove the live TUF bootstrap/rotation path; the complete updater acceptance against a RouteWeaver-produced tag-specific attestation awaits an explicitly authorized prerelease.
 - DNS policy/config generation ограничена UDP/TCP/DoH upstream для встроенного Xray resolver. DoT не поддерживается pinned Xray-core 26.11.9; DoQ `quic+local` обходит routing и исключён. Это не перехватывает автоматически все DNS-запросы приложений.
 - Реальные DIRECT/VPN egress, public IP, DNS leak, QUIC/HTTP3 handshake и VPN-outage fail-closed проверки требуют контролируемой инфраструктуры и пока не выполнены.
 - Обычный Xray guarded activation ограничен Linux/systemd. Не закрыты другие init systems/OS, service user/group, backup unit/binary и полная traffic matrix.
