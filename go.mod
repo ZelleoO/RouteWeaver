@@ -1,10 +1,12 @@
 module github.com/ZelleoO/RouteWeaver
 
-go 1.23
+go 1.27.0
 
 require (
-	golang.org/x/net v0.35.0
+	github.com/klauspost/compress v1.20.5
+	github.com/sigstore/sigstore-go v1.4.0
+	golang.org/x/net v0.61.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
-require golang.org/x/text v0.22.0 // indirect
+require golang.org/x/text v0.43.0 // indirect
