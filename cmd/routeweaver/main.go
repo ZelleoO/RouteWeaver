@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -137,18 +138,9 @@ func main() {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
-		if err := updater.Install(ctx, repository, version, executable, runtime.GOOS, runtime.GOARCH, nil); err != nil {
-			if errors.Is(err, updater.ErrAlreadyLatest) {
-				fmt.Printf("RouteWeaver %s is already up to date.\n", version)
-				return
-			}
-			if errors.Is(err, updater.ErrUpdateScheduled) {
-				fmt.Printf("Windows update staged. The helper will replace the executable after this process exits. Restart RouteWeaver and inspect %s.update-result.json if needed.\n", executable)
-				return
-			}
+		if err := runSelfUpdate(ctx, repository, version, executable, runtime.GOOS, runtime.GOARCH, nil, os.Stdout); err != nil {
 			fail(err)
 		}
-		fmt.Printf("RouteWeaver updated to the latest stable release. Previous binary retained at %s.previous\n", executable)
 	case "rollback-self-update":
 		if len(os.Args) != 2 {
 			usage()
@@ -158,14 +150,9 @@ func main() {
 		if err != nil {
 			fail(fmt.Errorf("locate current RouteWeaver executable: %w", err))
 		}
-		if err := updater.Rollback(executable); err != nil {
-			if errors.Is(err, updater.ErrUpdateScheduled) {
-				fmt.Printf("Windows rollback staged. The helper will restore the previous executable after this process exits. Current binary will be retained at %s.failed.\n", executable)
-				return
-			}
+		if err := runRollbackSelfUpdate(executable, os.Stdout); err != nil {
 			fail(err)
 		}
-		fmt.Println("Previous RouteWeaver binary restored.")
 	case "download-data":
 		repository, root, err := parseDownloadArgs(os.Args[2:])
 		if err != nil {
@@ -470,6 +457,34 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+}
+
+func runSelfUpdate(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client, output io.Writer) error {
+	if err := updater.Install(ctx, repository, currentVersion, executablePath, goos, goarch, client); err != nil {
+		if errors.Is(err, updater.ErrAlreadyLatest) {
+			_, writeErr := fmt.Fprintf(output, "RouteWeaver %s is already up to date.\\n", currentVersion)
+			return writeErr
+		}
+		if errors.Is(err, updater.ErrUpdateScheduled) {
+			_, writeErr := fmt.Fprintf(output, "Windows update staged. The helper will replace the executable after this process exits. Restart RouteWeaver and inspect %s.update-result.json if needed.\\n", executablePath)
+			return writeErr
+		}
+		return err
+	}
+	_, err := fmt.Fprintf(output, "RouteWeaver updated to the latest stable release. Previous binary retained at %s.previous\\n", executablePath)
+	return err
+}
+
+func runRollbackSelfUpdate(executablePath string, output io.Writer) error {
+	if err := updater.Rollback(executablePath); err != nil {
+		if errors.Is(err, updater.ErrUpdateScheduled) {
+			_, writeErr := fmt.Fprintf(output, "Windows rollback staged. The helper will restore the previous executable after this process exits. Current binary will be retained at %s.failed.\\n", executablePath)
+			return writeErr
+		}
+		return err
+	}
+	_, err := fmt.Fprintln(output, "Previous RouteWeaver binary restored.")
+	return err
 }
 
 func parsePolicyPath(args []string) (string, error) {
