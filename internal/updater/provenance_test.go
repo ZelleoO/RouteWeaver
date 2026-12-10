@@ -36,6 +36,7 @@ func TestValidateBundleURL(t *testing.T) {
 		"https://a.b.blob.core.windows.net/a?sig=x",
 		"https://tmastaging.blob.core.windows.net/a",
 		"https://tmastaging.blob.core.windows.net/a?sig=x#fragment",
+		"https://tmastaging.blob.core.windows.net/a?sig=x#",
 		"https://tmastaging.blob.core.windows.net.evil.example/a?sig=x",
 	} {
 		t.Run(raw, func(t *testing.T) {
