@@ -76,6 +76,10 @@ if [[ -n "${EXPECTED_EGRESS_IPV6:-}" ]]; then
 fi
 
 if [[ -n "${VPN_OUTAGE_PROBE_URL:-}" ]]; then
+  if [[ "$VPN_OUTAGE_PROBE_URL" != https://* ]]; then
+    echo "FAIL: VPN_OUTAGE_PROBE_URL must use HTTPS" >&2
+    exit 2
+  fi
   echo
   echo "== VPN outage fail-closed probe =="
   timeout_seconds="${VPN_OUTAGE_TIMEOUT_SECONDS:-10}"
