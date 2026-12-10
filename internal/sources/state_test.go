@@ -218,3 +218,74 @@ func TestValidateSourceTrustTransition(t *testing.T) {
 		})
 	}
 }
+
+
+func TestValidateSourceStateTrustMatchesBuildConfiguration(t *testing.T) {
+	_, _, publicKey := newSnyferTestKeys(t)
+	fingerprint, err := SignatureKeyFingerprint(publicKey)
+	if err != nil { t.Fatal(err) }
+	_, _, otherPublicKey := newSnyferTestKeys(t)
+
+	unsignedSource := config.Source{ID: "feed-trust"}
+	unsignedState := SourceState{SourceID: "feed-trust"}
+	if err := ValidateSourceStateTrust(unsignedSource, unsignedState); err != nil {
+		t.Fatalf("unsigned source/state should match: %v", err)
+	}
+
+	signedSource := config.Source{
+		ID: "feed-trust",
+		Signature: &config.SourceSignature{
+			Type: "ed25519-snyfer-exact-list", PublicKey: publicKey,
+			MaxAge: "48h", RollbackProtection: true,
+		},
+	}
+	signedState := SourceState{
+		SourceID: "feed-trust",
+		Verification: &SignatureMetadata{
+			Type: "ed25519-snyfer-exact-list", KeySHA256: fingerprint,
+		},
+	}
+	if err := ValidateSourceStateTrust(signedSource, signedState); err != nil {
+		t.Fatalf("matching signed source/state should pass: %v", err)
+	}
+
+	tests := []struct {
+		name string
+		source config.Source
+		state SourceState
+	}{
+		{"unsigned config with signed state", unsignedSource, signedState},
+		{"signed config with unsigned state", signedSource, unsignedState},
+		{"signed config with different key", func() config.Source {
+			s := signedSource
+			s.Signature = &config.SourceSignature{
+				Type: "ed25519-snyfer-exact-list", PublicKey: otherPublicKey,
+				MaxAge: "48h", RollbackProtection: true,
+			}
+			return s
+		}(), signedState},
+		{"signed config without rollback protection", func() config.Source {
+			s := signedSource
+			s.Signature = &config.SourceSignature{
+				Type: "ed25519-snyfer-exact-list", PublicKey: publicKey,
+				MaxAge: "48h", RollbackProtection: false,
+			}
+			return s
+		}(), signedState},
+		{"different signature type", func() config.Source {
+			s := signedSource
+			s.Signature = &config.SourceSignature{
+				Type: "ed25519-other", PublicKey: publicKey,
+				MaxAge: "48h", RollbackProtection: true,
+			}
+			return s
+		}(), signedState},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if err := ValidateSourceStateTrust(test.source, test.state); err == nil {
+				t.Fatal("mismatched source/state trust configuration was accepted")
+			}
+		})
+	}
+}
