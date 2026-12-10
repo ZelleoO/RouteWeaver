@@ -68,32 +68,25 @@ func ingestFetchedSource(root string, source config.Source, fetched FetchResult)
 		if err != nil || maxAge <= 0 {
 			return IngestResult{}, fmt.Errorf("invalid signature max_age for source %q", source.ID)
 		}
-		switch source.Signature.Type {
-		case "ed25519-snyfer-exact-list":
-			verifiedBody, metadata, err := VerifySnyferSignedFeed(
-				fetched.Body, source.Signature.PublicKey, maxAge, time.Now().UTC(),
-			)
-			if err != nil {
-				return IngestResult{}, fmt.Errorf("verify source %q signature: %w", source.ID, err)
-			}
-			if source.Signature.RollbackProtection {
-				if hasPrevious {
-					switch {
-					case metadata.Version < previous.Verification.Version:
-						return IngestResult{}, fmt.Errorf("source %q signed version rollback rejected: current %d, stored %d",
-							source.ID, metadata.Version, previous.Verification.Version)
-					case metadata.Version == previous.Verification.Version &&
-						metadata.EnvelopeSHA256 != previous.Verification.EnvelopeSHA256:
-						return IngestResult{}, fmt.Errorf("source %q reused signed version %d with different content",
-							source.ID, metadata.Version)
-					}
-				}
-			}
-			fetched.Verification = &metadata
-			parseBody = verifiedBody
-		default:
-			return IngestResult{}, fmt.Errorf("unsupported signature type %q", source.Signature.Type)
+		verifiedBody, metadata, err := verifySourceSignature(
+			source.Signature.Type, fetched.Body, source.Signature.PublicKey, maxAge, time.Now().UTC(),
+		)
+		if err != nil {
+			return IngestResult{}, fmt.Errorf("verify source %q signature: %w", source.ID, err)
 		}
+		if hasPrevious {
+			switch {
+			case metadata.Version < previous.Verification.Version:
+				return IngestResult{}, fmt.Errorf("source %q signed version rollback rejected: current %d, stored %d",
+					source.ID, metadata.Version, previous.Verification.Version)
+			case metadata.Version == previous.Verification.Version &&
+				metadata.EnvelopeSHA256 != previous.Verification.EnvelopeSHA256:
+				return IngestResult{}, fmt.Errorf("source %q reused signed version %d with different content",
+					source.ID, metadata.Version)
+			}
+		}
+		fetched.Verification = &metadata
+		parseBody = verifiedBody
 	}
 
 	// The snapshot is intentionally written only after signature and rollback
