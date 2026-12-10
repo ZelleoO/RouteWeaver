@@ -141,6 +141,26 @@ func TestSigstoreGoVerifierAcceptsUpstreamPublicGoodFixture(t *testing.T) {
 	}
 }
 
+func TestGitHubTUFBootstrapRootIsEmbedded(t *testing.T) {
+	if len(githubTUFRoot) == 0 {
+		t.Fatal("GitHub attestation TUF bootstrap root is empty")
+	}
+	var envelope map[string]any
+	if err := json.Unmarshal(githubTUFRoot, &envelope); err != nil {
+		t.Fatalf("decode embedded GitHub TUF bootstrap root: %v", err)
+	}
+	signed, ok := envelope["signed"].(map[string]any)
+	if !ok || signed["_type"] != "root" || signed["version"] == nil {
+		t.Fatal("embedded GitHub TUF bootstrap root has an invalid signed root envelope")
+	}
+	if _, ok := signed["keys"].(map[string]any); !ok {
+		t.Fatal("embedded GitHub TUF bootstrap root has no key set")
+	}
+	if _, ok := signed["roles"].(map[string]any); !ok {
+		t.Fatal("embedded GitHub TUF bootstrap root has no role thresholds")
+	}
+}
+
 func TestValidateBundleURL(t *testing.T) {
 	valid := "https://tmastaging.blob.core.windows.net/attestations/1.json.sn?sig=temporary"
 	if _, err := validateBundleURL(valid); err != nil {
@@ -157,6 +177,7 @@ func TestValidateBundleURL(t *testing.T) {
 		"https://tmastaging.blob.core.windows.net/a",
 		"https://tmastaging.blob.core.windows.net/a?sig=x#fragment",
 		"https://tmastaging.blob.core.windows.net/a?sig=x#",
+		strings.Repeat("x", maxAttestationBundleURLLength+1),
 		"https://tmastaging.blob.core.windows.net.evil.example/a?sig=x",
 	} {
 		t.Run(raw, func(t *testing.T) {
