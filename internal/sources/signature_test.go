@@ -410,3 +410,32 @@ func TestIngestRejectsSignedSourceWithoutRuntimeRollbackProtection(t *testing.T)
 		t.Fatalf("signed ingestion without rollback protection was accepted: %v", err)
 	}
 }
+
+
+func TestVerifySourceSignatureDispatchesKnownVerifier(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	envelope := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"})
+	body, metadata, err := verifySourceSignature("ed25519-snyfer-exact-list", envelope, encodedKey, 48*time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != "a.example\\n" || metadata.Type != "ed25519-snyfer-exact-list" {
+		t.Fatalf("unexpected verified payload: body=%q metadata=%+v", body, metadata)
+	}
+	parsed, err := ParseDomainList(strings.NewReader(string(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier := signatureVerifiers[metadata.Type]
+	if !verifier.ValidateMetadata(metadata) || !verifier.ValidatePayload(metadata, metadata.EnvelopeSHA256, parsed) {
+		t.Fatal("registered verifier rejected its own valid evidence")
+	}
+}
+
+func TestVerifySourceSignatureRejectsUnknownVerifier(t *testing.T) {
+	_, _, err := verifySourceSignature("unknown-provider-format", []byte("{}"), "", time.Hour, time.Now().UTC())
+	if err == nil || !strings.Contains(err.Error(), "unsupported signature type") {
+		t.Fatalf("unknown signature verifier did not fail closed: %v", err)
+	}
+}
