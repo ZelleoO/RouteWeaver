@@ -510,3 +510,17 @@ Threat-model limitation: this is persistent local anti-rollback protection relat
 ### Test coverage added
 
 Unit tests cover valid signatures; altered payloads; wrong keys; malformed/truncated/trailing JSON; unknown fields; stale and future timestamps; unsorted, duplicate and non-canonical domains; rollback; same-version mutation; key rotation; persistence of verification evidence; and rejection of unsigned/different-key cached fallback. Candidate configuration schema tests cover malformed keys, unsupported algorithms, excessive max age, disabled rollback protection and incompatible feed format.
+
+## Trust downgrade regression hardening — 2026-12-10
+
+A follow-up code review found a trust-downgrade path separate from signature verification: if a source previously ingested with an Ed25519 signature was later reconfigured without a signature, an unsigned refresh could otherwise replace the verified last-known-good state. The same downgrade could occur through `keep_previous` after a fetch failure.
+
+Both paths now fail closed. `ingestFetchedSource` rejects unsigned ingestion when a verified state already exists; `IngestWithFallback` refuses to reuse a signed state under an unsigned configuration. Runtime ingestion also independently requires `rollback_protection: true`, even when callers construct a Source value without going through YAML config validation.
+
+The final LKG write boundary (`SaveSourceState`) independently validates trust transitions: signed/unsigned mode changes, signature-type changes, pinned-key changes, lower versions and same-version envelope mutations are rejected. Only unchanged same-version content or a higher version from the same key can replace a signed baseline.
+
+Regression tests cover signed-to-unsigned direct ingestion (including proof that no new raw snapshot is written), unsigned fallback against signed state, runtime attempts to disable rollback protection, and the complete trust-transition matrix at the state-write boundary.
+
+Validation on code HEAD `80fcd3aeb41123655aedcbaf95d35132ce196ea23bfbb0a7cfdb9586303b2be7`: push Go Test workflow [48514280318](https://github.com/ZelleoO/RouteWeaver/actions/runs/48514280318) SUCCESS, including `go test ./...`, `go vet ./...`, build, CLI smoke, Xray-core 26.11.9 validation, prepare-xray integration, native archive smoke on Linux amd64/arm64, Windows amd64/arm64 and macOS Intel, Windows updater/CLI tests, macOS updater lifecycle and Antifilter read-only audit. The separate pinned 3x-ui E2E [48514280191](https://github.com/ZelleoO/RouteWeaver/actions/runs/48514280191) was still running when this note was prepared.
+
+These checks do not change source activation: Snyfer and Antifilter remain disabled pending the previously documented source-quality and licensing gates.
