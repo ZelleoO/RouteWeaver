@@ -88,6 +88,9 @@ func run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("resolve helper executable path: %w", err)
 	}
+	if err := validateRegularFile(helperExecutable, false); err != nil {
+		return fmt.Errorf("validate running helper executable: %w", err)
+	}
 	helperDir, err := filepath.Abs(filepath.Dir(helperExecutable))
 	if err != nil || helperDir != dir {
 		return errors.New("target must be in the helper executable directory")
