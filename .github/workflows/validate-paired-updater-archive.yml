@@ -47,11 +47,13 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
+          import os
           import pathlib
           import zipfile
 
-          archive = pathlib.Path("$RUNNER_TEMP/routeweaver.zip")
-          destination = pathlib.Path("$RUNNER_TEMP/routeweaver").resolve()
+          runner_temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          archive = runner_temp / "routeweaver.zip"
+          destination = (runner_temp / "routeweaver").resolve()
           destination.mkdir(parents=True, exist_ok=True)
 
           with zipfile.ZipFile(archive) as zf:
