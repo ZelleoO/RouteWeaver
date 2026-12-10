@@ -211,9 +211,16 @@ func TestWindowsSelfUpdateAndRollbackProcessLifecycle(t *testing.T) {
 	if output, err := exec.Command(target, "version").CombinedOutput(); err != nil || strings.TrimSpace(string(output)) != "RouteWeaver v1.1.0" {
 		t.Fatalf("CLI rollback did not restore the previous executable: err=%v output=%s", err, output)
 	}
+	failedImages, err := filepath.Glob(filepath.Join(root, "routeweaver-failed-*.exe"))
+	if err != nil {
+		t.Fatalf("find preserved failed CLI images: %v", err)
+	}
+	if len(failedImages) != 1 {
+		t.Fatalf("CLI rollback should preserve exactly one failed CLI image, found %d: %v", len(failedImages), failedImages)
+	}
 	failedPath := filepath.Join(root, "routeweaver-failed.exe")
-	if err := copyTestFile(target+".failed", failedPath); err != nil {
-		t.Fatal(err)
+	if err := copyTestFile(failedImages[0], failedPath); err != nil {
+		t.Fatalf("read preserved failed CLI image: %v", err)
 	}
 	if output, err := exec.Command(failedPath, "version").CombinedOutput(); err != nil || strings.TrimSpace(string(output)) != "RouteWeaver v1.2.0" {
 		t.Fatalf("CLI rollback did not preserve the replaced executable: err=%v output=%s", err, output)
