@@ -37,8 +37,9 @@ const (
 
 	githubOIDCIssuer = "https://token.actions.githubusercontent.com"
 	slsaV1Predicate  = "https://slsa.dev/provenance/v1"
-	githubBuildType  = "https://actions.github.io/buildtypes/workflow/v1"
-	releaseWorkflow  = ".github/workflows/release.yml"
+	githubBuildType       = "https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1"
+	githubRunnerBuilderID = "https://github.com/actions/runner/github-hosted"
+	releaseWorkflow       = ".github/workflows/release.yml"
 )
 
 type ProvenanceVerifier func(ctx context.Context, client *http.Client, repository, tag, assetName string, digest []byte) error
@@ -518,7 +519,7 @@ func validateSLSAClaims(predicate map[string]any, cert *certificate.Summary, exp
 	github, ok := internal["github"].(map[string]any)
 	if !ok || github["repository_id"] != strconv.FormatInt(expected.repositoryID, 10) ||
 		github["repository_owner_id"] != strconv.FormatInt(expected.ownerID, 10) ||
-		github["runner_environment"] != "github-hosted" || github["event_name"] != "push" {
+		github["event_name"] != "push" {
 		return fmt.Errorf("SLSA GitHub repository identity or runner environment does not match")
 	}
 	dependencies, ok := buildDefinition["resolvedDependencies"].([]any)
@@ -538,7 +539,7 @@ func validateSLSAClaims(predicate map[string]any, cert *certificate.Summary, exp
 		return fmt.Errorf("SLSA run details are missing")
 	}
 	builder, ok := runDetails["builder"].(map[string]any)
-	if !ok || builder["id"] != workflowURI {
+	if !ok || builder["id"] != githubRunnerBuilderID {
 		return fmt.Errorf("SLSA builder identity does not match the release workflow")
 	}
 	metadata, ok := runDetails["metadata"].(map[string]any)
