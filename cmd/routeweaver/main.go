@@ -460,7 +460,14 @@ func main() {
 }
 
 func runSelfUpdate(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client, output io.Writer) error {
-	if err := updater.Install(ctx, repository, currentVersion, executablePath, goos, goarch, client); err != nil {
+	return runSelfUpdateWithInstaller(ctx, repository, currentVersion, executablePath, goos, goarch, client, output, updater.Install)
+}
+
+func runSelfUpdateWithInstaller(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client, output io.Writer, install func(context.Context, string, string, string, string, string, *http.Client) error) error {
+	if install == nil {
+		return errors.New("self-update installer is required")
+	}
+	if err := install(ctx, repository, currentVersion, executablePath, goos, goarch, client); err != nil {
 		if errors.Is(err, updater.ErrAlreadyLatest) {
 			_, writeErr := fmt.Fprintf(output, "RouteWeaver %s is already up to date.\n", currentVersion)
 			return writeErr
