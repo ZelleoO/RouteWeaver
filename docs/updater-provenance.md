@@ -61,7 +61,7 @@ GitHub REST API поддерживает поиск attestations по subject SH
 
 - валидный bundle от ожидаемого workflow и digest;
 - другой digest, другой репозиторий, другой workflow path, другой tag/ref и другой OIDC issuer;
-- неверная подпись, отсутствующий/невалидный SCT, transparency proof или observer timestamp;
+- неверная подпись, отсутствующий/невалидный RFC 3161 timestamp, недоверенный Fulcio certificate или ошибка обновления GitHub TUF root;
 - неверный/неподдерживаемый predicate type и несовпадение source commit;
 - отсутствие attestation, пустой ответ, несколько candidate attestations и malformed API JSON;
 - `bundle_url` с HTTP, нестандартным портом, userinfo, IP literal, hostname spoof, redirect, DNS private/loopback/link-local, DNS rebinding, oversized response и timeout;
@@ -132,7 +132,7 @@ Implemented on `release/v1.0.0-prep` (not yet a stable release):
 - Minimum build toolchain raised to Go 1.27.0; CI and release builder use Go 1.27.4. This is required by Sigstore Go v1.4.0 and is intentional, not an accidental toolchain drift.
 - Added tests for URL/SSRF controls, Snappy bundle transport, SLSA claim mismatch rejection, multi-subject bundles, fail-closed install behavior, and cryptographic verification of upstream Sigstore/GitHub v0.3 bundles.
 
-The GitHub CLI SLSA v1 fixture test also exercises a real signed GitHub bundle v0.3 and the public-good trust root. It is not a RouteWeaver release. The current branch has no public RouteWeaver CLI Release, so the complete self-update flow against a RouteWeaver-produced tag-specific attestation remains an acceptance gate until a future explicitly authorized release candidate exists. Do not create a tag or Release just to test it.
+The GitHub CLI SLSA v1 fixture test also exercises a real signed GitHub bundle v0.3 and the GitHub-specific trusted-root target. A separate older Sigstore fixture tests the public-good trust root. The GitHub fixture is not a RouteWeaver release. The current branch has no public RouteWeaver CLI Release, so the complete self-update flow against a RouteWeaver-produced tag-specific attestation remains an acceptance gate until a future explicitly authorized release candidate exists. Do not create a tag or Release just to test it.
 
 
 ### Trust-domain correction from real GitHub bundle inspection
