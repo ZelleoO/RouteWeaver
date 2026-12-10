@@ -342,3 +342,56 @@ func TestSourceStateRejectsParsedDataNotBoundToVerifiedEnvelope(t *testing.T) {
 		t.Fatal("source state accepted parsed data not bound to signed envelope")
 	}
 }
+
+
+func TestIngestRejectsDowngradeFromSignedStateToUnsignedFeed(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	signedSource := signedTestSource(encodedKey)
+	signedBody := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"})
+	root := t.TempDir()
+	seedSignedSourceState(t, root, signedSource, signedBody, now.Add(-30*time.Second))
+
+	rawDir := filepath.Join(root, "snapshots", "raw")
+	before, err := os.ReadDir(rawDir)
+	if err != nil { t.Fatal(err) }
+
+	unsignedSource := signedSource
+	unsignedSource.Signature = nil
+	_, err = ingestFetchedSource(root, unsignedSource, FetchResult{
+		URL: unsignedSource.URL, StatusCode: 200, Body: []byte("evil.example\n"),
+		DownloadedAt: now,
+	})
+	if err == nil || !strings.Contains(err.Error(), "trust downgrade rejected") {
+		t.Fatalf("signed-to-unsigned ingestion downgrade was accepted: %v", err)
+	}
+	after, err := os.ReadDir(rawDir)
+	if err != nil { t.Fatal(err) }
+	if len(after) != len(before) {
+		t.Fatalf("unsigned downgrade wrote a new snapshot: before=%d after=%d", len(before), len(after))
+	}
+	state, err := LoadSourceState(root, signedSource.ID)
+	if err != nil { t.Fatal(err) }
+	if state.Verification == nil || state.Verification.KeySHA256 == "" || state.Parsed.Domains[0] != "a.example" {
+		t.Fatalf("verified last-known-good state was changed by unsigned downgrade: %+v", state)
+	}
+}
+
+func TestIngestFallbackRejectsUnsignedConfigurationForSignedState(t *testing.T) {
+	_, privateKey, encodedKey := newSnyferTestKeys(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	signedSource := signedTestSource(encodedKey)
+	signedSource.URL = "https://127.0.0.1/list.txt"
+	body := signedSnyferFixture(t, privateKey, now.Add(-time.Minute), []string{"a.example"})
+	root := t.TempDir()
+	seedSignedSourceState(t, root, signedSource, body, now.Add(-30*time.Second))
+
+	unsignedSource := signedSource
+	unsignedSource.Signature = nil
+	_, err := IngestWithFallback(t.Context(), root, unsignedSource, config.SourceSettings{
+		FetchTimeout: "1s", MaxDownloadSizeMB: 1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "trust downgrade rejected") {
+		t.Fatalf("unsigned configuration reused signed last-known-good state: %v", err)
+	}
+}
