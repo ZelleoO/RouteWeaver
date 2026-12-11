@@ -885,8 +885,8 @@ func isTransientBinaryReplaceError(err error) bool {
 		return false
 	}
 	return errno == syscall.ERROR_ACCESS_DENIED ||
-		errno == syscall.ERROR_SHARING_VIOLATION ||
-		errno == syscall.ERROR_LOCK_VIOLATION
+		errno == syscall.Errno(32) || // ERROR_SHARING_VIOLATION
+		errno == syscall.Errno(33) // ERROR_LOCK_VIOLATION
 }
 
 func verifyDigest(path, expected string) error {
