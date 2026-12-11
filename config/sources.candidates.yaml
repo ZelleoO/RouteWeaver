@@ -84,6 +84,9 @@ sources:
     enabled: false
     url: "https://raw.githubusercontent.com/snyfer-official/blocklist/main/signed.json"
     format: "domain-list"
+    # IMPORTANT: this is a threat/risk feed, not a geoblock list. blocked-domains
+    # routes to VPN and is semantically wrong. Keep disabled until a BLOCK-action
+    # category decision and matching signature-validator tests are approved.
     category: "blocked-domains"
     update_interval: "24h"
     on_error: "keep_previous"
