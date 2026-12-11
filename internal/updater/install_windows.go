@@ -459,6 +459,14 @@ func launchWindowsTransaction(worker string, action transaction.Action, executab
 	}
 	defer launchLock.release()
 
+	// The lock file is opened before this point. Revalidate every installation
+	// directory ancestor while holding the launch lock, so a path swap between
+	// the caller's initial validation and this handshake cannot redirect the
+	// shared result/readiness operations.
+	if err := validateWindowsInstallDirectory(filepath.Dir(executablePath)); err != nil {
+		return fmt.Errorf("revalidate installation directory under launch lock: %w", err)
+	}
+
 	// Recheck after serializing CLI launchers. A helper may have acquired its
 	// transaction lock between the earlier preflight check and this handshake.
 	active, err := windowsTransactionActive(executablePath + ".update-lock")
