@@ -2,13 +2,13 @@ name: Go tests
 
 on:
   push:
-    branches: [main, release/v1.0.0-prep, "feature/**"]
+    branches: [main, release/v1.0.0-prep]
   pull_request:
     branches: [main, release/v1.0.0-prep]
   workflow_dispatch:
 
 concurrency:
-  group: routeweaver-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: routeweaver-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
