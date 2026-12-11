@@ -503,15 +503,27 @@ func clearExistingReadyMarker(path string) error {
 }
 
 func validateWindowsInstallDirectory(path string) error {
-	info, err := os.Lstat(path)
+	absolute, err := filepath.Abs(path)
 	if err != nil {
-		return fmt.Errorf("inspect executable directory: %w", err)
+		return fmt.Errorf("resolve executable directory: %w", err)
 	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("executable parent must be a real directory")
-	}
-	if err := rejectWindowsReparsePoint(path); err != nil {
-		return fmt.Errorf("executable parent must not be a reparse point: %w", err)
+	current := filepath.Clean(absolute)
+	for {
+		info, err := os.Lstat(current)
+		if err != nil {
+			return fmt.Errorf("inspect executable directory component %s: %w", current, err)
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("executable directory component %s must be a real directory", current)
+		}
+		if err := rejectWindowsReparsePoint(current); err != nil {
+			return fmt.Errorf("executable directory component %s must not be a reparse point: %w", current, err)
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			break
+		}
+		current = parent
 	}
 	return nil
 }

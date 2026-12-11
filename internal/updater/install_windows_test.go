@@ -152,3 +152,34 @@ func TestScheduleWindowsRollbackRequiresCurrentHelperWorker(t *testing.T) {
 		t.Fatalf("error should explain that a current helper is required as the rollback worker, got: %v", err)
 	}
 }
+
+// TestValidateWindowsInstallDirectoryRejectsReparsePointInParentChain ensures
+// the CLI rejects a junction/symlink ancestor before writing staging files.
+func TestValidateWindowsInstallDirectoryRejectsReparsePointInParentChain(t *testing.T) {
+	root := t.TempDir()
+	realParent := filepath.Join(root, "real-parent")
+	if err := os.Mkdir(realParent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "linked-parent")
+	if err := os.Symlink(realParent, link); err != nil {
+		t.Skipf("creating a Windows directory symlink requires privileges or Developer Mode: %v", err)
+	}
+	target := filepath.Join(link, "install")
+	if err := os.Mkdir(filepath.Join(realParent, "install"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateWindowsInstallDirectory(target); err == nil {
+		t.Fatal("expected a reparse-point ancestor to be rejected")
+	}
+}
+
+func TestValidateWindowsInstallDirectoryAcceptsOrdinaryNestedDirectory(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "one", "two")
+	if err := os.MkdirAll(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateWindowsInstallDirectory(target); err != nil {
+		t.Fatalf("ordinary nested directory should be accepted: %v", err)
+	}
+}
