@@ -5,8 +5,10 @@ settings:
   verify_tls: true
   retain_raw_snapshots: true
 
-# Candidate feeds only. Do not copy this file to config/sources.yaml or enable
-# these entries until the data redistribution scope is explicitly confirmed.
+# Candidate feeds only. Keep entries disabled until feed-data semantics and
+# permissions are reviewed. Local-use permission is separate from public
+# redistribution; local-only feeds must never enter config/sources.yaml used
+# by the public Release workflow.
 sources:
   - id: "russiafancylists-blocked-domains"
     name: "RussiaFancyLists — aggregated blacklist domains"
@@ -73,11 +75,17 @@ sources:
     max_invalid_entries: 2500
     max_invalid_percent: 0.2
     license:
-      name: "Public reuse statement on antifilter.download; public redistribution scope unconfirmed"
+      name: "Antifilter.Download public permission statement — local use only"
       url: "https://antifilter.download/"
+      local_use_allowed: true
+      local_use_evidence:
+        type: "written-permission"
+        url: "https://antifilter.download/"
+        scope: "feed-data-local-use"
+        reviewed_at: "2026-12-11"
       redistribution_allowed: false
       attribution_required: true
-      attribution: "Source candidate: Antifilter.Download domains.lst (https://antifilter.download/). Public page permits copying files and creating derived routing tables; public redistribution in third-party releases requires explicit clarification."
+      attribution: "Antifilter.Download — https://antifilter.download/; private local VPN routing only. Public redistribution is not claimed."
 
   - id: "snyfer-risk-domains"
     name: "Snyfer — risk and malicious domains"
