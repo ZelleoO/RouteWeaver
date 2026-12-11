@@ -90,6 +90,15 @@ func runTransactionV2(args []string) (retErr error) {
 	}
 	defer lock.release()
 
+	// The installation directory was checked before opening the lock. Recheck
+	// the entire path chain while holding it: an ancestor could have been
+	// replaced by a reparse point between the first check and lock acquisition.
+	// All subsequent journal and binary operations must remain inside the
+	// originally validated real directory.
+	if err := validateTransactionDirectory(dir); err != nil {
+		return fmt.Errorf("revalidate installation directory under transaction lock: %w", err)
+	}
+
 	// The journal may have advanced after the first read but before this worker
 	// acquired the lock. Re-read it under the lock so a delayed worker cannot
 	// replay a stale phase after another worker has already committed.
