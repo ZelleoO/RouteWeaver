@@ -268,7 +268,7 @@ func validSLSAPredicate(expected expectedProvenance) map[string]any {
 			},
 		},
 		"runDetails": map[string]any{
-			"builder": map[string]any{"id": githubRunnerBuilderID},
+			"builder": map[string]any{"id": expected.repositoryURL + "/" + expected.workflowPath + "@" + expected.sourceRef},
 			"metadata": map[string]any{"invocationId": expected.repositoryURL + "/actions/runs/12345/attempts/1"},
 		},
 	}
