@@ -707,7 +707,8 @@ func cleanupCommittedTransaction(j transaction.Journal, journalPath string) erro
 		{j.Paths.CLIStage, j.SHA256.CLINew, "CLI staging file"},
 		{j.Paths.HelperStage, j.SHA256.HelperNew, "helper staging file"},
 		{j.Paths.HelperSelfCopy, j.SHA256.HelperWorker, "helper self-copy"},
-		{j.Paths.HelperWorkerStage, j.SHA256.HelperWorker, "helper worker staging file"},
+		// Keep HelperWorkerStage until the journal is gone. It is the last
+		// verified recovery executable if journal deletion is denied.
 	} {
 		if err := removeVerifiedTransactionFile(item.path, item.digest, item.label, true); err != nil {
 			return err
@@ -734,6 +735,12 @@ func cleanupCommittedTransaction(j transaction.Journal, journalPath string) erro
 	}
 	if err := os.Remove(journalPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove committed transaction journal: %w", err)
+	}
+	// The committed journal is now gone, so a leftover worker can only be an
+	// orphaned temporary file, not the sole recovery path for a live journal.
+	// If the running image is locked, use the deferred-delete fallback.
+	if err := removeVerifiedTransactionFile(j.Paths.HelperWorkerStage, j.SHA256.HelperWorker, "helper worker staging file", true); err != nil {
+		return err
 	}
 	return nil
 }
