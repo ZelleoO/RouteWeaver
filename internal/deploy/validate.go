@@ -61,18 +61,10 @@ func ValidateConfig(dataRoot, configPath, xrayBinary string) error {
 		return fmt.Errorf("create temporary Xray asset directory: %w", err)
 	}
 	defer os.RemoveAll(assetDir)
-	for _, name := range []string{"geosite.dat", "geoip.dat"} {
-		source := filepath.Join(releasePath, name)
-		_, err := os.Lstat(source)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("inspect %s: %w", name, err)
-		}
-		if err := copyBoundedFile(source, filepath.Join(assetDir, name), 512<<20, 0o600); err != nil {
-			return fmt.Errorf("prepare %s for Xray validation: %w", name, err)
-		}
+	manifest, err := readArtifactManifest(releasePath)
+	if err != nil { return fmt.Errorf("read release manifest: %w", err) }
+	if err := stageGeoDataAssets(releasePath, assetDir, resourceDirectory(xrayBinary), manifest); err != nil {
+		return fmt.Errorf("stage GeoData for Xray validation: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

@@ -9,6 +9,7 @@ import (
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
 	"github.com/ZelleoO/RouteWeaver/internal/config"
+	"github.com/ZelleoO/RouteWeaver/internal/geodata"
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
 
@@ -38,7 +39,13 @@ type RoutingRule struct {
 // representations: an earlier matching domain rule wins before a later IP rule
 // can be evaluated. IPOnDemand resolves names when an IP rule is reached. The
 // final tcp,udp rule enforces DIRECT default.
+const defaultGeoDataAlias = "routeweaver_0000000000000000"
+
 func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, error) {
+	return GenerateRoutingWithAliases(policy, data, defaultGeoDataAlias, defaultGeoDataAlias)
+}
+
+func GenerateRoutingWithAliases(policy config.PolicyFile, data aggregate.Result, geoSiteAlias, geoIPAlias string) ([]byte, error) {
 	if !data.CanPublish {
 		return nil, fmt.Errorf("refusing to generate Xray routing from an aggregate with unresolved conflicts")
 	}
@@ -53,6 +60,20 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	}
 
 	var rules []RoutingRule
+	geoSiteFile, geoIPFile := "", ""
+	var err error
+	if geoSiteAlias != "" {
+		geoSiteFile, err = geodata.ResourceFileName("geosite", geoSiteAlias)
+		if err != nil { return nil, err }
+	}
+	if geoIPAlias != "" {
+		geoIPFile, err = geodata.ResourceFileName("geoip", geoIPAlias)
+		if err != nil { return nil, err }
+	}
+	needGeoSite := len(data.Domains["blocked"]) + len(data.Domains["force-vpn"]) + len(data.Domains["force-direct"]) + len(data.Domains["blocked-domains"]) > 0
+	needGeoIP := len(data.Prefixes["blocked"]) + len(data.Prefixes["force-vpn"]) + len(data.Prefixes["force-direct"]) + len(data.Prefixes["blocked-ipv4"]) + len(data.Prefixes["blocked-ipv6"]) > 0 || len(policy.Private.IPv4)+len(policy.Private.IPv6) > 0
+	if needGeoSite && geoSiteFile == "" { return nil, fmt.Errorf("GeoSite data is required but no resource alias was supplied") }
+	if needGeoIP && geoIPFile == "" { return nil, fmt.Errorf("GeoIP data is required but no resource alias was supplied") }
 	var dnsConfig *DNSConfig
 	if policy.DNS != nil {
 		if err := policy.DNS.Validate(); err != nil { return nil, fmt.Errorf("validate DNS policy: %w", err) }
@@ -63,36 +84,36 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 		if policy.DNS.Route == "vpn" { outbound = vpn }
 		rules = append(rules, RoutingRule{RuleTag: "rw-dns-upstream", InboundTag: []string{policy.DNS.Tag}, OutboundTag: outbound})
 	}
-	appendGeoSite := func(tag, outbound, category string, domains []string) {
+	appendGeoSite := func(tag, outbound, category, fileName string, domains []string) {
 		if len(domains) == 0 { return }
-		rules = append(rules, RoutingRule{RuleTag: tag, Domain: []string{"geosite:" + category}, OutboundTag: outbound})
+		rules = append(rules, RoutingRule{RuleTag: tag, Domain: []string{"ext:" + fileName + ":" + category}, OutboundTag: outbound})
 	}
-	appendGeoIP := func(tag, outbound, category string, prefixes []string) {
+	appendGeoIP := func(tag, outbound, category, fileName string, prefixes []string) {
 		if len(prefixes) == 0 { return }
-		rules = append(rules, RoutingRule{RuleTag: tag, IP: []string{"geoip:" + category}, OutboundTag: outbound})
+		rules = append(rules, RoutingRule{RuleTag: tag, IP: []string{"ext:" + fileName + ":" + category}, OutboundTag: outbound})
 	}
 
 	// 1. User deny rules always precede manual route exceptions.
-	appendGeoSite("rw-user-block-domains", block, "ROUTEWEAVER_BLOCKED", data.Domains["blocked"])
-	appendGeoIP("rw-user-block-ip", block, "ROUTEWEAVER_BLOCKED", data.Prefixes["blocked"])
+	appendGeoSite("rw-user-block-domains", block, "ROUTEWEAVER_BLOCKED", geoSiteFile, data.Domains["blocked"])
+	appendGeoIP("rw-user-block-ip", block, "ROUTEWEAVER_BLOCKED", geoIPFile, data.Prefixes["blocked"])
 
 	// 2. Local/private domains remain inline; private IP ranges are in GeoIP.
 	rules = append(rules, RoutingRule{
 		RuleTag: "rw-private-domains", Domain: routing.PrivateDomainPatterns(), OutboundTag: direct,
 	})
 	privateIPs := append(append([]string{}, policy.Private.IPv4...), policy.Private.IPv6...)
-	appendGeoIP("rw-private-ip", direct, "ROUTEWEAVER_PRIVATE", privateIPs)
+	appendGeoIP("rw-private-ip", direct, "ROUTEWEAVER_PRIVATE", geoIPFile, privateIPs)
 
 	// 3-4. Explicit administrator overrides.
-	appendGeoSite("rw-force-vpn-domains", vpn, "ROUTEWEAVER_FORCE_VPN", data.Domains["force-vpn"])
-	appendGeoIP("rw-force-vpn-ip", vpn, "ROUTEWEAVER_FORCE_VPN", data.Prefixes["force-vpn"])
-	appendGeoSite("rw-force-direct-domains", direct, "ROUTEWEAVER_FORCE_DIRECT", data.Domains["force-direct"])
-	appendGeoIP("rw-force-direct-ip", direct, "ROUTEWEAVER_FORCE_DIRECT", data.Prefixes["force-direct"])
+	appendGeoSite("rw-force-vpn-domains", vpn, "ROUTEWEAVER_FORCE_VPN", geoSiteFile, data.Domains["force-vpn"])
+	appendGeoIP("rw-force-vpn-ip", vpn, "ROUTEWEAVER_FORCE_VPN", geoIPFile, data.Prefixes["force-vpn"])
+	appendGeoSite("rw-force-direct-domains", direct, "ROUTEWEAVER_FORCE_DIRECT", geoSiteFile, data.Domains["force-direct"])
+	appendGeoIP("rw-force-direct-ip", direct, "ROUTEWEAVER_FORCE_DIRECT", geoIPFile, data.Prefixes["force-direct"])
 
 	// 5. Geographic block lists are sent through the VPN EXIT.
-	appendGeoSite("rw-geo-block-domains", vpn, "ROUTEWEAVER_BLOCKED_DOMAINS", data.Domains["blocked-domains"])
-	appendGeoIP("rw-geo-block-ipv4", vpn, "ROUTEWEAVER_BLOCKED_IPV4", data.Prefixes["blocked-ipv4"])
-	appendGeoIP("rw-geo-block-ipv6", vpn, "ROUTEWEAVER_BLOCKED_IPV6", data.Prefixes["blocked-ipv6"])
+	appendGeoSite("rw-geo-block-domains", vpn, "ROUTEWEAVER_BLOCKED_DOMAINS", geoSiteFile, data.Domains["blocked-domains"])
+	appendGeoIP("rw-geo-block-ipv4", vpn, "ROUTEWEAVER_BLOCKED_IPV4", geoIPFile, data.Prefixes["blocked-ipv4"])
+	appendGeoIP("rw-geo-block-ipv6", vpn, "ROUTEWEAVER_BLOCKED_IPV6", geoIPFile, data.Prefixes["blocked-ipv6"])
 
 	// Explicit catch-all: do not depend on the first outbound's position.
 	rules = append(rules, RoutingRule{

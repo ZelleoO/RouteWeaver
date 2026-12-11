@@ -78,3 +78,19 @@ func TestEncodeWithPrivateRejectsInvalidMappedPrefix(t *testing.T) {
 	_, err := EncodeWithPrivate(aggregate.Result{CanPublish:true}, []netip.Prefix{netip.MustParsePrefix("::ffff:192.0.2.0/120")})
 	if err == nil { t.Fatal("expected IPv4-mapped IPv6 prefix rejection") }
 }
+
+
+func TestResourceAliasIsContentAddressed(t *testing.T) {
+	first := []byte("geodata-one")
+	second := []byte("geodata-two")
+	alias := ResourceAlias(first)
+	if alias == "" || !ValidResourceAlias(alias) { t.Fatalf("invalid alias %q", alias) }
+	if got := ResourceAlias(first); got != alias { t.Fatalf("alias is not deterministic: %q != %q", got, alias) }
+	if got := ResourceAlias(second); got == alias { t.Fatalf("different data produced the same alias %q", alias) }
+	site, err := ResourceFileName("geosite", alias)
+	if err != nil || site != "geosite_"+alias+".dat" { t.Fatalf("unexpected GeoSite filename %q, err=%v", site, err) }
+	ip, err := ResourceFileName("geoip", alias)
+	if err != nil || ip != "geoip_"+alias+".dat" { t.Fatalf("unexpected GeoIP filename %q, err=%v", ip, err) }
+	if _, err := ResourceFileName("unknown", alias); err == nil { t.Fatal("unsupported GeoData kind should fail") }
+	if _, err := ResourceFileName("geosite", "../escape"); err == nil { t.Fatal("unsafe alias should fail") }
+}

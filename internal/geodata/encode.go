@@ -1,10 +1,13 @@
 package geodata
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"net/netip"
 	"sort"
+	"strings"
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
 )
@@ -108,4 +111,27 @@ func appendBytes(dst []byte, field int, value []byte) []byte {
 	dst = appendTag(dst, field, 2)
 	dst = binary.AppendUvarint(dst, uint64(len(value)))
 	return append(dst, value...)
+}
+
+
+// ResourceAlias returns a stable, content-derived Xray external GeoData alias.
+func ResourceAlias(data []byte) string {
+	if len(data) == 0 { return "" }
+	sum := sha256.Sum256(data)
+	return "routeweaver_" + hex.EncodeToString(sum[:8])
+}
+
+// ValidResourceAlias reports whether alias is a safe RouteWeaver resource alias.
+func ValidResourceAlias(alias string) bool {
+	const prefix = "routeweaver_"
+	if !strings.HasPrefix(alias, prefix) || len(alias) != len(prefix)+16 { return false }
+	_, err := hex.DecodeString(strings.TrimPrefix(alias, prefix))
+	return err == nil
+}
+
+// ResourceFileName returns the Xray/3x-ui custom GeoSite or GeoIP filename.
+func ResourceFileName(kind, alias string) (string, error) {
+	if kind != "geosite" && kind != "geoip" { return "", fmt.Errorf("unsupported GeoData kind %q", kind) }
+	if !ValidResourceAlias(alias) { return "", fmt.Errorf("invalid RouteWeaver GeoData alias %q", alias) }
+	return kind + "_" + alias + ".dat", nil
 }

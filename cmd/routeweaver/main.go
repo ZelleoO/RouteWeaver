@@ -685,7 +685,9 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 	if err != nil {
 		return fmt.Errorf("generate Xray GeoData: %w", err)
 	}
-	routingJSON, err := xray.GenerateRouting(policyConfig, result)
+	result.GeoSiteAlias = geodata.ResourceAlias(geoAssets.GeoSite)
+	result.GeoIPAlias = geodata.ResourceAlias(geoAssets.GeoIP)
+	routingJSON, err := xray.GenerateRoutingWithAliases(policyConfig, result, result.GeoSiteAlias, result.GeoIPAlias)
 	if err != nil {
 		return err
 	}
