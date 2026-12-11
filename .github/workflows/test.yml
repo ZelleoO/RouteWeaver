@@ -34,7 +34,7 @@ jobs:
           root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           cp -a "$root"/. .
       - name: Set up Go
-        uses: actions/setup-go@v7.1.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.4'
           cache: true
@@ -168,7 +168,7 @@ jobs:
           $root = Get-ChildItem source -Directory | Select-Object -First 1
           Copy-Item (Join-Path $root.FullName '*') -Destination . -Recurse -Force
       - name: Set up Go
-        uses: actions/setup-go@v7.1.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.4'
       - name: Resolve dependencies
@@ -213,7 +213,7 @@ jobs:
           root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           cp -a "$root"/. .
       - name: Set up Go
-        uses: actions/setup-go@v7.1.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
       - name: Test macOS executable update and rollback
@@ -300,7 +300,7 @@ jobs:
           $root = Get-ChildItem source -Directory | Select-Object -First 1
           Copy-Item (Join-Path $root.FullName '*') -Destination . -Recurse -Force
       - name: Set up Go
-        uses: actions/setup-go@v7.1.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
       - name: Build, package, extract and execute native archive
