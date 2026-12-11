@@ -146,6 +146,10 @@ func TestJournalAllowsRollbackToLegacyInstallationWithoutHelper(t *testing.T) {
 	if err := j.Validate(); err != nil {
 		t.Fatalf("post-removal rollback phase rejected: %v", err)
 	}
+	j.PendingOperation = "restore_cli"
+	if err := j.Validate(); err != nil {
+		t.Fatalf("legacy rollback CLI restore intent rejected: %v", err)
+	}
 }
 
 func TestLegacyRollbackRejectsHelperRestoreIntent(t *testing.T) {
