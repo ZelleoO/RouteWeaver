@@ -4,7 +4,7 @@ Status: implemented on the integration branch; native Windows crash matrix and p
 
 ## Problem
 
-The Windows release archive contains both `routeweaver.exe` and `routeweaver-update-helper.exe`. The current CLI self-update extracts and stages only the CLI executable. An installation therefore continues to use the helper version installed before the update. A future helper protocol/security fix cannot reach an existing installation through the normal self-update path.
+Original gap (now closed on this integration branch): the Windows release archive already contained both `routeweaver.exe` and `routeweaver-update-helper.exe`, but the initial self-update implementation staged only the CLI. Existing installations therefore retained an old helper. The paired updater described below now extracts, verifies and installs both executables as one recoverable transaction. A legacy installation without a helper can acquire the pair from the provenance-verified archive; rolling back that first paired install restores the explicit CLI-only state.
 
 The helper cannot replace its own running executable on Windows. The implementation must use a separate process and must not attempt to rename or overwrite the image currently mapped by the running helper.
 
@@ -57,7 +57,7 @@ Keep the existing verified archive as the trust boundary: the production CLI dow
 
 ## Test plan
 
-Add Windows-native process-level tests that run the production CLI and staged helper binaries and assert hashes, versions, result JSON, readiness cleanup, journal transitions, and recoverable artifacts for:
+Windows-native process-level tests now run the production CLI and staged helper binaries and assert hashes, versions, result JSON, readiness cleanup, journal transitions, and recoverable artifacts for:
 
 - successful CLI + helper update from a single synthetic verified release payload;
 - helper binary actually changes version and the new installed helper is used on the next update;

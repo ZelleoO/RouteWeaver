@@ -311,3 +311,8 @@ Stable v1.0.0 remains **NOT READY**. No tag, CLI Release, production routing-dat
 - [ ] Independent security review, user-hardware Windows 10/11 acceptance, other OS/architectures, licensed production feeds, real routing-data Release lifecycle and external DIRECT/VPN/DNS/QUIC acceptance remain open.
 
 PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` remains unchanged. Stable `v1.0.0` is NOT READY.
+
+## Post-lock installation-path revalidation — 2026-12-11
+
+The Windows helper now revalidates the complete installation directory chain after acquiring the exclusive transaction lock and before rereading the journal or touching transaction files. This closes a path-swap window in which an ancestor could be replaced by a reparse point between the initial directory validation and lock acquisition. The check is performed while holding the lock; it does not claim protection against a same-user/local-administrator attacker who can continuously mutate the installation directory. Commit `855fc0071da8ec2a9586ce295428f6d49ef5cb8e6dbe1fe0384d102aacadaf93` contains this hardening; CI is pending.
+
