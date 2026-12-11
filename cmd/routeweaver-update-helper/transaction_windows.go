@@ -742,7 +742,7 @@ func cleanupCommittedTransaction(j transaction.Journal, journalPath string) erro
 	if err := rejectReparsePoint(journalPath); err != nil {
 		return err
 	}
-	if err := os.Remove(journalPath); err != nil && !os.IsNotExist(err) {
+	if err := removeTransactionFile(journalPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove committed transaction journal: %w", err)
 	}
 	// The committed journal is now gone, so a leftover worker can only be an
