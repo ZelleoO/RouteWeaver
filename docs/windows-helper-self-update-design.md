@@ -1,6 +1,6 @@
 # Windows update-helper self-update design
 
-Status: implemented on the integration branch and covered by native Windows CI; independent review and clean-machine Windows acceptance remain open. Not production-approved.
+Status: implemented on the integration branch; native Windows crash matrix and published Windows amd64 acceptance on a clean GitHub-hosted runner passed. Independent security review, user-hardware acceptance and other OS/architectures remain open. Not production-approved.
 
 ## Problem
 
@@ -78,7 +78,7 @@ Run the Windows lifecycle suite on native Windows CI. Cross-compilation or fake 
 
 ## Current limitations
 
-The paired CLI/helper updater and its native Windows process tests are implemented on the integration branch. CI run [48726561812](https://github.com/ZelleoO/RouteWeaver/actions/runs/48726561812) passed Linux and native Windows full Go tests, vet, Windows updater smoke, six install crash boundaries, six helper-to-helper rollback boundaries, and seven legacy CLI-only rollback boundaries. This is synthetic CI evidence, not clean-machine acceptance against a published RouteWeaver Release. Older CLI builds that do not contain the paired updater still require a one-time full-archive installation to acquire the new CLI/helper pair. No Release/tag, merge, or production deployment is authorized by this document.
+The paired CLI/helper updater and its native Windows process tests are implemented on the integration branch. CI run [48726561812](https://github.com/ZelleoO/RouteWeaver/actions/runs/48726561812) passed the native Windows crash matrix. Published acceptance run [48745697955](https://github.com/ZelleoO/RouteWeaver/actions/runs/48745697955) and repeat branch-push run [48748527361](https://github.com/ZelleoO/RouteWeaver/actions/runs/48748527361) downloaded immutable RC.2 and RC.4 Windows amd64 archives, verified exact `SHA256SUMS` entries and GitHub attestations, installed the production CLI/Helper pair on a clean GitHub-hosted Windows runner, retained both backups, ran production `rollback-self-update`, restored the exact prior pair and consumed both backups. Run 48748527361 also passed full Go tests, vet, updater smoke and the paired install/rollback/legacy crash matrix on Linux and Windows. The latest strict journal-intent hardening commit is being validated separately; do not infer its CI result from the preceding run. This does not replace independent security review, user-hardware Windows 10/11 acceptance, other Windows architectures or published-archive lifecycle tests on Linux/macOS. Older CLI builds that do not contain the paired updater still require a one-time full-archive installation to acquire the new CLI/helper pair. No merge or production deployment is authorized by this document.
 
 
 ## Transaction journal contract (implementation gate)

@@ -272,7 +272,7 @@ This closes the CI/process-matrix gate for the tested integration snapshot. It d
 - Tested pre-hardening heads `018510f9...` and docs head `5f2a39ea...` passed native Windows and Linux CI runs [48726561812](https://github.com/ZelleoO/RouteWeaver/actions/runs/48726561812) and [48727022327](https://github.com/ZelleoO/RouteWeaver/actions/runs/48727022327).
 - A code review found the CLI checked only the final install directory for reparse points before writing staging files, while the helper checked the full ancestor chain. The CLI now checks every path component before staging and has Windows tests for ancestor junction/symlink rejection and ordinary nested paths. Validation for code head `6af0c89e...` and documentation head `b2410481...` is running; do not mark this fix accepted until both CI runs complete.
 - This is an internal technical review, not an independent maintainer/security review. PR #4 remains Draft/open/unmerged.
-- Real clean-machine Windows install/update/rollback against an actual RouteWeaver prerelease and tag-specific provenance remains OPEN. No prerelease has been created.
+- [x] Published Windows amd64 install/update/rollback against immutable prerelease archives RC.2 → RC.4 passed on a clean GitHub-hosted Windows runner with exact SHA-256 and GitHub attestation verification; production paired install, backup retention, production rollback and cleanup passed in runs [48745697955](https://github.com/ZelleoO/RouteWeaver/actions/runs/48745697955) and [48748527361](https://github.com/ZelleoO/RouteWeaver/actions/runs/48748527361). [ ] User-hardware Windows 10/11 acceptance, independent security review and published-archive lifecycle on other OS/architectures remain open.
 
 ### Source and category audit
 
@@ -302,4 +302,12 @@ This closes the CI/process-matrix gate for the tested integration snapshot. It d
 ### Release decision
 
 Stable v1.0.0 remains **NOT READY**. No tag, CLI Release, production routing-data Release, source activation, PR merge or deployment was performed. The open gates above must be closed with evidence, not inferred from green fixture CI.
+## Published Windows updater acceptance — 2026-12-11
 
+- [x] Published Windows amd64 acceptance uses immutable prerelease archives `v1.0.0-rc.2` → `v1.0.0-rc.4`; both exact `SHA256SUMS` entries and GitHub build provenance attestations are verified before installation.
+- [x] On a clean GitHub-hosted Windows runner, the production updater installed the exact CLI/Helper pair, retained both previous-version backups, ran `rollback-self-update`, restored the exact previous pair and consumed both backups.
+- [x] Repeat branch-push run [48748527361](https://github.com/ZelleoO/RouteWeaver/actions/runs/48748527361) passed Linux and Windows full Go tests, `go vet`, Windows updater smoke, paired install/rollback crash matrix, legacy CLI-only rollback crash matrix and the real published RC.2 → RC.4 acceptance.
+- [x] Transaction-journal validation now binds `remove_helper` to the explicit CLI-only rollback sentinel and rejects a helper-restore intent for that state; valid `restore_cli` remains accepted in the later rollback phase. Regression tests were added. Latest strict-validation commit is undergoing its own CI run; do not treat it as green until GitHub reports success.
+- [ ] Independent security review, user-hardware Windows 10/11 acceptance, other OS/architectures, licensed production feeds, real routing-data Release lifecycle and external DIRECT/VPN/DNS/QUIC acceptance remain open.
+
+PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` remains unchanged. Stable `v1.0.0` is NOT READY.
