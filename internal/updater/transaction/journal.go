@@ -147,6 +147,10 @@ func (j Journal) Validate() error {
 	if j.Action == ActionRollback && j.SHA256.HelperWorker != j.SHA256.HelperPrevious {
 		return errors.New("rollback worker digest must match the currently installed helper digest")
 	}
+	if j.Action == ActionRollback && j.SHA256.HelperNew == strings.Repeat("0", 64) &&
+		j.PendingOperation != "" && j.PendingOperation != "remove_helper" {
+		return errors.New("legacy rollback permits only a durable remove_helper operation")
+	}
 	return nil
 }
 
