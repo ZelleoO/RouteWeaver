@@ -400,6 +400,7 @@ func TestInstallFailsClosedWhenGitHubProvenanceIsMissing(t *testing.T) {
 	repositoryBytes, _ := json.Marshal(githubRepositoryIdentity{
 		ID:       42,
 		FullName: "acme/RouteWeaver",
+		Visibility: "public",
 		Owner: struct {
 			ID    int64  `json:"id"`
 			Login string `json:"login"`
