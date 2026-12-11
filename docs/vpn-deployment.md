@@ -36,8 +36,8 @@ This is a real policy conflict, not a cosmetic template issue:
 
 ```bash
 routeweaver version
-routeweaver inspect-3xui https://PANEL-HOST/PANEL-PATH
-routeweaver diagnose-3xui https://PANEL-HOST/PANEL-PATH
+routeweaver inspect-3xui http://127.0.0.1:13852/PANEL-PATH
+routeweaver diagnose-3xui http://127.0.0.1:13852/PANEL-PATH
 ```
 
 Передать в рабочий handoff только версии, число inbounds, outbound tags и диагностические findings. Не передавать полный Xray template, API token, UUID, private keys или клиентские данные.
