@@ -26,6 +26,16 @@ jobs:
           unzip -q source.zip -d source
           root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           cp -a "$root"/. .
+      - name: Lint GitHub Actions workflows
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            --output /tmp/actionlint.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz" | sha256sum --check
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          /tmp/actionlint .github/workflows/*.yml
+
       - uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.27.4"
