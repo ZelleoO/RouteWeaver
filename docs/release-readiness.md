@@ -338,3 +338,9 @@ PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` rema
 
 The Windows helper now revalidates the complete installation directory chain after acquiring the exclusive transaction lock and before rereading the journal or touching transaction files. This closes a path-swap window in which an ancestor could be replaced by a reparse point between the initial directory validation and lock acquisition. The check is performed while holding the lock; it does not claim protection against a same-user/local-administrator attacker who can continuously mutate the installation directory. Commit `855fc0071da8ec2a9586ce295428f6d49ef5cb8e6dbe1fe0384d102aacadaf93` contains this hardening; CI is pending.
 
+
+## Release workflow input hardening — 2026-12-11
+
+- Internal audit found direct interpolation of the user-controlled release tag (`github.ref_name`) into shell and PowerShell source in the tag-triggered release workflow.
+- Fixed in commit `c265ed8`: the tag is validated against the strict semantic-version pattern before tagged-source download; shell and PowerShell consume the tag through the `VERSION` environment variable rather than inline source interpolation. The Windows clean-machine acceptance source-download step applies the same validation.
+- This closes the identified command-substitution vector in the source-download commands. Exact-head Linux/native Windows validation is pending. No new tag, Release, or production action was performed.
