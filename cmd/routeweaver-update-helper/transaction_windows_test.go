@@ -781,7 +781,7 @@ func TestReplaceVerifiedRetriesTransientWindowsFileLocks(t *testing.T) {
 	attempts := 0
 	replaceTransactionBinaryFile = func(from, to string) error {
 		attempts++
-		if attempts <= 2 { return syscall.ERROR_SHARING_VIOLATION }
+		if attempts <= 2 { return syscall.Errno(32) }
 		return moveFileReplaceWriteThrough(from, to)
 	}
 	waitBeforeBinaryReplaceRetry = func(time.Duration) {}
