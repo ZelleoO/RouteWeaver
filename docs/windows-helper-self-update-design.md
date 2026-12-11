@@ -14,9 +14,9 @@ The first design revision proposed that the installed helper launch the staged n
 
 The production CLI must instead launch the **new helper extracted from the provenance-verified archive**. The staged helper is already a separate process and can wait for the CLI to exit. This removes any dependency on the installed helper understanding a new protocol and allows the first upgraded CLI to refresh an old helper.
 
-The rollback path must use the same principle: stage the paired previous CLI and previous helper from the transaction's verified local backups, then launch the staged previous helper as the rollback worker. Do not rely on the currently installed helper to replace itself.
+Rollback uses the same staged-worker principle, with one explicit migration case. If a previous-helper backup exists, stage the paired previous CLI and helper from verified local backups and launch the staged previous helper. If no previous-helper backup exists because the prior installation was CLI-only, encode the desired absent helper with the all-zero `helper_new` digest; launch the currently installed, verified v2 helper as the worker, preserve its current image as the failed snapshot, durably record `remove_helper`, remove the installed helper only after digest verification, then restore the previous CLI and verify that the helper target is absent. Never synthesize a helper backup or treat an unexpected file as an absent helper.
 
-## Proposed handoff
+## Implemented handoff
 
 Keep the existing verified archive as the trust boundary: the production CLI downloads the platform archive, verifies its exact SHA-256 and GitHub Sigstore/SLSA provenance, then extracts both expected Windows executables from that same verified archive.
 
@@ -26,7 +26,7 @@ Keep the existing verified archive as the trust boundary: the production CLI dow
 4. After the CLI exits, the staged helper revalidates the staged CLI and helper digests and all paths. Because it is running from the staged helper image, it must not try to move/delete that running image. It copies its own executable bytes to a second unique adjacent temporary file, flushes it, verifies that copy against the expected helper digest, then uses that non-running copy to replace the installed helper.
 5. Preserve both prior installed executable images before either replacement. Use exclusive paired backups and a durable transaction journal with explicit phases. Install the CLI from its staged file only after the helper replacement succeeds. Write one structured terminal result only after both replacements reach a consistent success state.
 6. If CLI replacement fails after helper replacement, restore the previous helper from its paired backup and preserve all recovery artifacts. If a process or machine stops between phases, the next CLI invocation must inspect the journal and recover deterministically; it must never infer success from file presence alone.
-7. For rollback, validate the journal and both previous-image backups, stage both backup images, and launch the staged previous helper as a separate rollback worker. It waits for the current CLI parent to exit, preserves the current pair as failed/recovery images, then restores the previous helper and CLI as one journaled transaction. A rollback must not consume the only known-good recovery copy until both restores and the terminal result are durable.
+7. For rollback, validate the journal and CLI backup. When a previous-helper backup exists, stage it and launch that staged previous helper as a separate worker; when the prior installation was CLI-only, launch the current verified v2 helper as the worker and represent the desired helper absence with the all-zero digest. After the CLI parent exits, preserve the current CLI/helper as failed snapshots. For the legacy case, persist `remove_helper` before deleting the current helper, verify the helper is absent, then restore the previous CLI. Keep recovery snapshots until the terminal result is durable; cleanup remains separate and idempotent.
 
 ## Required invariants
 
@@ -52,7 +52,7 @@ Keep the existing verified archive as the trust boundary: the production CLI dow
 | Helper replacement succeeds but CLI replacement fails | Restore old helper from a verified recovery copy; keep old CLI and staged files for diagnosis |
 | CLI replacement succeeds but result write fails | Preserve old CLI/helper backups and journal; next invocation detects ambiguous state, not repeat blindly |
 | Interrupted process/reboot | On next invocation, inspect journal/markers and recover deterministically; never infer success from file presence alone |
-| Paired rollback fails at either replacement | Restore or retain a clearly journaled recoverable pair; never consume the only previous-image backups |
+| Paired rollback fails during helper restore/removal or CLI restore | Restore or retain a clearly journaled recoverable state; never consume the only previous-image backups |
 | Rollback integrity mismatch | Do not replace either installed file; preserve both known-good images |
 
 ## Test plan
@@ -69,13 +69,16 @@ Add Windows-native process-level tests that run the production CLI and staged he
 - failure writing final result;
 - process interruption at each journaled phase, followed by deterministic recovery;
 - rollback after a successful two-binary update restores both CLI and helper, not just the CLI;
+- first paired install from a CLI-only directory can be rolled back to CLI-only state, with no helper target or fabricated helper backup;
+- crash recovery before and after the durable `remove_helper` operation, including interruption after helper deletion but before phase advancement;
+- unexpected helper digest prevents removal and preserves the file;
 - rollback integrity mismatch preserves both known-good images.
 
 Run the Windows lifecycle suite on native Windows CI. Cross-compilation or fake filesystem tests are not sufficient evidence for Windows executable locking/rename behavior.
 
 ## Current limitations
 
-This document is a design proposal, not implementation evidence. Until the implementation and native Windows process tests pass, self-update continues to update only `routeweaver.exe`; users must replace the full release archive manually to update the helper. No Release/tag is to be created solely to test this work, and no production deployment is authorized by this design.
+The paired CLI/helper updater and its native Windows process tests are implemented on the integration branch. CI run [48726561812](https://github.com/ZelleoO/RouteWeaver/actions/runs/48726561812) passed Linux and native Windows full Go tests, vet, Windows updater smoke, six install crash boundaries, six helper-to-helper rollback boundaries, and seven legacy CLI-only rollback boundaries. This is synthetic CI evidence, not clean-machine acceptance against a published RouteWeaver Release. Older CLI builds that do not contain the paired updater still require a one-time full-archive installation to acquire the new CLI/helper pair. No Release/tag, merge, or production deployment is authorized by this document.
 
 
 ## Transaction journal contract (implementation gate)
@@ -105,14 +108,14 @@ Minimum record:
   },
   "sha256": {
     "cli_new": "64 lowercase hex",
-    "helper_new": "64 lowercase hex",
+    "helper_new": "64 lowercase hex; all-zero only when rollback restores a CLI-only installation",
     "cli_previous": "64 lowercase hex",
-    "helper_previous": "64 lowercase hex"
+    "helper_previous": "64 lowercase hex; all-zero only for first install without a previous helper"
   }
 }
 ```
 
-All paths must be absolute, in the same validated installation directory, and match the transaction's deterministic filename policy. A journal with a different schema/protocol version, invalid digest, duplicate/aliased path, reparse-point path, unexpected phase, or inconsistent action must fail closed and remain available for diagnosis. Do not silently delete or overwrite an unrecognized journal.
+All paths must be absolute, in the same validated installation directory, and match the transaction's deterministic filename policy. The all-zero digest is a state sentinel, not a file digest: `helper_previous` may be zero only for a first install with no prior helper; `helper_new` may be zero only for rollback to a legacy CLI-only state. In the latter case, `helper_worker` must still match the current installed helper digest. A journal with a different schema/protocol version, invalid digest, duplicate/aliased path, reparse-point path, unexpected phase, or inconsistent action must fail closed and remain available for diagnosis. Do not silently delete or overwrite an unrecognized journal.
 
 ### Allowed phase transitions
 
@@ -121,6 +124,8 @@ Install:
 
 Rollback:
 `rollback_prepared -> parent_exited -> failed_pair_durable -> helper_restored -> cli_restored -> rollback_committed`
+
+For a legacy CLI-only target, `failed_pair_durable:remove_helper` is the durable deletion intent. `helper_restored` means either the previous helper has been restored and verified, or the helper target has been removed and its absence verified.
 
 Recovery may transition only from an explicitly recognized interrupted phase to either a verified old pair or a verified new pair. It must not skip a phase based on the apparent existence of a target file. Before each destructive operation, persist and flush the intent phase; after the operation, re-open and hash the resulting file, then persist the completion phase. The journal must distinguish "intent recorded, operation outcome unknown" from "operation verified complete".
 
@@ -133,10 +138,12 @@ Recovery may transition only from an explicitly recognized interrupted phase to 
 | `backups_durable` | Both backups match previous hashes | Continue helper replacement, or restore pair if any staged input is invalid |
 | `helper_replaced` | Helper target matches new helper hash; CLI target and both backups match expected hashes | Continue CLI replacement; otherwise restore helper from verified backup |
 | `cli_replaced` | Both targets match new hashes and both backups match previous hashes | Commit only after durable terminal result can be written |
+| `failed_pair_durable:remove_helper` (legacy rollback) | Current helper matches `helper_previous`; failed-helper snapshot is durable | Remove only the digest-verified helper; if already absent, continue only with this durable intent |
+| `helper_restored` (legacy rollback) | Helper target is absent; CLI target is still the failed/current image or is already restored | Restore CLI from the verified backup, then verify the CLI-only result |
 | `committed` | Both installed targets match new hashes | Treat as completed; preserve backups for explicit rollback |
 | Any mismatch / unknown phase | Preserve journal and every existing transaction artifact | Stop and require explicit operator recovery; never overwrite either target |
 
-Rollback follows the symmetric rule: preserve the currently installed pair as failed images, restore the previous helper first from a staged non-running copy, then restore the previous CLI, verifying both hashes after each operation. The only previous-image backups are not consumed during the transaction. They remain until the rollback terminal state and result are durably recorded; cleanup is a separate, idempotent step.
+Rollback preserves the currently installed pair as failed images. If a previous helper exists, restore it first from a staged non-running copy; if the prior state had no helper, remove the current helper only after the durable `remove_helper` intent and digest check. Then restore the previous CLI and verify the resulting pair or CLI-only state. Previous-image backups are not consumed until the rollback terminal state and result are durable; cleanup is a separate, idempotent step.
 
 ### Durability and locking requirements
 

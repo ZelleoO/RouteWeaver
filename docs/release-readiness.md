@@ -248,6 +248,18 @@ The previously pending workflows for commit `d2deb6e13f9a7109c316e44e3fd9b26dbb9
 This closes the CI execution gate for HEAD d2deb6e only. It does not close real external datapath acceptance, clean-machine published-release installation, source licensing approval, or the Windows helper self-update limitation. The helper is still not refreshed by CLI self-update; a safe second-process replacement design and its Windows success/failure lifecycle tests remain required. No merge, release/tag, production feed activation or deployment was performed.
 
 
-## Windows helper self-update — design gate
+## Windows Paired Updater — legacy migration rollback acceptance (2026-12-11)
 
-A staged two-process design is documented in [docs/windows-helper-self-update-design.md](windows-helper-self-update-design.md). It requires both CLI and helper to be extracted from the same provenance-verified release archive, independently digest-checked, and installed through a staged bootstrap process that never overwrites its running image. It also requires paired CLI/helper backups and a transaction journal so rollback restores both files. This is a design proposal only; implementation and native Windows process-level tests are still required. Until then, self-update replaces only `routeweaver.exe`, and helper upgrades require a full archive replacement.
+Implemented on integration head `018510f9bee8d5f3918aa971864595d233bd452879e1d939a0b98364d8b5c15d` with code commit `84c32e46823e7111e17d3f30d4c0211d16dda678feeb85d43e40bc4862f3ca41` and process-matrix commit `018510f9bee8d5f3918aa971864595d233bd452879e1d939a0b98364d8b5c15d`.
+
+- Rollback now supports a first paired install whose previous state was CLI-only. The all-zero `helper_new` digest explicitly means the restored helper target must be absent; it is not treated as a file hash.
+- The current v2 helper is the rollback worker. It preserves the current helper as a failed snapshot, persists `remove_helper` before deletion, verifies the digest before deleting, and only commits after verifying the CLI-only state.
+- Recovery accepts a missing helper only at the journaled `failed_pair_durable:remove_helper` boundary or later verified phases. An unexpected helper digest fails closed and is preserved.
+- Added direct journal/transaction tests and a native Windows process-level crash matrix covering seven legacy rollback boundaries, including interruption after helper deletion but before phase advancement.
+
+CI [48726561812](https://github.com/ZelleoO/RouteWeaver/actions/runs/48726561812) completed SUCCESS:
+- Linux: dependency verification, full Go tests, vet, and Windows CLI/helper cross-build — PASS.
+- Native Windows: dependency verification, full Go tests, vet, updater smoke, six paired-install crash boundaries, six helper-to-helper rollback boundaries, and seven legacy CLI-only rollback boundaries — PASS.
+- The Windows log confirms failed CLI/helper snapshots are retained and disposable artifacts are cleaned, including the deferred-delete fallback for the running helper self-copy.
+
+This closes the CI/process-matrix gate for the tested integration snapshot. It does not replace a real clean-machine Windows install/update/rollback test against a published RouteWeaver prerelease and tag-specific provenance. PR #4 remains draft/open/unmerged; `main` is unchanged. No Release/tag, production feed activation, deployment, or public data publication was performed.
