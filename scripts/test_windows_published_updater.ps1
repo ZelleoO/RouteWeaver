@@ -28,6 +28,22 @@ function Get-RouteWeaverVersion([string]$path) {
     return [string]($output | Select-Object -First 1)
 }
 
+function Get-SharedFileSha256([string]$path) {
+    # Permit concurrent rename/delete while hashing. FileShare.Read alone can
+    # keep a Windows image from being replaced by MoveFileExW.
+    $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+    $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = $sha256.ComputeHash($stream)
+        return [BitConverter]::ToString($digest).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $sha256.Dispose()
+        $stream.Dispose()
+    }
+}
+
 function Wait-ForPair([string]$cli, [string]$helper, [string]$expectedVersion, [string]$expectedCliHash, [string]$expectedHelperHash) {
     $deadline = (Get-Date).AddSeconds(90)
     $lastCliHash = "<not-read>"
@@ -38,8 +54,8 @@ function Wait-ForPair([string]$cli, [string]$helper, [string]$expectedVersion, [
             # Never execute the CLI while the Helper may still be replacing it.
             # Starting the executable during this window can hold an image
             # section open and make MoveFileExW fail with ERROR_ACCESS_DENIED.
-            $lastCliHash = (Get-FileHash -LiteralPath $cli -Algorithm SHA256).Hash.ToLowerInvariant()
-            $lastHelperHash = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lastCliHash = (Get-SharedFileSha256 $cli)
+            $lastHelperHash = (Get-SharedFileSha256 $helper)
             if ($lastCliHash -eq $expectedCliHash -and $lastHelperHash -eq $expectedHelperHash) {
                 return
             }
