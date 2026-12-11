@@ -44,8 +44,11 @@ function Get-SharedFileSha256([string]$path) {
     }
 }
 
-function Wait-ForPair([string]$cli, [string]$helper, [string]$expectedVersion, [string]$expectedCliHash, [string]$expectedHelperHash) {
+function Wait-ForPair([string]$cli, [string]$helper, [string]$expectedVersion, [string]$expectedCliHash, [string]$expectedHelperHash, [switch]$RequirePreviousBackupsRemoved) {
     $deadline = (Get-Date).AddSeconds(90)
+    $journalPath = "${cli}.update-transaction.json"
+    $cliBackupPath = "${cli}.previous"
+    $helperBackupPath = "${helper}.previous"
     $lastCliHash = "<not-read>"
     $lastHelperHash = "<not-read>"
     $lastError = ""
@@ -56,7 +59,12 @@ function Wait-ForPair([string]$cli, [string]$helper, [string]$expectedVersion, [
             # section open and make MoveFileExW fail with ERROR_ACCESS_DENIED.
             $lastCliHash = (Get-SharedFileSha256 $cli)
             $lastHelperHash = (Get-SharedFileSha256 $helper)
-            if ($lastCliHash -eq $expectedCliHash -and $lastHelperHash -eq $expectedHelperHash) {
+            $journalClean = !(Test-Path -LiteralPath $journalPath)
+            $backupsClean = !$RequirePreviousBackupsRemoved -or (
+                !(Test-Path -LiteralPath $cliBackupPath) -and
+                !(Test-Path -LiteralPath $helperBackupPath)
+            )
+            if ($lastCliHash -eq $expectedCliHash -and $lastHelperHash -eq $expectedHelperHash -and $journalClean -and $backupsClean) {
                 return
             }
         }
@@ -67,7 +75,6 @@ function Wait-ForPair([string]$cli, [string]$helper, [string]$expectedVersion, [
         Start-Sleep -Milliseconds 250
     } while ((Get-Date) -lt $deadline)
 
-    $journalPath = "${cli}.update-transaction.json"
     $resultPath = "${cli}.update-result.json"
     $journal = if (Test-Path -LiteralPath $journalPath) { Get-Content -LiteralPath $journalPath -Raw } else { "<absent>" }
     $result = if (Test-Path -LiteralPath $resultPath) { Get-Content -LiteralPath $resultPath -Raw } else { "<absent>" }
@@ -80,6 +87,8 @@ function Wait-ForPair([string]$cli, [string]$helper, [string]$expectedVersion, [
         observedHelperHash = $lastHelperHash
         lastError = $lastError
         helperProcesses = $helperProcesses
+        previousCLIBackupExists = Test-Path -LiteralPath $cliBackupPath
+        previousHelperBackupExists = Test-Path -LiteralPath $helperBackupPath
         journal = $journal
         result = $result
     } | ConvertTo-Json -Compress -Depth 6
@@ -139,7 +148,7 @@ try {
     $rollbackOutput = & $targetCli rollback-self-update
     Write-Host "Published CLI rollback command output: $rollbackOutput"
     if ($LASTEXITCODE -ne 0) { throw "Published CLI rollback command failed: $rollbackOutput" }
-    Wait-ForPair $targetCli $targetHelper $OldVersion $oldCliHash $oldHelperHash
+    Wait-ForPair $targetCli $targetHelper $OldVersion $oldCliHash $oldHelperHash -RequirePreviousBackupsRemoved
     if ((Get-FileHash -LiteralPath $targetCli -Algorithm SHA256).Hash.ToLowerInvariant() -ne $oldCliHash) {
         throw "Rollback did not restore the exact previous published CLI"
     }
