@@ -67,7 +67,7 @@ func EncodeRollbackManifest(m RollbackManifest) ([]byte, error) {
 	data, err := json.Marshal(m)
 	if err != nil { return nil, err }
 	if len(data) > 4<<10 { return nil, errors.New("rollback manifest exceeds size limit") }
-	return append(data, '\\n'), nil
+	return append(data, '\n'), nil
 }
 
 func DecodeRollbackManifest(data []byte) (RollbackManifest, error) {
