@@ -35,12 +35,18 @@ func validateBackupFileACL(file *os.File) error {
 		return errors.New("backup security descriptor is unavailable")
 	}
 	owner, _, err := sd.Owner()
-	if err != nil || owner == nil {
-		return fmt.Errorf("backup owner SID is unavailable: %w", err)
+	if err != nil {
+		return fmt.Errorf("read backup owner SID: %w", err)
+	}
+	if owner == nil {
+		return errors.New("backup owner SID is unavailable")
 	}
 	tokenUser, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil || tokenUser == nil || tokenUser.User.Sid == nil {
-		return fmt.Errorf("current process user SID is unavailable: %w", err)
+	if err != nil {
+		return fmt.Errorf("read current process user SID: %w", err)
+	}
+	if tokenUser == nil || tokenUser.User.Sid == nil {
+		return errors.New("current process user SID is unavailable")
 	}
 	if !owner.Equals(tokenUser.User.Sid) {
 		return errors.New("backup file owner is not the current process user")
