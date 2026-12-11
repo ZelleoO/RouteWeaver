@@ -18,6 +18,8 @@ type SourceData struct {
 	RawSHA256 string
 	LicenseName string
 	LicenseURL string
+	LocalUseAllowed bool
+	LocalUseEvidence *LicenseEvidenceInfo
 	LicenseEvidence *LicenseEvidenceInfo
 	Attribution string
 	AttributionRequired bool
@@ -44,6 +46,8 @@ type SourceInfo struct {
 	RawSHA256 string `json:"raw_sha256,omitempty"`
 	LicenseName string `json:"license_name,omitempty"`
 	LicenseURL string `json:"license_url,omitempty"`
+	LocalUseAllowed bool `json:"local_use_allowed,omitempty"`
+	LocalUseEvidence *LicenseEvidenceInfo `json:"local_use_evidence,omitempty"`
 	LicenseEvidence *LicenseEvidenceInfo `json:"license_evidence,omitempty"`
 	Attribution string `json:"attribution,omitempty"`
 	AttributionRequired bool `json:"attribution_required"`
@@ -72,6 +76,7 @@ type Result struct {
 	Prefixes map[string][]string `json:"prefixes"`
 	Conflicts []Conflict `json:"conflicts"`
 	CanPublish bool `json:"can_publish"`
+	CanRedistribute bool `json:"can_redistribute"`
 }
 
 type domainOwner struct {
@@ -96,6 +101,7 @@ func Build(inputs []SourceData) (Result, error) {
 		Domains: make(map[string][]string),
 		Prefixes: make(map[string][]string),
 		CanPublish: true,
+		CanRedistribute: true,
 	}
 	domainOwners := make(map[string][]domainOwner)
 	var prefixOwners []prefixOwner
@@ -110,12 +116,15 @@ func Build(inputs []SourceData) (Result, error) {
 		info := SourceInfo{
 			SourceID: input.SourceID, Category: input.Category, Format: input.Format,
 			URL: input.URL, UpdatedAt: input.UpdatedAt, RawSHA256: input.RawSHA256,
-			LicenseName: input.LicenseName, LicenseURL: input.LicenseURL, LicenseEvidence: input.LicenseEvidence, Attribution: input.Attribution,
+			LicenseName: input.LicenseName, LicenseURL: input.LicenseURL, LocalUseAllowed: input.LocalUseAllowed, LocalUseEvidence: input.LocalUseEvidence, LicenseEvidence: input.LicenseEvidence, Attribution: input.Attribution,
 			AttributionRequired: input.AttributionRequired, RedistributionAllowed: input.RedistributionAllowed,
 			CommercialUseAllowed: input.CommercialUseAllowed, ShareAlike: input.ShareAlike,
 			Manual: input.Manual, DomainCount: len(input.Parsed.Domains), PrefixCount: len(input.Parsed.Prefixes),
 		}
 		result.Sources = append(result.Sources, info)
+		if !input.Manual && (!input.RedistributionAllowed || input.CommercialUseAllowed == nil || !*input.CommercialUseAllowed || input.ShareAlike == nil || *input.ShareAlike || input.LicenseEvidence == nil || input.LicenseEvidence.Scope != "feed-data") {
+			result.CanRedistribute = false
+		}
 		for _, domain := range input.Parsed.Domains {
 			if strings.TrimSpace(domain) == "" {
 				return Result{}, fmt.Errorf("source %q contains an empty normalized domain", input.SourceID)
