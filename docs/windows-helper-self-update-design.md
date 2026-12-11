@@ -145,6 +145,12 @@ Recovery may transition only from an explicitly recognized interrupted phase to 
 
 Rollback preserves the currently installed pair as failed images. If a previous helper exists, restore it first from a staged non-running copy; if the prior state had no helper, remove the current helper only after the durable `remove_helper` intent and digest check. Then restore the previous CLI and verify the resulting pair or CLI-only state. Previous-image backups are not consumed until the rollback terminal state and result are durable; cleanup is a separate, idempotent step.
 
+### Durable rollback manifest
+
+Each successful install retains `routeweaver.exe.previous.manifest.json` beside the previous CLI and Helper backups. Schema v1 records the transaction ID, SHA-256 of the previous CLI and Helper (the all-zero Helper digest is permitted only for an explicitly CLI-only previous installation), and SHA-256 of the installed CLI and Helper pair. The manifest is written before destructive replacement; when an older protocol-v2 CLI starts the transaction without a manifest, the staged v2 helper may derive it from the validated `prepared` journal before any destructive operation. It must not recreate a missing manifest after the transaction advances.
+
+Before rollback, the CLI verifies both previous backups against the manifest and verifies that the currently installed pair still matches the recorded installed hashes. Missing, unexpected, malformed or mismatched backups/manifest fail closed; helper absence is never inferred merely from a missing backup. The helper validates the manifest against the reversed transaction journal and removes it only after rollback is committed. A committed cleanup retry permits an already-removed manifest. The manifest is an integrity record, not a cryptographic signature against a same-user attacker who can rewrite both the manifest and binaries.
+
 ### Durability and locking requirements
 
 - Acquire an installation-scoped exclusive lock before inspecting or creating a transaction. A second updater must refuse while a journal/lock indicates an active transaction.
