@@ -95,3 +95,27 @@ func TestFromManualOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildMarksLocalOnlyFeedAsNotRedistributable(t *testing.T) {
+	result, err := Build([]SourceData{{
+		SourceID: "local-only-feed",
+		Category: "blocked-domains",
+		Format: "domain-list",
+		URL: "https://example.org/feed.txt",
+		LicenseName: "Local-use-only",
+		LocalUseAllowed: true,
+		LocalUseEvidence: &LicenseEvidenceInfo{Type: "written-permission", URL: "https://example.org/terms", Scope: "feed-data-local-use", ReviewedAt: "2026-12-11"},
+		RedistributionAllowed: false,
+		Parsed: sources.ParsedList{Domains: []string{"example.org"}},
+	}})
+	if err != nil { t.Fatal(err) }
+	if !result.CanPublish {
+		t.Fatal("conflict-free local-only feed should remain buildable")
+	}
+	if result.CanRedistribute {
+		t.Fatal("local-only feed must not be marked redistributable")
+	}
+	if len(result.Sources) != 1 || !result.Sources[0].LocalUseAllowed || result.Sources[0].LocalUseEvidence == nil {
+		t.Fatalf("local-use evidence was not preserved: %+v", result.Sources)
+	}
+}
