@@ -1,0 +1,106 @@
+//go:build windows
+
+package threexui
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	fileReadDataMask = 0x0001
+	inheritOnlyACE   = 0x08
+)
+
+// validateBackupFileACL checks the DACL on the exact newly-created file handle.
+// Windows ignores POSIX mode bits for access decisions, so chmod(0600) is not
+// evidence that an Xray backup is private.
+func validateBackupFileACL(file *os.File) error {
+	if file == nil {
+		return errors.New("backup file handle is nil")
+	}
+	sd, err := windows.GetSecurityInfo(
+		windows.Handle(file.Fd()),
+		windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION,
+	)
+	if err != nil {
+		return fmt.Errorf("read backup security descriptor: %w", err)
+	}
+	if sd == nil {
+		return errors.New("backup security descriptor is unavailable")
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil {
+		return fmt.Errorf("backup owner SID is unavailable: %w", err)
+	}
+	tokenUser, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil || tokenUser == nil || tokenUser.User.Sid == nil {
+		return fmt.Errorf("current process user SID is unavailable: %w", err)
+	}
+	if !owner.Equals(tokenUser.User.Sid) {
+		return errors.New("backup file owner is not the current process user")
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return fmt.Errorf("backup DACL is unavailable: %w", err)
+	}
+	if dacl == nil {
+		return errors.New("backup has a null DACL and is accessible to everyone")
+	}
+
+	systemSID, err := windows.StringToSid("S-1-5-18")
+	if err != nil {
+		return fmt.Errorf("resolve LocalSystem SID: %w", err)
+	}
+	adminSID, err := windows.StringToSid("S-1-5-32-544")
+	if err != nil {
+		return fmt.Errorf("resolve built-in Administrators SID: %w", err)
+	}
+
+	ownerCanRead := false
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return fmt.Errorf("read backup DACL entry %d: %w", i, err)
+		}
+		if ace == nil {
+			return fmt.Errorf("backup DACL entry %d is empty", i)
+		}
+		if ace.Header.AceFlags&inheritOnlyACE != 0 {
+			continue
+		}
+
+		switch ace.Header.AceType {
+		case windows.ACCESS_DENIED_ACE_TYPE:
+			if ace.Mask&(fileReadDataMask|windows.GENERIC_READ|windows.GENERIC_ALL) != 0 {
+				return errors.New("backup DACL contains a read-deny ACE; owner read access is not guaranteed")
+			}
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			if ace.Mask == 0 {
+				continue
+			}
+			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+			if !sid.IsValid() {
+				return fmt.Errorf("backup DACL entry %d has an invalid SID", i)
+			}
+			allowedPrincipal := sid.Equals(owner) || sid.Equals(systemSID) || sid.Equals(adminSID)
+			if !allowedPrincipal {
+				return errors.New("backup DACL grants access to a principal other than the file owner, SYSTEM or Administrators")
+			}
+			if sid.Equals(owner) && ace.Mask&(fileReadDataMask|windows.GENERIC_READ|windows.GENERIC_ALL) != 0 {
+				ownerCanRead = true
+			}
+		default:
+			return fmt.Errorf("backup DACL contains unsupported ACE type %d; refusing to assume it is private", ace.Header.AceType)
+		}
+	}
+	if !ownerCanRead {
+		return errors.New("backup DACL does not explicitly grant the file owner read access")
+	}
+	return nil
+}
