@@ -80,3 +80,31 @@ jobs:
       - name: Run paired install and rollback crash matrix
         shell: pwsh
         run: ./scripts/test_windows_updater_crash_matrix.ps1
+      - name: Download existing published RC2 and RC4 Windows archives
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pairs = @(
+            @{ Tag = "v1.0.0-rc.2"; Directory = "previous"; Asset = "routeweaver-v1.0.0-rc.2-windows-amd64.zip" },
+            @{ Tag = "v1.0.0-rc.4"; Directory = "current"; Asset = "routeweaver-v1.0.0-rc.4-windows-amd64.zip" }
+          )
+          foreach ($pair in $pairs) {
+            New-Item -ItemType Directory -Path $pair.Directory -Force | Out-Null
+            gh release download $pair.Tag --repo $env:GITHUB_REPOSITORY --pattern $pair.Asset --pattern SHA256SUMS --dir $pair.Directory
+            if ($LASTEXITCODE -ne 0) { throw "Could not download published assets for $($pair.Tag)" }
+            $manifest = Get-Content (Join-Path $pair.Directory "SHA256SUMS")
+            $line = @($manifest | Where-Object { $_ -match "^[a-fA-F0-9]{64}  $([regex]::Escape($pair.Asset))$" })
+            if ($line.Count -ne 1) { throw "SHA256SUMS must contain exactly one entry for $($pair.Asset)" }
+            $expected = ($line[0] -split "\\s+")[0].ToLowerInvariant()
+            $actual = (Get-FileHash (Join-Path $pair.Directory $pair.Asset) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected) { throw "SHA256 mismatch for $($pair.Asset)" }
+            gh attestation verify (Join-Path $pair.Directory $pair.Asset) --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) { throw "Attestation verification failed for $($pair.Asset)" }
+          }
+      - name: Run real published Windows install and rollback
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/test_windows_published_updater.ps1 -Repository $env:GITHUB_REPOSITORY -OldVersion "v1.0.0-rc.2" -TargetVersion "v1.0.0-rc.4" -OldArchive "previous/routeweaver-v1.0.0-rc.2-windows-amd64.zip" -TargetArchive "current/routeweaver-v1.0.0-rc.4-windows-amd64.zip" -HarnessPath "./routeweaver-updater-acceptance.exe"
