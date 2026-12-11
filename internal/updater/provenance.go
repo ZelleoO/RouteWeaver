@@ -39,7 +39,7 @@ const (
 	githubOIDCIssuer = "https://token.actions.githubusercontent.com"
 	githubTUFRepositoryBaseURL = "https://tuf-repo.github.com"
 	slsaV1Predicate  = "https://slsa.dev/provenance/v1"
-	githubBuildType       = "https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1"
+	githubBuildType       = "https://actions.github.io/buildtypes/workflow/v1"
 	githubRunnerBuilderID = "https://github.com/actions/runner/github-hosted"
 	releaseWorkflow       = ".github/workflows/release.yml"
 )
