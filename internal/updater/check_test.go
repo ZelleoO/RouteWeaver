@@ -26,8 +26,12 @@ func releaseJSON(tag string, draft, prerelease bool, repo string) []byte {
 }
 
 func clientFor(body []byte) *http.Client {
+	return clientForEndpoint(body, "https://api.github.com/repos/acme/RouteWeaver/releases/latest")
+}
+
+func clientForEndpoint(body []byte, endpoint string) *http.Client {
 	return &http.Client{Transport:roundTripFunc(func(r *http.Request)(*http.Response,error){
-		if r.URL.String() != "https://api.github.com/repos/acme/RouteWeaver/releases/latest" { return nil, fmt.Errorf("unexpected URL: %s",r.URL) }
+		if r.URL.String() != endpoint { return nil, fmt.Errorf("unexpected URL: %s",r.URL) }
 		return &http.Response{StatusCode:200,Status:"200 OK",Header:make(http.Header),Body:io.NopCloser(strings.NewReader(string(body))),ContentLength:int64(len(body)),Request:r},nil
 	})}
 }
@@ -108,4 +112,50 @@ func TestCheckRejectsMalformedRepositoryAndCurrentVersion(t *testing.T) {
 	body:=releaseJSON("v1.2.0",false,false,"acme/RouteWeaver")
 	if _,err:=check(context.Background(),"../RouteWeaver","1.0.0","linux","amd64",clientFor(body)); err==nil { t.Fatal("expected invalid repository error") }
 	if _,err:=check(context.Background(),"acme/RouteWeaver","dev","linux","amd64",clientFor(body)); err==nil { t.Fatal("expected invalid current version error") }
+}
+
+func TestCheckTagSelectsExactPublishedPrerelease(t *testing.T) {
+	const tag = "v1.2.0-rc.4"
+	body := releaseJSON(tag, false, true, "acme/RouteWeaver")
+	endpoint := "https://api.github.com/repos/acme/RouteWeaver/releases/tags/" + tag
+	result, err := checkTag(context.Background(), "acme/RouteWeaver", tag, "v1.2.0-rc.3", "linux", "amd64", clientForEndpoint(body, endpoint))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.UpdateAvailable || result.LatestVersion != tag {
+		t.Fatalf("unexpected prerelease result: %+v", result)
+	}
+	if result.AssetName != "routeweaver-"+tag+"-linux-amd64.tar.gz" {
+		t.Fatalf("unexpected prerelease asset: %+v", result)
+	}
+}
+
+func TestCheckTagRejectsWrongDraftAndStableRelease(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tag string
+		draft bool
+		prerelease bool
+		expectedTag string
+	}{
+		{name: "wrong tag", tag: "v1.2.0-rc.3", prerelease: true, expectedTag: "v1.2.0-rc.4"},
+		{name: "draft", tag: "v1.2.0-rc.4", draft: true, prerelease: true, expectedTag: "v1.2.0-rc.4"},
+		{name: "stable", tag: "v1.2.0", prerelease: false, expectedTag: "v1.2.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := releaseJSON(tc.tag, tc.draft, tc.prerelease, "acme/RouteWeaver")
+			endpoint := "https://api.github.com/repos/acme/RouteWeaver/releases/tags/" + tc.expectedTag
+			_, err := checkTag(context.Background(), "acme/RouteWeaver", tc.expectedTag, "v1.2.0-rc.3", "linux", "amd64", clientForEndpoint(body, endpoint))
+			if err == nil {
+				t.Fatal("unexpected release selection was accepted")
+			}
+		})
+	}
+}
+
+func TestCheckTagRejectsInvalidTagBeforeRequest(t *testing.T) {
+	_, err := checkTag(context.Background(), "acme/RouteWeaver", "../latest", "v1.0.0-rc.1", "linux", "amd64", clientForEndpoint(nil, ""))
+	if err == nil {
+		t.Fatal("invalid tag was accepted")
+	}
 }

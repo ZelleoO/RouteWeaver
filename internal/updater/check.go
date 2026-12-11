@@ -62,7 +62,20 @@ func Check(ctx context.Context, repository, currentVersion, goos, goarch string)
 	return check(ctx, repository, currentVersion, goos, goarch, newHTTPClient())
 }
 
+// checkTag selects one exact, published prerelease tag. It is used by the
+// explicit prerelease acceptance path; normal self-update remains stable-only.
+func checkTag(ctx context.Context, repository, tag, currentVersion, goos, goarch string, client *http.Client) (Result, error) {
+	if _, err := parseVersion(tag); err != nil {
+		return Result{}, fmt.Errorf("release tag is not a supported semantic version: %w", err)
+	}
+	return checkRelease(ctx, repository, currentVersion, goos, goarch, "tags/"+url.PathEscape(tag), tag, true, client)
+}
+
 func check(ctx context.Context, repository, currentVersion, goos, goarch string, client *http.Client) (Result, error) {
+	return checkRelease(ctx, repository, currentVersion, goos, goarch, "latest", "", false, client)
+}
+
+func checkRelease(ctx context.Context, repository, currentVersion, goos, goarch, releaseEndpoint, expectedTag string, expectedPrerelease bool, client *http.Client) (Result, error) {
 	if !repositoryRE.MatchString(repository) {
 		return Result{}, fmt.Errorf("repository must be in owner/name form")
 	}
@@ -84,7 +97,7 @@ func check(ctx context.Context, repository, currentVersion, goos, goarch string,
 	if goos == "windows" {
 		ext = "zip"
 	}
-	endpoint := apiBase + "/repos/" + parts[0] + "/" + parts[1] + "/releases/latest"
+	endpoint := apiBase + "/repos/" + parts[0] + "/" + parts[1] + "/releases/" + releaseEndpoint
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return Result{}, fmt.Errorf("create latest release request: %w", err)
@@ -110,8 +123,11 @@ func check(ctx context.Context, repository, currentVersion, goos, goarch string,
 	if err := json.Unmarshal(data, &release); err != nil {
 		return Result{}, fmt.Errorf("decode latest release response: %w", err)
 	}
-	if release.Draft || release.Prerelease {
-		return Result{}, fmt.Errorf("GitHub latest release endpoint returned a draft or prerelease")
+	if release.Draft || release.Prerelease != expectedPrerelease {
+		return Result{}, fmt.Errorf("GitHub release endpoint returned a draft or a release with an unexpected prerelease status")
+	}
+	if expectedTag != "" && release.TagName != expectedTag {
+		return Result{}, fmt.Errorf("GitHub release tag %q does not match requested tag %q", release.TagName, expectedTag)
 	}
 	latest, err := parseVersion(release.TagName)
 	if err != nil {

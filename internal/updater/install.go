@@ -31,12 +31,34 @@ func Install(ctx context.Context, repository, currentVersion, executablePath, go
 	return InstallWithVerifier(ctx, repository, currentVersion, executablePath, goos, goarch, client, verifyReleaseProvenance)
 }
 
+// InstallRelease installs one explicitly selected published prerelease. It is
+// intended for release acceptance and opt-in preview workflows; normal
+// self-update continues to select only the latest stable release.
+func InstallRelease(ctx context.Context, repository, releaseTag, currentVersion, executablePath, goos, goarch string, client *http.Client) error {
+	return installWithCheck(ctx, repository, currentVersion, executablePath, goos, goarch, client,
+		func(ctx context.Context, repository, currentVersion, goos, goarch string, client *http.Client) (Result, error) {
+			return checkTag(ctx, repository, releaseTag, currentVersion, goos, goarch, client)
+		}, verifyReleaseProvenance)
+}
+
 // InstallWithVerifier is the deterministic integration seam used by updater
 // lifecycle tests. Production callers must use Install, which always verifies
 // GitHub Sigstore provenance before extracting or replacing the executable.
 func InstallWithVerifier(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client, verifier ProvenanceVerifier) error {
+	return installWithCheck(ctx, repository, currentVersion, executablePath, goos, goarch, client,
+		func(ctx context.Context, repository, currentVersion, goos, goarch string, client *http.Client) (Result, error) {
+			return check(ctx, repository, currentVersion, goos, goarch, client)
+		}, verifier)
+}
+
+type releaseChecker func(context.Context, string, string, string, string, *http.Client) (Result, error)
+
+func installWithCheck(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client, checker releaseChecker, verifier ProvenanceVerifier) error {
 	if verifier == nil {
 		return fmt.Errorf("release provenance verifier is required")
+	}
+	if checker == nil {
+		return fmt.Errorf("release selector is required")
 	}
 	if goos != "linux" && goos != "darwin" && goos != "windows" {
 		return fmt.Errorf("self-update is supported only on Linux, macOS and Windows; current platform is %s", goos)
@@ -44,7 +66,7 @@ func InstallWithVerifier(ctx context.Context, repository, currentVersion, execut
 	if client == nil {
 		client = newHTTPClient()
 	}
-	release, err := check(ctx, repository, currentVersion, goos, goarch, client)
+	release, err := checker(ctx, repository, currentVersion, goos, goarch, client)
 	if err != nil {
 		return err
 	}
