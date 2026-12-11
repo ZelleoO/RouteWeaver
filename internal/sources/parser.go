@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
@@ -18,9 +19,18 @@ type ParsedList struct {
 }
 
 type ParseStats struct {
-	InputEntries  int
-	UniqueEntries int
-	Duplicates    int
+	InputEntries    int
+	UniqueEntries   int
+	Duplicates      int
+	RejectedEntries int
+}
+
+type ParseOptions struct {
+	// InvalidEntries is "reject" (default) or "skip".
+	InvalidEntries string
+	// Both limits are required when InvalidEntries is "skip".
+	MaxInvalidEntries int
+	MaxInvalidPercent float64
 }
 
 type lineEntry struct {
@@ -28,26 +38,80 @@ type lineEntry struct {
 	Value  string
 }
 
-// ParseDomainList parses one domain per line, normalizes values and removes duplicates.
+// ParseDomainList parses a strict one-domain-per-line list.
 func ParseDomainList(reader io.Reader) (ParsedList, error) {
-	entries, err := readLines(reader)
+	return ParseDomainListWithOptions(reader, ParseOptions{})
+}
+
+// ParseDomainListWithOptions supports explicitly bounded skipping of malformed
+// records. The default and zero-value policy is strict rejection.
+
+func isWhitespace(character rune) bool {
+	return unicode.IsSpace(character) || (character >= '\u001c' && character <= '\u001f')
+}
+
+func ParseDomainListWithOptions(reader io.Reader, options ParseOptions) (ParsedList, error) {
+	policy := options.InvalidEntries
+	if policy == "" {
+		policy = "reject"
+	}
+	if policy != "reject" && policy != "skip" {
+		return ParsedList{}, fmt.Errorf("invalid_entries must be reject or skip")
+	}
+	if policy == "skip" {
+		if options.MaxInvalidEntries < 1 || options.MaxInvalidPercent <= 0 || options.MaxInvalidPercent > 1 {
+			return ParsedList{}, fmt.Errorf("skip policy requires max_invalid_entries > 0 and max_invalid_percent in (0, 1]")
+		}
+	} else if options.MaxInvalidEntries != 0 || options.MaxInvalidPercent != 0 {
+		return ParsedList{}, fmt.Errorf("invalid-entry limits require invalid_entries: skip")
+	}
+
+	entries, err := readLines(reader, true)
 	if err != nil {
 		return ParsedList{}, err
 	}
 	result := ParsedList{}
 	seen := make(map[string]struct{}, len(entries))
 	for _, item := range entries {
+		result.Stats.InputEntries++
+		if strings.IndexFunc(item.Value, isWhitespace) >= 0 {
+			if policy == "reject" {
+				return ParsedList{}, fmt.Errorf("line %d: whitespace inside entry %q", item.Number, item.Value)
+			}
+			result.Stats.RejectedEntries++
+			continue
+		}
 		domain, err := routing.NormalizeDomain(item.Value)
 		if err != nil {
-			return ParsedList{}, fmt.Errorf("line %d: %w", item.Number, err)
+			if policy == "reject" {
+				return ParsedList{}, fmt.Errorf("line %d: %w", item.Number, err)
+			}
+			result.Stats.RejectedEntries++
+			continue
 		}
-		result.Stats.InputEntries++
 		if _, exists := seen[domain]; exists {
 			result.Stats.Duplicates++
 			continue
 		}
 		seen[domain] = struct{}{}
 		result.Domains = append(result.Domains, domain)
+	}
+	if result.Stats.InputEntries == 0 {
+		return ParsedList{}, fmt.Errorf("domain list contains no entries")
+	}
+	if result.Stats.RejectedEntries > options.MaxInvalidEntries && policy == "skip" {
+		return ParsedList{}, fmt.Errorf("rejected entry count %d exceeds max_invalid_entries %d",
+			result.Stats.RejectedEntries, options.MaxInvalidEntries)
+	}
+	if policy == "skip" {
+		rejectedPercent := float64(result.Stats.RejectedEntries) / float64(result.Stats.InputEntries) * 100
+		if rejectedPercent > options.MaxInvalidPercent {
+			return ParsedList{}, fmt.Errorf("rejected entry rate %.4f%% exceeds max_invalid_percent %.4f%%",
+				rejectedPercent, options.MaxInvalidPercent)
+		}
+	}
+	if len(result.Domains) == 0 {
+		return ParsedList{}, fmt.Errorf("domain list contains no valid domains")
 	}
 	sort.Strings(result.Domains)
 	result.Stats.UniqueEntries = len(result.Domains)
@@ -56,7 +120,7 @@ func ParseDomainList(reader io.Reader) (ParsedList, error) {
 
 // ParseIPList parses one IP address or CIDR per line.
 func ParseIPList(reader io.Reader) (ParsedList, error) {
-	entries, err := readLines(reader)
+	entries, err := readLines(reader, false)
 	if err != nil {
 		return ParsedList{}, err
 	}
@@ -85,7 +149,7 @@ func ParseIPList(reader io.Reader) (ParsedList, error) {
 
 // ParseMixedList accepts domain names, IP addresses and CIDR prefixes.
 func ParseMixedList(reader io.Reader) (ParsedList, error) {
-	entries, err := readLines(reader)
+	entries, err := readLines(reader, false)
 	if err != nil {
 		return ParsedList{}, err
 	}
@@ -123,7 +187,7 @@ func ParseMixedList(reader io.Reader) (ParsedList, error) {
 	return result, nil
 }
 
-func readLines(reader io.Reader) ([]lineEntry, error) {
+func readLines(reader io.Reader, allowWhitespace bool) ([]lineEntry, error) {
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 4096), 1024*1024)
 	var entries []lineEntry
@@ -132,7 +196,7 @@ func readLines(reader io.Reader) ([]lineEntry, error) {
 		if value == "" || strings.HasPrefix(value, "#") {
 			continue
 		}
-		if strings.ContainsAny(value, " \t") {
+		if !allowWhitespace && strings.IndexFunc(value, isWhitespace) >= 0 {
 			return nil, fmt.Errorf("line %d: whitespace inside entry %q", line, value)
 		}
 		entries = append(entries, lineEntry{Number: line, Value: value})

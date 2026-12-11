@@ -99,6 +99,40 @@ func TestWriteArtifactsWithXrayIncludesRoutingAndChecksum(t *testing.T) {
 
 }
 
+func TestWriteArtifactsManifestIncludesLicenseEvidence(t *testing.T) {
+	root := t.TempDir()
+	commercialUseAllowed, shareAlike := true, false
+	result := Result{
+		Sources: []SourceInfo{{
+			SourceID: "licensed-feed", Category: "blocked-domains",
+			LicenseName: "CC0-1.0", LicenseURL: "https://example.org/license",
+			CommercialUseAllowed: &commercialUseAllowed, ShareAlike: &shareAlike,
+			LicenseEvidence: &LicenseEvidenceInfo{
+				Type: "explicit-data-license", URL: "https://example.org/data-license",
+				Scope: "feed-data", ReviewedAt: "2026-12-09",
+			},
+			RedistributionAllowed: true,
+		}},
+		Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true,
+	}
+	written, err := WriteArtifacts(root, result)
+	if err != nil { t.Fatal(err) }
+	data, err := os.ReadFile(written.ManifestPath)
+	if err != nil { t.Fatal(err) }
+	var manifest ArtifactManifest
+	if err := json.Unmarshal(data, &manifest); err != nil { t.Fatal(err) }
+	if len(manifest.Sources) != 1 || manifest.Sources[0].LicenseEvidence == nil {
+		t.Fatalf("license evidence missing from manifest: %+v", manifest.Sources)
+	}
+	if manifest.Sources[0].LicenseEvidence.Scope != "feed-data" || manifest.Sources[0].LicenseEvidence.ReviewedAt != "2026-12-09" {
+		t.Fatalf("license evidence changed in manifest: %+v", manifest.Sources[0].LicenseEvidence)
+	}
+	if manifest.Sources[0].CommercialUseAllowed == nil || !*manifest.Sources[0].CommercialUseAllowed ||
+		manifest.Sources[0].ShareAlike == nil || *manifest.Sources[0].ShareAlike {
+		t.Fatalf("source reuse restrictions missing from manifest: %+v", manifest.Sources[0])
+	}
+}
+
 func TestWriteArtifactsReleaseIdentityIncludesXrayRouting(t *testing.T) {
 	root := t.TempDir()
 	result := Result{Domains: map[string][]string{"force-vpn": {"example.org"}}, Prefixes: map[string][]string{}, CanPublish: true}
@@ -164,14 +198,61 @@ func TestWriteArtifactsRejectsRoutingSelectorsWithoutGeoData(t *testing.T) {
 	}
 }
 
-func TestWriteArtifactsRejectsPartialGeoDataPair(t *testing.T) {
+func TestWriteArtifactsAllowsGeoSiteOnlyWhenReferenced(t *testing.T) {
 	root := t.TempDir()
 	result := Result{Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true}
-	if _, err := WriteArtifactsWithAssets(root, result, []byte("{}"), []byte{1}, nil); err == nil {
-		t.Fatal("expected incomplete GeoData pair to be rejected")
+	routing := []byte(`{"routing":{"rules":[{"domain":["geosite:ROUTEWEAVER_FORCE_VPN"]}]}}`)
+	written, err := WriteArtifactsWithAssets(root, result, routing, []byte{1}, nil)
+	if err != nil {
+		t.Fatalf("GeoSite-only deployment should publish: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "build", "latest.json")); !os.IsNotExist(err) {
-		t.Fatalf("latest pointer should not be published, stat error: %v", err)
+	if written.GeoSitePath == "" || written.GeoIPPath != "" {
+		t.Fatalf("unexpected GeoData paths: %+v", written)
+	}
+	if err := VerifyLatest(root); err != nil {
+		t.Fatalf("GeoSite-only release failed verification: %v", err)
+	}
+}
+
+func TestWriteArtifactsAllowsGeoIPOnlyWhenReferenced(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true}
+	routing := []byte(`{"routing":{"rules":[{"ip":["geoip:ROUTEWEAVER_PRIVATE"]}]}}`)
+	written, err := WriteArtifactsWithAssets(root, result, routing, nil, []byte{2})
+	if err != nil {
+		t.Fatalf("GeoIP-only deployment should publish: %v", err)
+	}
+	if written.GeoSitePath != "" || written.GeoIPPath == "" {
+		t.Fatalf("unexpected GeoData paths: %+v", written)
+	}
+	if err := VerifyLatest(root); err != nil {
+		t.Fatalf("GeoIP-only release failed verification: %v", err)
+	}
+}
+
+
+func TestVerifyLatestRejectsOversizedGeoDataBeforeReading(t *testing.T) {
+	root := t.TempDir()
+	result := Result{Domains: map[string][]string{}, Prefixes: map[string][]string{}, CanPublish: true}
+	written, err := WriteArtifactsWithAssets(root, result, []byte(`{"routing":{}}`), []byte("site"), []byte("ip"))
+	if err != nil { t.Fatal(err) }
+	if err := os.Truncate(written.GeoSitePath, (512<<20)+1); err != nil { t.Fatal(err) }
+	sums, err := os.ReadFile(written.ChecksumsPath)
+	if err != nil { t.Fatal(err) }
+	lines := strings.Split(strings.TrimSpace(string(sums)), "\n")
+	found := false
+	for i, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[1] == "geosite.dat" {
+			lines[i] = strings.Repeat("0", 64) + "  geosite.dat"
+			found = true
+		}
+	}
+	if !found { t.Fatal("GeoSite checksum entry missing") }
+	if err := os.WriteFile(written.ChecksumsPath, []byte(strings.Join(lines, "\n")+"\n"), 0o640); err != nil { t.Fatal(err) }
+	err = VerifyLatest(root)
+	if err == nil || !strings.Contains(err.Error(), "exceeds 512 MiB size limit") {
+		t.Fatalf("expected oversized GeoData rejection before checksum read, got %v", err)
 	}
 }
 
@@ -226,5 +307,149 @@ func TestVerifyLatestRejectsSymlinkedReleaseFile(t *testing.T) {
 	}
 	if err := VerifyLatest(root); err == nil || !strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("expected symlinked release file to be rejected, got: %v", err)
+	}
+}
+
+
+func TestWriteArtifactsDoesNotAdvanceLatestForCorruptExistingReleaseDirectory(t *testing.T) {
+	root := t.TempDir()
+	first := Result{
+		Domains: map[string][]string{"force-vpn": {"first.example"}},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+	}
+	if _, err := WriteArtifacts(root, first); err != nil {
+		t.Fatalf("write initial last-known-good release: %v", err)
+	}
+	latestPath := filepath.Join(root, "build", "latest.json")
+	lastKnownGood, err := os.ReadFile(latestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := Result{
+		Domains: map[string][]string{"force-vpn": {"second.example"}},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+	}
+	secondArtifacts, err := WriteArtifacts(root, second)
+	if err != nil {
+		t.Fatalf("prepare second release fixture: %v", err)
+	}
+	if err := os.WriteFile(latestPath, lastKnownGood, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	unexpected := filepath.Join(filepath.Dir(secondArtifacts.ManifestPath), "unexpected.txt")
+	if err := os.WriteFile(unexpected, []byte("unverified content"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := WriteArtifacts(root, second); err == nil || !strings.Contains(err.Error(), "unverified file") {
+		t.Fatalf("expected corrupt existing release directory to block publication, got: %v", err)
+	}
+	after, err := os.ReadFile(latestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(lastKnownGood) {
+		t.Fatal("failed verification advanced latest pointer away from last-known-good release")
+	}
+	if err := VerifyLatest(root); err != nil {
+		t.Fatalf("last-known-good release was not preserved: %v", err)
+	}
+}
+
+
+func TestWriteArtifactsRejectsSymlinkedReleaseDirectoryBeforeWriting(t *testing.T) {
+	root := t.TempDir()
+	first := Result{
+		Domains: map[string][]string{"force-vpn": {"first.example"}},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+	}
+	if _, err := WriteArtifacts(root, first); err != nil {
+		t.Fatalf("write initial last-known-good release: %v", err)
+	}
+	latestPath := filepath.Join(root, "build", "latest.json")
+	lastKnownGood, err := os.ReadFile(latestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := Result{
+		Domains: map[string][]string{"force-vpn": {"second.example"}},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+	}
+	secondArtifacts, err := WriteArtifacts(root, second)
+	if err != nil {
+		t.Fatalf("prepare second release fixture: %v", err)
+	}
+	if err := os.WriteFile(latestPath, lastKnownGood, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	releaseDir := filepath.Dir(secondArtifacts.ManifestPath)
+	outsideDir := filepath.Join(t.TempDir(), "outside-release")
+	if err := os.Rename(releaseDir, outsideDir); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(outsideDir, "sentinel.txt")
+	if err := os.WriteFile(sentinel, []byte("must remain untouched"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideDir, releaseDir); err != nil {
+		t.Skipf("symlink creation is unavailable on this platform: %v", err)
+	}
+
+	if _, err := WriteArtifacts(root, second); err == nil || !strings.Contains(err.Error(), "symlinks are not allowed") {
+		t.Fatalf("expected symlinked release directory to be rejected, got: %v", err)
+	}
+	got, err := os.ReadFile(sentinel)
+	if err != nil {
+		t.Fatalf("external sentinel was affected by publisher: %v", err)
+	}
+	if string(got) != "must remain untouched" {
+		t.Fatalf("external release directory was modified: %q", got)
+	}
+	after, err := os.ReadFile(latestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(lastKnownGood) {
+		t.Fatal("symlink rejection changed the last-known-good pointer")
+	}
+	if err := VerifyLatest(root); err != nil {
+		t.Fatalf("last-known-good release was not preserved: %v", err)
+	}
+}
+
+
+func TestWriteArtifactsRejectsSymlinkedBuildDirectoryBeforeConflictReport(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	sentinel := filepath.Join(outside, "sentinel.txt")
+	if err := os.WriteFile(sentinel, []byte("untouched"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "build")); err != nil {
+		t.Skipf("symlink creation is unavailable on this platform: %v", err)
+	}
+	result := Result{
+		Domains: map[string][]string{"force-vpn": {"example.org"}},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+	}
+	if _, err := WriteArtifacts(root, result); err == nil || !strings.Contains(err.Error(), "symlinks are not allowed") {
+		t.Fatalf("expected symlinked build directory to be rejected, got: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "conflicts.json")); !os.IsNotExist(err) {
+		t.Fatalf("publisher wrote conflict report through symlink: %v", err)
+	}
+	got, err := os.ReadFile(sentinel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "untouched" {
+		t.Fatalf("external build directory was modified: %q", got)
 	}
 }

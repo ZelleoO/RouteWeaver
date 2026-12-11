@@ -6,7 +6,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -49,10 +49,18 @@ jobs:
           unzip -q source.zip -d source
           root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           cp -a "$root"/. .
+      - name: Validate release tag
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: $VERSION"
+            exit 1
+          fi
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7.1.0
         with:
-          go-version: "1.23.x"
+          go-version: "1.27.4"
       - name: Test tagged source
         run: |
           go test ./...
@@ -71,14 +79,15 @@ jobs:
             -ldflags="-s -w -X main.version=$VERSION" \
             -o "dist/$name/routeweaver" ./cmd/routeweaver
           if [ "$GOOS" = "windows" ]; then
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags="-s -w" -o "dist/$name/routeweaver-update-helper.exe" ./cmd/routeweaver-update-helper
             mv "dist/$name/routeweaver" "dist/$name/routeweaver.exe"
-            cp README.md LICENSE "dist/$name/"
+            cp README.md LICENSE NOTICE "dist/$name/"
             cp -R docs config "dist/$name/"
             (cd dist && zip -qr "$name.zip" "$name")
           else
-            cp README.md LICENSE "dist/$name/"
+            cp README.md LICENSE NOTICE "dist/$name/"
             cp -R docs config "dist/$name/"
-            tar -C dist -czf "dist/$name.tar.gz" "$name"
+            tar -C dist -czf "$name.tar.gz" "$name"
           fi
       - name: Upload release archive
         uses: actions/upload-artifact@v4
@@ -88,10 +97,98 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  native-smoke:
+    name: Native smoke ${{ matrix.goos }}-${{ matrix.goarch }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            runner: ubuntu-latest
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            runner: windows-latest
+            archive: zip
+          - goos: windows
+            goarch: arm64
+            runner: windows-11-arm
+            archive: zip
+          - goos: darwin
+            goarch: amd64
+            runner: macos-26-intel
+            archive: tar.gz
+          - goos: darwin
+            goarch: arm64
+            runner: macos-26
+            archive: tar.gz
+    permissions:
+      contents: read
+    steps:
+      - name: Download platform archive
+        uses: actions/download-artifact@v4
+        with:
+          name: routeweaver-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist
+      - name: Extract and execute native archive
+        if: runner.os != 'Windows'
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ARCHIVE: ${{ matrix.archive }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="routeweaver-${VERSION}-${GOOS}-${GOARCH}"
+          archive="dist/${name}.${ARCHIVE}"
+          test -s "$archive"
+          mkdir extracted
+          tar -xzf "$archive" -C extracted
+          root="extracted/$name"
+          test -x "$root/routeweaver"
+          test -s "$root/README.md"
+          test -s "$root/LICENSE"
+          test -s "$root/NOTICE"
+          output="$("$root/routeweaver" version)"
+          test "$output" = "RouteWeaver $VERSION"
+          printf '%s\n' "$output"
+      - name: Extract and execute native Windows archive
+        if: runner.os == 'Windows'
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        shell: pwsh
+        run: |
+          $asset = "routeweaver-$env:VERSION-$env:GOOS-$env:GOARCH.zip"
+          $archive = Join-Path "dist" $asset
+          if (-not (Test-Path $archive)) { throw "Missing $asset" }
+          Expand-Archive -Path $archive -DestinationPath extracted
+          $root = Join-Path extracted "routeweaver-$env:VERSION-$env:GOOS-$env:GOARCH"
+          foreach ($required in @("routeweaver.exe", "routeweaver-update-helper.exe", "README.md", "LICENSE", "NOTICE")) {
+            if (-not (Test-Path (Join-Path $root $required))) { throw "Missing $required in $asset" }
+          }
+          $output = & (Join-Path $root "routeweaver.exe") version
+          if ($LASTEXITCODE -ne 0 -or $output -ne "RouteWeaver $env:VERSION") { throw "Native archive CLI smoke failed: $output" }
+          Write-Output $output
+
   publish:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, native-smoke]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Download all platform archives
         uses: actions/download-artifact@v4
@@ -103,12 +200,27 @@ jobs:
           set -euo pipefail
           cd dist
           sha256sum routeweaver-* > SHA256SUMS
+      - name: Attest release artifacts
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: dist/*
+
+      - name: Verify release artifact attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for asset in dist/*; do
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY"
+          done
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ github.ref_name }}
         run: |
-          gh release create "$VERSION" dist/* \
-            --repo "${{ github.repository }}" \
-            --title "RouteWeaver $VERSION" \
-            --generate-notes
+          args=(--repo "${{ github.repository }}" --title "RouteWeaver $VERSION" --generate-notes)
+          if [[ "$VERSION" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$VERSION" dist/* "${args[@]}"

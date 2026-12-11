@@ -39,9 +39,9 @@ jobs:
           root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           cp -a "$root"/. .
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7.1.0
         with:
-          go-version: '1.23.x'
+          go-version: '1.27.4'
       - name: Resolve dependencies
         run: go mod tidy
       - name: Update enabled sources
@@ -59,8 +59,8 @@ jobs:
             policy="config/policy.yaml"
           fi
           set +e
-          go run ./cmd/routeweaver update config/sources.yaml . "$policy"
-          status=$?
+          go run ./cmd/routeweaver update config/sources.yaml . "$policy" 2>&1 | tee /tmp/routeweaver-update.log
+          status=${PIPESTATUS[0]}
           set -e
           if [ -f build/conflicts.json ]; then
             unresolved="$(jq '[.[] | select(.resolved != true)] | length' build/conflicts.json)"
@@ -77,29 +77,26 @@ jobs:
           if [ "$status" -ne 0 ]; then
             exit "$status"
           fi
+          if grep -q '^ROUTEWEAVER_SOURCE_FALLBACK source=' /tmp/routeweaver-update.log; then
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "At least one source reused Last Known Good data; no new routing-data release will be published."
+            exit 0
+          fi
+          echo "stale=false" >> "$GITHUB_OUTPUT"
       - name: Validate code before publication
-        if: steps.update.outputs.skipped != 'true' && steps.update.outputs.conflicts != 'true'
+        if: steps.update.outputs.skipped != 'true' && steps.update.outputs.conflicts != 'true' && steps.update.outputs.stale != 'true'
         run: |
           go test ./...
           go vet ./...
           go build ./...
+          go run ./cmd/routeweaver verify .
       - name: Publish successful routing data release
-        if: steps.update.outputs.skipped != 'true' && steps.update.outputs.conflicts != 'true' && success()
+        if: steps.update.outputs.skipped != 'true' && steps.update.outputs.conflicts != 'true' && steps.update.outputs.stale != 'true' && success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           release_dir="$(jq -r '.release_dir' build/latest.json)"
-          tag="routing-data-${{ github.run_number }}"
-          gh release create "$tag" \
-            "build/$release_dir/aggregation.json" \
-            "build/$release_dir/xray-routing.json" \
-            "build/$release_dir/manifest.json" \
-            "build/$release_dir/geosite.dat" \
-            "build/$release_dir/geoip.dat" \
-            "build/$release_dir/SHA256SUMS" \
-            "build/conflicts.json" \
-            --title "RouteWeaver routing data ${{ github.run_number }}" \
-            --notes "Automated RouteWeaver build. Xray-core compatibility is checked in CI."
+          bash scripts/publish_routing_data_release.sh "build/$release_dir"
       - name: Open review PR for unresolved source conflicts
         if: steps.update.outputs.conflicts == 'true'
         env:
@@ -112,7 +109,7 @@ jobs:
             echo "An open review PR already exists: #$existing_pr."
             exit 0
           fi
-          branch="$stable_head-${{ github.run_number }}"
+          branch="$stable_head-${{ github.run_id }}-${{ github.run_attempt }}"
           report_path="reports/source-conflicts/$conflict_hash.json"
           if gh api "repos/$GITHUB_REPOSITORY/contents/$report_path?ref=main" >/dev/null 2>&1; then
             echo "This identical conflict report was already reviewed and merged; no duplicate PR will be opened."
@@ -135,9 +132,11 @@ jobs:
         if: always() && steps.update.outputs.skipped != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: routeweaver-update-${{ github.run_number }}
+          name: routeweaver-update-${{ github.run_id }}-${{ github.run_attempt }}
+          # Raw upstream snapshots are retained only in the runner workspace.
+          # Never publish them as public workflow artifacts: a source may permit
+          # derived routing rules without permitting redistribution of its raw feed.
           path: |
             build/
-            state/sources/
           if-no-files-found: ignore
           retention-days: 14

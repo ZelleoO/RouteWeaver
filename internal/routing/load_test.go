@@ -12,12 +12,12 @@ func TestLoadOverridesAndPrecedence(t *testing.T) {
 	dir := filepath.Join(root, "config", "overrides")
 	if err := os.MkdirAll(dir, 0755); err != nil { t.Fatal(err) }
 	files := map[string]string{
-		"blocked.txt": "deny.example\n203.0.113.8\n",
-		"blocked-domains.txt": "geo.example\n",
+		"blocked.txt": "deny.example.net\n203.0.113.8\n",
+		"blocked-domains.txt": "geo.example.net\n",
 		"blocked-ipv4.txt": "9.9.9.0/24\n",
 		"blocked-ipv6.txt": "2606:4700::/32\n",
-		"force-vpn.txt": "vpn.example\n8.8.8.8\n",
-		"force-direct.txt": "direct.example\n8.8.8.8\n",
+		"force-vpn.txt": "vpn.example.net\n8.8.8.8\n",
+		"force-direct.txt": "direct.example.net\n8.8.8.8\n",
 	}
 	for name, value := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil { t.Fatal(err) }
@@ -25,10 +25,10 @@ func TestLoadOverridesAndPrecedence(t *testing.T) {
 	p, err := LoadOverrides(root)
 	if err != nil { t.Fatal(err) }
 
-	if got, _ := p.DecideDomain("sub.deny.example"); got.Action != ActionBlock { t.Fatalf("deny domain: %+v", got) }
-	if got, _ := p.DecideDomain("geo.example"); got.Action != ActionVPN || got.Category != CategoryBlockedDomain { t.Fatalf("geo domain: %+v", got) }
-	if got, _ := p.DecideDomain("vpn.example"); got.Action != ActionVPN { t.Fatalf("force vpn: %+v", got) }
-	if got, _ := p.DecideDomain("direct.example"); got.Action != ActionDirect { t.Fatalf("force direct: %+v", got) }
+	if got, _ := p.DecideDomain("sub.deny.example.net"); got.Action != ActionBlock { t.Fatalf("deny domain: %+v", got) }
+	if got, _ := p.DecideDomain("geo.example.net"); got.Action != ActionVPN || got.Category != CategoryBlockedDomain { t.Fatalf("geo domain: %+v", got) }
+	if got, _ := p.DecideDomain("vpn.example.net"); got.Action != ActionVPN { t.Fatalf("force vpn: %+v", got) }
+	if got, _ := p.DecideDomain("direct.example.net"); got.Action != ActionDirect { t.Fatalf("force direct: %+v", got) }
 
 	if got := p.DecideIP(mustAddr(t, "203.0.113.8")); got.Action != ActionBlock { t.Fatalf("deny IP: %+v", got) }
 	if got := p.DecideIP(mustAddr(t, "10.10.1.1")); got.Action != ActionDirect || got.Category != CategoryPrivate { t.Fatalf("private IP: %+v", got) }

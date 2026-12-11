@@ -1,0 +1,107 @@
+name: Published CLI release smoke
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  attestations: read
+
+concurrency:
+  group: routeweaver-release-smoke-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: ${{ matrix.goos }}-${{ matrix.goarch }} release archive
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            runner: ubuntu-latest
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            runner: windows-latest
+            archive: zip
+          - goos: windows
+            goarch: arm64
+            runner: windows-11-arm
+            archive: zip
+          - goos: darwin
+            goarch: amd64
+            runner: macos-26-intel
+            archive: tar.gz
+          - goos: darwin
+            goarch: arm64
+            runner: macos-26
+            archive: tar.gz
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Download published platform archive and checksum manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ARCHIVE: ${{ matrix.archive }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="routeweaver-${TAG}-${GOOS}-${GOARCH}.${ARCHIVE}"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --pattern SHA256SUMS
+          test -s "$asset"
+          test -s SHA256SUMS
+          line="$(awk -v asset="$asset" '$2 == asset { print; count++ } END { if (count != 1) exit 1 }' SHA256SUMS)"
+          printf '%s\n' "$line" | sha256sum --check -
+          gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY"
+      - name: Extract and execute published CLI
+        if: runner.os != 'Windows'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ARCHIVE: ${{ matrix.archive }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="routeweaver-${TAG}-${GOOS}-${GOARCH}"
+          mkdir extracted
+          tar -xzf "routeweaver-${TAG}-${GOOS}-${GOARCH}.${ARCHIVE}" -C extracted
+          root="extracted/$name"
+          test -x "$root/routeweaver"
+          test -s "$root/README.md"
+          test -s "$root/LICENSE"
+          test -s "$root/NOTICE"
+          output="$("$root/routeweaver" version)"
+          test "$output" = "RouteWeaver $TAG"
+          printf '%s\n' "$output"
+      - name: Extract and execute published Windows CLI
+        if: runner.os == 'Windows'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        shell: pwsh
+        run: |
+          $asset = "routeweaver-$env:TAG-$env:GOOS-$env:GOARCH.zip"
+          $line = Get-Content SHA256SUMS | Where-Object { $_ -match "^[a-fA-F0-9]{64}  $([regex]::Escape($asset))$" }
+          if (-not $line) { throw "SHA256SUMS has no exact entry for $asset" }
+          $expected = ($line -split '\s+')[0].ToLowerInvariant()
+          $actual = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "SHA256 mismatch for $asset" }
+          Expand-Archive -Path $asset -DestinationPath extracted
+          $root = Join-Path extracted "routeweaver-$env:TAG-$env:GOOS-$env:GOARCH"
+          foreach ($required in @("routeweaver.exe", "routeweaver-update-helper.exe", "README.md", "LICENSE", "NOTICE")) {
+            if (-not (Test-Path (Join-Path $root $required))) { throw "Missing $required in Windows archive" }
+          }
+          $output = & (Join-Path $root "routeweaver.exe") version
+          if ($LASTEXITCODE -ne 0 -or $output -ne "RouteWeaver $env:TAG") { throw "Published CLI version smoke test failed: $output" }
+          Write-Output $output

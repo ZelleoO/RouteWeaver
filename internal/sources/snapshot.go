@@ -23,6 +23,7 @@ type SnapshotMetadata struct {
 	SizeBytes   int       `json:"size_bytes"`
 	SHA256      string    `json:"sha256"`
 	DataFile    string    `json:"data_file"`
+	Verification *SignatureMetadata `json:"verification,omitempty"`
 }
 
 type SavedSnapshot struct {
@@ -51,6 +52,9 @@ func SaveSnapshot(root, sourceID string, result FetchResult) (SavedSnapshot, err
 	}
 	digest := sha256.Sum256(result.Body)
 	hash := hex.EncodeToString(digest[:])
+	if result.Verification != nil && (!validSignatureMetadata(result.Verification) || result.Verification.EnvelopeSHA256 != hash) {
+		return SavedSnapshot{}, fmt.Errorf("signature evidence does not match the raw source snapshot")
+	}
 	stamp := downloaded.Format("20060102T150405.000000000Z")
 	dir := filepath.Join(root, "snapshots", "raw", sourceID)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -63,7 +67,7 @@ func SaveSnapshot(root, sourceID string, result FetchResult) (SavedSnapshot, err
 	metadata := SnapshotMetadata{
 		SourceID: sourceID, URL: result.URL, Downloaded: downloaded,
 		StatusCode: result.StatusCode, ContentType: result.ContentType,
-		SizeBytes: len(result.Body), SHA256: hash, DataFile: dataName,
+		SizeBytes: len(result.Body), SHA256: hash, DataFile: dataName, Verification: result.Verification,
 	}
 	encoded, err := json.MarshalIndent(metadata, "", "  ")
 	if err != nil {

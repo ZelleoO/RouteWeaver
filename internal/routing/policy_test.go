@@ -33,21 +33,75 @@ func TestDecideIPPrecedence(t *testing.T) {
 }
 
 func TestDecideDomain(t *testing.T) {
-	p := Policy{BlockedDomains: []string{"deny.example"}, ForceVPNDomains: []string{"vpn.example"}, ForceDirectDomains: []string{"direct.example"}, GeoBlockedDomains: []string{"geo.example"}}
-	tests := []struct{domain string; want Action; category Category}{
-		{"deny.example", ActionBlock, CategoryBlocked},
-		{"sub.deny.example", ActionBlock, CategoryBlocked},
-		{"vpn.example", ActionVPN, CategoryForceVPN},
-		{"sub.vpn.example", ActionVPN, CategoryForceVPN},
-		{"direct.example", ActionDirect, CategoryForceDirect},
-		{"geo.example", ActionVPN, CategoryBlockedDomain},
-		{"sub.geo.example", ActionVPN, CategoryBlockedDomain},
+	p := Policy{
+		BlockedDomains: []string{"deny.example.net", "localhost"},
+		ForceVPNDomains: []string{"vpn.example.net", "router.local"},
+		ForceDirectDomains: []string{"direct.example.net"},
+		GeoBlockedDomains: []string{"geo.example.net", "xn--e1afmkfd.xn--p1ai"},
+	}
+	tests := []struct {
+		domain string
+		want Action
+		category Category
+	}{
+		{"deny.example.net", ActionBlock, CategoryBlocked},
+		{"sub.deny.example.net", ActionBlock, CategoryBlocked},
+		{"localhost", ActionBlock, CategoryBlocked},
+		{"vpn.example.net", ActionVPN, CategoryForceVPN},
+		{"sub.vpn.example.net", ActionVPN, CategoryForceVPN},
+		{"direct.example.net", ActionDirect, CategoryForceDirect},
+		{"geo.example.net", ActionVPN, CategoryBlockedDomain},
+		{"sub.geo.example.net", ActionVPN, CategoryBlockedDomain},
+		{"пример.рф", ActionVPN, CategoryBlockedDomain},
 	}
 	for _, tt := range tests {
 		got, ok := p.DecideDomain(tt.domain)
-		if !ok || got.Action != tt.want || got.Category != tt.category { t.Fatalf("%s: got %+v, matched=%v", tt.domain, got, ok) }
+		if !ok || got.Action != tt.want || got.Category != tt.category {
+			t.Fatalf("%s: got %+v, matched=%v; want action=%s category=%s", tt.domain, got, ok, tt.want, tt.category)
+		}
 	}
-	if got, ok := p.DecideDomain("unmatched.example"); !ok || got.Action != ActionDirect { t.Fatalf("unmatched domain should default DIRECT: %+v, matched=%v", got, ok) }
+	if got, ok := p.DecideDomain("unmatched.example.net"); !ok || got.Action != ActionDirect || got.Category != "" {
+		t.Fatalf("unmatched domain should default DIRECT: %+v, matched=%v", got, ok)
+	}
+}
+
+func TestDecideDomainPrivatePrecedenceAndMatcherParity(t *testing.T) {
+	p := Policy{
+		ForceVPNDomains: []string{"router.local", "host.internal", "printer"},
+		ForceDirectDomains: []string{"nas.lan", "server"},
+		GeoBlockedDomains: []string{"blocked.example.net"},
+	}
+	tests := []struct {
+		name string
+		domain string
+	}{
+		{"localhost exact", "localhost"},
+		{"localhost subdomain", "api.localhost"},
+		{"local suffix", "printer.local"},
+		{"lan suffix", "nas.lan"},
+		{"home arpa", "gateway.home.arpa"},
+		{"internal suffix", "host.internal"},
+		{"reserved example suffix", "service.example"},
+		{"dotless hostname", "printer"},
+		{"single letter hostname", "a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := p.DecideDomain(tt.domain)
+			if !ok || got.Action != ActionDirect || got.Category != CategoryPrivate {
+				t.Fatalf("private domain must win over user and geo rules: got %+v, matched=%v", got, ok)
+			}
+			if !IsPrivateDomain(tt.domain) {
+				t.Fatalf("IsPrivateDomain(%q) disagrees with DecideDomain", tt.domain)
+			}
+		})
+	}
+
+	for _, domain := range []string{"notlocalhost.com", "notexample.com", "host.local.example.com", "bad_name", "192.0.2.1"} {
+		if IsPrivateDomain(domain) {
+			t.Errorf("%q must not match private-domain rules", domain)
+		}
+	}
 }
 
 func TestNormalizeDomain(t *testing.T) {
@@ -56,4 +110,8 @@ func TestNormalizeDomain(t *testing.T) {
 	if got != "www.example.com" { t.Fatalf("got %q", got) }
 	if _, err := NormalizeDomain("https://example.com/path"); err == nil { t.Fatal("expected URL rejection") }
 	if _, err := NormalizeDomain("192.0.2.1"); err == nil { t.Fatal("expected IP literal rejection") }
+	idn, err := NormalizeDomain("пример.рф")
+	if err != nil { t.Fatal(err) }
+	if idn != "xn--e1afmkfd.xn--p1ai" { t.Fatalf("IDN normalized to %q", idn) }
+	if _, err := NormalizeDomain("service_name.example"); err == nil { t.Fatal("expected underscore rejection") }
 }

@@ -26,6 +26,7 @@ type FetchResult struct {
 	ContentType  string
 	Body         []byte
 	DownloadedAt time.Time
+	Verification  *SignatureMetadata
 }
 
 var deniedPrefixes = mustPrefixes(

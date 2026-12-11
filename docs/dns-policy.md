@@ -1,29 +1,51 @@
 # DNS-политика и проверки утечек
 
-RouteWeaver не является DNS-сервером и не заменяет AdGuard Home. Проект отвечает за согласованность DNS-политики с маршрутизацией Xray и за проверку сгенерированных конфигураций.
+RouteWeaver не является DNS-сервером и не заменяет AdGuard Home. При наличии секции `dns` в policy Builder генерирует Xray `dns` object и отдельное routing rule для внутренних DNS-запросов Xray.
 
-## Принципы v1
+## Пример
 
-1. Доменные правила должны применяться независимо от того, получил ли клиент адрес через обычный DNS, DoH, DoT или DoQ.
-2. DNS-запросы должны обрабатываться согласованно с выбранным маршрутом назначения.
-3. Прямые IP-подключения должны проверяться отдельно: они не требуют DNS и могут обходить доменные списки.
-4. IPv4 и IPv6 проверяются раздельно.
-5. UDP и QUIC нельзя считать покрытыми только тестами TCP.
-6. При недоступности VPN DNS-политика не должна незаметно отправлять защищаемые назначения напрямую.
+```yaml
+dns:
+  route: vpn                 # vpn или direct
+  tag: routeweaver-dns        # уникальный tag для inboundTag
+  query_strategy: UseIP
+  replace_existing: false
+  servers:
+    - address: "https://1.1.1.1/dns-query"
+      timeout_ms: 4000
+```
+
+- Xray получает `dns.tag`; RouteWeaver создаёт первое routing rule с `inboundTag` этого значения.
+- `route: vpn` направляет upstream DNS через VPN outbound. `route: direct` явно направляет его через DIRECT.
+- `disableFallback` автоматически включён: при отказе настроенных upstream Xray не должен незаметно переходить на системный DNS resolver.
+- Если исходный Xray config уже содержит `dns` block, Prepare откажется его перезаписывать, пока `replace_existing: true` явно не задано.
+- DNS policy отсутствует по умолчанию: существующий DNS config сохраняется без изменений.
+
+## Поддерживаемые upstream
+
+- UDP: IP literal, стандартный порт 53 или `port` в policy.
+- TCP: `tcp://IP:port`.
+- DNS over HTTPS: `https://IP/path`.
+
+Для upstream используйте IP-literal addresses, чтобы не создавать bootstrap DNS recursion. DNS server hostnames намеренно не принимаются без отдельного bootstrap design.
+
+**DoT и DoQ не поддерживаются в v1 routed DNS policy.** Закреплённый Xray-core 26.11.9 не реализует `tls://` как DNS upstream scheme; RouteWeaver отклоняет его на этапе policy validation. Xray `quic+local://` — local mode, обходящий обычную routing system, поэтому RouteWeaver не выдаёт его за DNS-over-QUIC через VPN. QUIC как транспорт пользовательского трафика проверяется отдельно.
+
+## Что именно покрывает policy
+
+Эта секция управляет upstream для встроенного DNS resolver Xray. Она сама по себе не перехватывает все DNS-запросы приложений, которые используют собственный resolver, DoH или прямые IP-адреса. Для полной защиты нужно направить клиентские DNS-запросы в Xray DNS и проверить поведение конкретных приложений.
 
 ## Матрица тестирования
 
 | Сценарий | Что проверяем |
 |---|---|
-| DNS UDP/TCP | Резолвинг и отсутствие неожиданного выхода через другой outbound |
-| DoH | HTTPS DNS-запросы и применение маршрутизационной политики |
-| DoT | TLS DNS-запросы и правильный outbound |
-| DoQ | DNS-over-QUIC поверх UDP |
-| Прямой IPv4 | Маршрут без DNS |
-| Прямой IPv6 | Маршрут без DNS |
-| Domain + resolved IP | Соответствие доменного правила и фактического соединения |
-| VPN unavailable | Отсутствие fallback на DIRECT для VPN-категорий |
+| DNS UDP/TCP | Резолвинг и выбранный outbound для DNS upstream |
+| DoH | HTTPS DNS upstream и выбранный outbound |
+| DNS tag | Внутренние DNS-запросы совпадают с первым inboundTag rule |
+| Existing DNS block | Prepare сохраняет исходный блок или требует явный replace_existing |
+| VPN unavailable | Нет fallback на системный resolver или DIRECT |
+| QUIC | Отдельный UDP/QUIC handshake test; не подменять его DNS DoQ |
 
 ## Ограничения
 
-Сам факт использования DoH/DoT/DoQ не гарантирует, что доменное имя будет известно Xray для каждого соединения. Интеграционные тесты должны учитывать sniffing, DNS mapping, кеширование, приложения с собственным DNS и соединения по IP. RouteWeaver должен явно документировать случаи, в которых доменная классификация невозможна.
+Локальный Xray `-test` проверяет синтаксис и совместимость конфигурации, но не подтверждает доступность публичного upstream, отсутствие DNS leaks, внешний IP, QUIC handshake или поведение приложений. Эти проверки требуют контролируемых внешних endpoint-ов и реального тестового Xray окружения.

@@ -2,6 +2,7 @@ package routing
 
 import (
 	"net/netip"
+	"regexp"
 	"strings"
 )
 
@@ -46,6 +47,44 @@ type Policy struct {
 	GeoBlockedPrefixes  []netip.Prefix
 }
 
+var privateDomainSuffixes = []string{
+	"lan", "localdomain", "example", "invalid", "localhost",
+	"test", "local", "home.arpa", "internal",
+}
+
+const privateDotlessDomainPattern = "regexp:^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+
+var privateDotlessDomainRE = regexp.MustCompile(strings.TrimPrefix(privateDotlessDomainPattern, "regexp:"))
+
+// PrivateDomainPatterns returns the Xray matchers used for local/private names.
+// Keep this list in the policy package so Explain and generated Xray rules agree.
+func PrivateDomainPatterns() []string {
+	patterns := make([]string, 0, len(privateDomainSuffixes)+1)
+	for _, suffix := range privateDomainSuffixes {
+		patterns = append(patterns, "domain:"+suffix)
+	}
+	return append(patterns, privateDotlessDomainPattern)
+}
+
+// IsPrivateDomain reports whether a normalized DNS name matches the local/private
+// domain rules emitted by the Xray generator.
+func IsPrivateDomain(domain string) bool {
+	name, err := NormalizeDomain(domain)
+	if err != nil {
+		return false
+	}
+	if !strings.Contains(name, ".") && privateDotlessDomainRE.MatchString(name) {
+		return true
+	}
+	for _, suffix := range privateDomainSuffixes {
+		if name == suffix || strings.HasSuffix(name, "."+suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+
 func (p Policy) DecideDomain(domain string) (Decision, bool) {
 	name, err := NormalizeDomain(domain)
 	if err != nil {
@@ -53,6 +92,9 @@ func (p Policy) DecideDomain(domain string) (Decision, bool) {
 	}
 	if matched, ok := matchDomain(p.BlockedDomains, name); ok {
 		return Decision{Action: ActionBlock, Category: CategoryBlocked, Matched: matched, Reason: "user deny rule has highest priority"}, true
+	}
+	if IsPrivateDomain(name) {
+		return Decision{Action: ActionDirect, Category: CategoryPrivate, Matched: name, Reason: "local or special-use domain is kept DIRECT"}, true
 	}
 	if matched, ok := matchDomain(p.ForceVPNDomains, name); ok {
 		return Decision{Action: ActionVPN, Category: CategoryForceVPN, Matched: matched, Reason: "explicit Force VPN rule"}, true

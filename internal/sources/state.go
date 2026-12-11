@@ -3,10 +3,13 @@ package sources
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/ZelleoO/RouteWeaver/internal/config"
 )
 
 type SourceState struct {
@@ -16,6 +19,7 @@ type SourceState struct {
 	Format        string     `json:"format"`
 	UpdatedAt     time.Time  `json:"updated_at"`
 	RawSHA256     string     `json:"raw_sha256"`
+	Verification  *SignatureMetadata `json:"verification,omitempty"`
 	Parsed        ParsedList `json:"parsed"`
 }
 
@@ -23,15 +27,23 @@ type SourceState struct {
 func SaveSourceState(root string, sourceID, category, format string, snapshot SavedSnapshot, parsed ParsedList) error {
 	if !safeSourceID.MatchString(sourceID) || validateParsedStats(parsed) != nil ||
 		!validStateCategory(category) || !validStateFormat(format) ||
-		!validSHA256(snapshot.Metadata.SHA256) {
+		!validSHA256(snapshot.Metadata.SHA256) || !validStateTimestamp(snapshot.Metadata.Downloaded) || !validSourceVerification(snapshot.Metadata.Verification, snapshot.Metadata.SHA256, parsed) {
 		return fmt.Errorf("invalid source state identity, hash or parsed data")
 	}
 	if err := validateParsedCategory(category, parsed); err != nil {
 		return fmt.Errorf("source state category mismatch: %w", err)
 	}
+	previous, previousErr := LoadSourceState(root, sourceID)
+	if previousErr == nil {
+		if err := validateSourceTrustTransition(previous.Verification, snapshot.Metadata.Verification); err != nil {
+			return fmt.Errorf("refusing source state trust transition: %w", err)
+		}
+	} else if !errors.Is(previousErr, os.ErrNotExist) {
+		return fmt.Errorf("load previous source state before replacement: %w", previousErr)
+	}
 	state := SourceState{
 		SchemaVersion: "1.0", SourceID: sourceID, Category: category, Format: format,
-		UpdatedAt: snapshot.Metadata.Downloaded, RawSHA256: snapshot.Metadata.SHA256, Parsed: parsed,
+		UpdatedAt: snapshot.Metadata.Downloaded, RawSHA256: snapshot.Metadata.SHA256, Verification: snapshot.Metadata.Verification, Parsed: parsed,
 	}
 	encoded, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
@@ -63,21 +75,92 @@ func LoadSourceState(root, sourceID string) (SourceState, error) {
 	}
 	if state.SchemaVersion != "1.0" || state.SourceID != sourceID ||
 		!validStateCategory(state.Category) || !validStateFormat(state.Format) ||
-		!validSHA256(state.RawSHA256) || validateParsedStats(state.Parsed) != nil ||
-		validateParsedCategory(state.Category, state.Parsed) != nil {
+		!validSHA256(state.RawSHA256) || !validStateTimestamp(state.UpdatedAt) || validateParsedStats(state.Parsed) != nil ||
+		validateParsedCategory(state.Category, state.Parsed) != nil || !validSourceVerification(state.Verification, state.RawSHA256, state.Parsed) {
 		return SourceState{}, fmt.Errorf("previous source state is invalid or incomplete")
 	}
 	return state, nil
 }
 
+
+
+
+func ValidateSourceStateTrust(source config.Source, state SourceState) error {
+	if source.Signature == nil {
+		if state.Verification != nil {
+			return fmt.Errorf("source %q trust downgrade rejected: configuration is unsigned but cached state was signature-verified", source.ID)
+		}
+		return nil
+	}
+	if !source.Signature.RollbackProtection {
+		return fmt.Errorf("source %q signed configuration requires rollback_protection: true", source.ID)
+	}
+	if state.Verification == nil {
+		return fmt.Errorf("source %q requires a signed state but cached state is unsigned", source.ID)
+	}
+	if state.Verification.Type != source.Signature.Type {
+		return fmt.Errorf("source %q cached signature type does not match configuration", source.ID)
+	}
+	fingerprint, err := SignatureKeyFingerprint(source.Signature.PublicKey)
+	if err != nil || state.Verification.KeySHA256 != fingerprint {
+		return fmt.Errorf("source %q cached state was verified by a different signing key", source.ID)
+	}
+	return nil
+}
+
+func validateSourceTrustTransition(previous, next *SignatureMetadata) error {
+	if (previous == nil) != (next == nil) {
+		return fmt.Errorf("signed/unsigned trust mode change requires an operator-reviewed baseline reset")
+	}
+	if previous == nil {
+		return nil
+	}
+	if previous.Type != next.Type || previous.KeySHA256 != next.KeySHA256 {
+		return fmt.Errorf("signature type or pinned signing key changed")
+	}
+	if next.Version < previous.Version {
+		return fmt.Errorf("signed source version rollback: new %d, stored %d", next.Version, previous.Version)
+	}
+	if next.Version == previous.Version && next.EnvelopeSHA256 != previous.EnvelopeSHA256 {
+		return fmt.Errorf("signed source reused version %d with different envelope content", next.Version)
+	}
+	return nil
+}
+
+func validSourceVerification(value *SignatureMetadata, rawSHA256 string, parsed ParsedList) bool {
+	if value == nil {
+		return true
+	}
+	if !validSignatureMetadata(value) {
+		return false
+	}
+	verifier, ok := signatureVerifiers[value.Type]
+	return ok && verifier.ValidatePayload(*value, rawSHA256, parsed)
+}
+
+func validSignatureMetadata(value *SignatureMetadata) bool {
+	if value == nil {
+		return true
+	}
+	verifier, ok := signatureVerifiers[value.Type]
+	return ok && verifier.ValidateMetadata(*value)
+}
+
 func validateParsedStats(parsed ParsedList) error {
 	unique := len(parsed.Domains) + len(parsed.Prefixes)
 	if parsed.Stats.InputEntries <= 0 || parsed.Stats.UniqueEntries <= 0 ||
-		parsed.Stats.Duplicates < 0 || parsed.Stats.UniqueEntries != unique ||
-		parsed.Stats.InputEntries != parsed.Stats.UniqueEntries+parsed.Stats.Duplicates {
+		parsed.Stats.Duplicates < 0 || parsed.Stats.RejectedEntries < 0 || parsed.Stats.UniqueEntries != unique ||
+		parsed.Stats.InputEntries != parsed.Stats.UniqueEntries+parsed.Stats.Duplicates+parsed.Stats.RejectedEntries {
 		return fmt.Errorf("parsed source statistics do not match stored entries")
 	}
 	return nil
+}
+
+// validStateTimestamp rejects missing or implausibly future timestamps. A small
+// clock-skew allowance keeps states written by slightly skewed hosts usable,
+// while preventing corrupt future dates from suppressing source refreshes.
+func validStateTimestamp(value time.Time) bool {
+	return !value.IsZero() && !value.After(time.Now().Add(5*time.Minute))
 }
 
 func validSHA256(value string) bool {
