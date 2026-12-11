@@ -374,3 +374,6 @@ PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` and 
 - Changed workflows: `.github/workflows/antifilter-go-parser-audit.yml`, `paired-updater-integration-ci.yml`, `release.yml`, `test.yml`, `three-x-ui-e2e.yml`, and `update-sources.yml`. `release-smoke.yml` contains no external action references.
 - Exact-head CI is pending; do not treat the workflow-only change as validated until the paired-updater and 3x-ui workflows finish successfully.
 - PR #4 remains Draft/open/unmerged. No changes to `main`, tags, Releases, or production infrastructure.
+
+
+- Added `.github/dependabot.yml` with weekly GitHub Actions dependency checks so immutable action pins receive reviewable update PRs rather than silently drifting. Dependabot configuration itself is not a substitute for reviewing upstream release notes and CI.
