@@ -40,7 +40,7 @@ const (
 	githubTUFRepositoryBaseURL = "https://tuf-repo.github.com"
 	slsaV1Predicate  = "https://slsa.dev/provenance/v1"
 	githubBuildType       = "https://actions.github.io/buildtypes/workflow/v1"
-	githubRunnerBuilderID = "https://github.com/actions/runner/github-hosted"
+	githubRunnerBuilderID = "https://github.com/actions/runner"
 	releaseWorkflow       = ".github/workflows/release.yml"
 )
 
