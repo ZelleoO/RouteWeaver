@@ -89,7 +89,9 @@ API docs и реализация должны быть повторно пров
 
 ```bash
 export ROUTEWEAVER_3XUI_TOKEN='...'
-routeweaver inspect-3xui https://panel.example.com/<panel-path>\n# Для панели, слушающей только loopback на этом же сервере:\nrouteweaver inspect-3xui http://127.0.0.1:13852/<panel-path>
+routeweaver inspect-3xui https://panel.example.com/<panel-path>
+# Для панели, слушающей только loopback на этом же сервере:
+routeweaver inspect-3xui http://127.0.0.1:13852/<panel-path>
 ```
 
 Команда:
@@ -223,7 +225,9 @@ routeweaver apply-3xui --confirm \
 
 ```bash
 export ROUTEWEAVER_3XUI_TOKEN='...'
-routeweaver diagnose-3xui https://panel.example.com/<panel-path>\n# Для локальной панели на том же сервере:\nrouteweaver diagnose-3xui http://127.0.0.1:13852/<panel-path>
+routeweaver diagnose-3xui https://panel.example.com/<panel-path>
+# Для локальной панели на том же сервере:
+routeweaver diagnose-3xui http://127.0.0.1:13852/<panel-path>
 ```
 
 Команда получает текущий template через read-only API и выводит все обнаруженные блокеры за один проход. Проверяются:
