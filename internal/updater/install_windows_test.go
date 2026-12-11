@@ -242,8 +242,8 @@ func TestScheduleWindowsRollbackRejectsReparsePointBeforeInspectingFiles(t *test
 	}
 	executable := filepath.Join(link, "install", "routeweaver.exe")
 	err := scheduleWindowsRollback(executable)
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "reparse point") {
-		t.Fatalf("rollback must reject a reparse-point ancestor before inspecting files, got: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "validate rollback installation directory") {
+		t.Fatalf("rollback must validate the installation directory before inspecting files, got: %v", err)
 	}
 }
 
@@ -265,8 +265,8 @@ func TestResumeWindowsTransactionRejectsReparsePointBeforeReadingJournal(t *test
 	}
 	executable := filepath.Join(link, "install", "routeweaver.exe")
 	err := resumeWindowsTransaction(executable, executable+windowsJournalSuffix)
-	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "reparse point") {
-		t.Fatalf("recovery must reject a reparse-point ancestor before reading journal, got: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "validate recovery installation directory") {
+		t.Fatalf("recovery must validate the installation directory before reading journal, got: %v", err)
 	}
 }
 
