@@ -377,3 +377,13 @@ PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` and 
 
 
 - Added `.github/dependabot.yml` with weekly GitHub Actions dependency checks so immutable action pins receive reviewable update PRs rather than silently drifting. Dependabot configuration itself is not a substitute for reviewing upstream release notes and CI.
+
+
+## GitHub Actions Node.js runtime modernization — 2026-12-11
+
+- Follow-up to the immutable SHA pinning audit found GitHub runner warnings for actions still targeting Node.js 20. The verified pinned actions were advanced to upstream Node.js 24 releases while retaining immutable commit references.
+- `actions/setup-node` → v7.2.0, commit `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`.
+- `actions/upload-artifact` → v7.0.2, commit `cf430e030ddbb5b0abf93d22962f4752f3646cd9`.
+- `actions/download-artifact` → v8.0.2, commit `9000827ccba6bdab643e8b6fd33ac0654aef8333`.
+- Confirmed upstream `action.yml` for all three declares `runs.using: node24`. Reviewed the inputs used by this repository: artifact `name`, `path`, `if-no-files-found`, `retention-days`, and download `merge-multiple` remain available. Existing setup-go was already Node 24.
+- Exact-head CI/E2E validation is pending. No Release or tag was created.
