@@ -121,7 +121,7 @@ jobs:
           ./scripts/test_windows_published_updater.ps1 -Repository $env:GITHUB_REPOSITORY -OldVersion "v1.0.0-rc.2" -TargetVersion "v1.0.0-rc.4" -OldArchive "previous/routeweaver-v1.0.0-rc.2-windows-amd64.zip" -TargetArchive "current/routeweaver-v1.0.0-rc.4-windows-amd64.zip" -HarnessPath "$env:TEMP/routeweaver-updater-acceptance.exe"
       - name: Upload published updater failure diagnostics
         if: failure() && steps.published_acceptance.outcome == 'failure'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-published-updater-diagnostics-${{ github.run_id }}
           path: ${{ env.ROUTEWEAVER_ACCEPTANCE_WORKSPACE }}
