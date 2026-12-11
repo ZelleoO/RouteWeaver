@@ -216,8 +216,8 @@ func resolveGitHubTagCommit(ctx context.Context, client *http.Client, repository
 	if err := getGitHubJSON(ctx, client, endpoint, &result, 64<<10); err != nil {
 		return "", fmt.Errorf("resolve release tag to source commit: %w", err)
 	}
-	if len(result.SHA) != 40 {
-		return "", fmt.Errorf("GitHub returned an invalid source commit for release tag %q", tag)
+	if len(result.SHA) != 40 && len(result.SHA) != 64 {
+		return "", fmt.Errorf("GitHub returned an invalid source commit (expected 40- or 64-character Git object ID) for release tag %q", tag)
 	}
 	if _, err := hex.DecodeString(result.SHA); err != nil {
 		return "", fmt.Errorf("GitHub returned an invalid source commit for release tag %q", tag)
