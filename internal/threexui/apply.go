@@ -163,9 +163,9 @@ func writeBackup(path string, backup Backup) (string, error) {
 }
 
 
-// validateBackupDirectoryChain rejects symlinks/reparse-style path components
-// throughout the backup directory ancestry, not only the final parent. Lstat
-// on the final parent alone follows symlinks in intermediate components.
+// validateBackupDirectoryChain rejects symlink path components throughout the
+// backup directory ancestry, not only the final parent. Lstat on the final
+// parent alone follows symlinks in intermediate components.
 func validateBackupDirectoryChain(path string) error {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
