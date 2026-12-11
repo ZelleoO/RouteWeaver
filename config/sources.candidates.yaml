@@ -73,11 +73,28 @@ sources:
     max_invalid_entries: 2500
     max_invalid_percent: 0.2
     license:
-      name: "Public reuse statement on antifilter.download; public redistribution scope unconfirmed"
+      name: "Official copy/derived-use statement; formal feed-data license and commercial redistribution scope unconfirmed"
       url: "https://antifilter.download/"
       redistribution_allowed: false
       attribution_required: true
-      attribution: "Source candidate: Antifilter.Download domains.lst (https://antifilter.download/). Public page permits copying files and creating derived routing tables; public redistribution in third-party releases requires explicit clarification."
+      attribution: "Source candidate: Antifilter.Download domains.lst. The homepage says users may copy listed files and use them for routing, but does not provide a formal feed-data license or clearly state commercial redistribution terms for third-party bundles. Keep disabled pending written confirmation."
+
+  - id: "itdoginfo-geoblock-domains"
+    name: "ItDogInfo — Russia-inside geoblock domains"
+    enabled: false
+    url: "https://raw.githubusercontent.com/itdoginfo/allow-domains/refs/heads/main/Categories/geoblock.lst"
+    format: "domain-list"
+    category: "blocked-domains"
+    update_interval: "24h"
+    on_error: "keep_previous"
+    min_entries: 10
+    max_change_percent: 50
+    license:
+      name: "No declared repository license; feed-data redistribution permission unconfirmed"
+      url: "https://github.com/itdoginfo/allow-domains"
+      redistribution_allowed: false
+      attribution_required: true
+      attribution: "Source candidate: ItDogInfo allow-domains GeoBlock list. GitHub currently reports no declared repository license; do not redistribute until the data owner confirms feed-data and commercial redistribution rights."
 
   - id: "snyfer-risk-domains"
     name: "Snyfer — risk and malicious domains"
