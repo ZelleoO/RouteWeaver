@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
 	"golang.org/x/sys/windows"
 )
 
