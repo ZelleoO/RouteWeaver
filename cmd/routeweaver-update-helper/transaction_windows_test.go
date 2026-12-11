@@ -567,7 +567,7 @@ func TestEnsureRollbackManifestCreatesForLegacyCLIProtocolV2Handoff(t *testing.T
 	if err := ensureRollbackManifestForJournal(path, j); err == nil { t.Fatal("missing manifest after the prepared phase must fail closed") }
 }
 
-func TestEnsureRollbackManifestCreatesForLegacyCLIProtocolV2Handoff(t *testing.T) {
+func TestValidateRollbackManifestForJournalBindsBothPreviousAndInstalledImages(t *testing.T) {
 	j, _ := transactionFixture(t, transaction.ActionInstall, transaction.PhasePrepared)
 	manifest := transaction.RollbackManifest{SchemaVersion: transaction.RollbackManifestSchemaVersion, TransactionID: j.TransactionID, PreviousCLISHA256: j.SHA256.CLIPrevious, PreviousHelperSHA256: j.SHA256.HelperPrevious, InstalledCLISHA256: j.SHA256.CLINew, InstalledHelperSHA256: j.SHA256.HelperNew}
 	data, err := transaction.EncodeRollbackManifest(manifest)
