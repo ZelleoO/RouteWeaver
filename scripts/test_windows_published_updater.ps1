@@ -28,27 +28,29 @@ function Get-RouteWeaverVersion([string]$path) {
     return [string]($output | Select-Object -First 1)
 }
 
-function Wait-ForPair([string]$cli, [string]$helper, [string]$expectedVersion, [string]$expectedHelperHash) {
+function Wait-ForPair([string]$cli, [string]$helper, [string]$expectedVersion, [string]$expectedCliHash, [string]$expectedHelperHash) {
     $deadline = (Get-Date).AddSeconds(90)
-    $lastVersion = "<not-read>"
+    $lastCliHash = "<not-read>"
     $lastHelperHash = "<not-read>"
     $lastError = ""
     do {
         try {
-            $lastVersion = Get-RouteWeaverVersion $cli
+            # Never execute the CLI while the Helper may still be replacing it.
+            # Starting the executable during this window can hold an image
+            # section open and make MoveFileExW fail with ERROR_ACCESS_DENIED.
+            $lastCliHash = (Get-FileHash -LiteralPath $cli -Algorithm SHA256).Hash.ToLowerInvariant()
             $lastHelperHash = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($lastVersion -eq "RouteWeaver $expectedVersion" -and $lastHelperHash -eq $expectedHelperHash) {
+            if ($lastCliHash -eq $expectedCliHash -and $lastHelperHash -eq $expectedHelperHash) {
                 return
             }
         }
         catch {
-            # The helper may temporarily hold or replace one of the files.
+            # The helper may temporarily hold, move or replace one of the files.
             $lastError = $_.Exception.Message
         }
         Start-Sleep -Milliseconds 250
     } while ((Get-Date) -lt $deadline)
 
-    $cliHash = if (Test-Path -LiteralPath $cli) { (Get-FileHash -LiteralPath $cli -Algorithm SHA256).Hash.ToLowerInvariant() } else { "<missing>" }
     $journalPath = "${cli}.update-transaction.json"
     $resultPath = "${cli}.update-result.json"
     $journal = if (Test-Path -LiteralPath $journalPath) { Get-Content -LiteralPath $journalPath -Raw } else { "<absent>" }
@@ -56,10 +58,10 @@ function Wait-ForPair([string]$cli, [string]$helper, [string]$expectedVersion, [
     $helperProcesses = @(Get-Process -Name "routeweaver-update-helper" -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)" })
     $details = [ordered]@{
         expectedVersion = $expectedVersion
-        observedVersion = $lastVersion
+        expectedCLIHash = $expectedCliHash
+        observedCLIHash = $lastCliHash
         expectedHelperHash = $expectedHelperHash
         observedHelperHash = $lastHelperHash
-        observedCLIHash = $cliHash
         lastError = $lastError
         helperProcesses = $helperProcesses
         journal = $journal
@@ -103,7 +105,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Production updater acceptance harness failed with exit code $LASTEXITCODE" }
 
     # The helper is a separate process and completes only after the harness exits.
-    Wait-ForPair $targetCli $targetHelper $TargetVersion $newHelperHash
+    Wait-ForPair $targetCli $targetHelper $TargetVersion $newCliHash $newHelperHash
     if ((Get-FileHash -LiteralPath $targetCli -Algorithm SHA256).Hash.ToLowerInvariant() -ne $newCliHash) {
         throw "Installed CLI does not match the published target archive"
     }
@@ -121,7 +123,7 @@ try {
     $rollbackOutput = & $targetCli rollback-self-update
     Write-Host "Published CLI rollback command output: $rollbackOutput"
     if ($LASTEXITCODE -ne 0) { throw "Published CLI rollback command failed: $rollbackOutput" }
-    Wait-ForPair $targetCli $targetHelper $OldVersion $oldHelperHash
+    Wait-ForPair $targetCli $targetHelper $OldVersion $oldCliHash $oldHelperHash
     if ((Get-FileHash -LiteralPath $targetCli -Algorithm SHA256).Hash.ToLowerInvariant() -ne $oldCliHash) {
         throw "Rollback did not restore the exact previous published CLI"
     }
