@@ -364,3 +364,13 @@ Code head at this checkpoint: `2fab2729bbd477d307bc9cd85c11410b7147c6b946689d354
 - [ ] These hosted tests do not establish external DIRECT/VPN packet delivery, public egress IP, DNS leak resistance, a real QUIC handshake, system-wide DNS interception, user-hardware compatibility, or support for other panel/Xray versions. Those remain explicit release blockers.
 
 PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` and published tags remain untouched. Stable `v1.0.0` remains NOT READY.
+
+
+## GitHub Actions supply-chain pinning — 2026-12-11
+
+- Audited every workflow under `.github/workflows/` on PR #4's feature branch. All external actions previously referenced by mutable version tags were pinned to the exact commit currently referenced by the corresponding upstream version tag; human-readable version comments are retained.
+- Pinned `actions/setup-go@v7.1.0` to `d8cbb8045d7f43706b9177cceb36c1f91a6644d5`; `actions/setup-node@v4.4.0` to `49933ea5288caeca8642d1e84afbd3f7d6820020`; `actions/upload-artifact@v4` to `ea165f8d65b6e75b540449e92b4886f43607fa02`; and `actions/download-artifact@v4` to `d3f86a106a0bac45b974a628896c90dbdf5c8093`. Existing `actions/attest-build-provenance` was already SHA-pinned.
+- The SHAs were read from the official `actions/*` GitHub repositories' tag refs, not guessed. This makes action selection immutable for these workflow references; it does not replace routine upstream review/update of pinned dependencies.
+- Changed workflows: `.github/workflows/antifilter-go-parser-audit.yml`, `paired-updater-integration-ci.yml`, `release.yml`, `test.yml`, `three-x-ui-e2e.yml`, and `update-sources.yml`. `release-smoke.yml` contains no external action references.
+- Exact-head CI is pending; do not treat the workflow-only change as validated until the paired-updater and 3x-ui workflows finish successfully.
+- PR #4 remains Draft/open/unmerged. No changes to `main`, tags, Releases, or production infrastructure.
