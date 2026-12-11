@@ -148,8 +148,8 @@ func (j Journal) Validate() error {
 		return errors.New("rollback worker digest must match the currently installed helper digest")
 	}
 	if j.Action == ActionRollback && j.SHA256.HelperNew == strings.Repeat("0", 64) &&
-		j.PendingOperation != "" && j.PendingOperation != "remove_helper" {
-		return errors.New("legacy rollback permits only a durable remove_helper operation")
+		j.Phase == PhaseFailedPairDurable && j.PendingOperation != "" && j.PendingOperation != "remove_helper" {
+		return errors.New("legacy rollback permits only a durable remove_helper operation in failed_pair_durable")
 	}
 	return nil
 }
