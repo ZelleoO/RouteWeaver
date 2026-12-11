@@ -223,3 +223,73 @@ func TestValidateWindowsInstallDirectoryAcceptsOrdinaryNestedDirectory(t *testin
 		t.Fatalf("ordinary nested directory should be accepted: %v", err)
 	}
 }
+
+
+// TestWindowsLaunchLockRejectsConcurrentCLIAndReleases verifies that only one
+// CLI can mutate the shared readiness/result handshake at a time.
+func TestWindowsLaunchLockRejectsConcurrentCLIAndReleases(t *testing.T) {
+	if os.Getenv("ROUTEWEAVER_LAUNCH_LOCK_TEST_CHILD") == "1" {
+		path := os.Getenv("ROUTEWEAVER_LAUNCH_LOCK_TEST_PATH")
+		ready := os.Getenv("ROUTEWEAVER_LAUNCH_LOCK_TEST_READY")
+		release := os.Getenv("ROUTEWEAVER_LAUNCH_LOCK_TEST_RELEASE")
+		lock, err := acquireWindowsLaunchLock(path)
+		if err != nil {
+			t.Fatalf("child acquire launch lock: %v", err)
+		}
+		defer lock.release()
+		if err := os.WriteFile(ready, []byte("ready"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(release); err == nil {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal("parent did not release launch-lock child")
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "routeweaver.exe.update-launch-lock")
+	ready := filepath.Join(dir, "ready")
+	release := filepath.Join(dir, "release")
+	child := exec.Command(os.Args[0], "-test.run=^TestWindowsLaunchLockRejectsConcurrentCLIAndReleases$")
+	child.Env = append(os.Environ(),
+		"ROUTEWEAVER_LAUNCH_LOCK_TEST_CHILD=1",
+		"ROUTEWEAVER_LAUNCH_LOCK_TEST_PATH="+path,
+		"ROUTEWEAVER_LAUNCH_LOCK_TEST_READY="+ready,
+		"ROUTEWEAVER_LAUNCH_LOCK_TEST_RELEASE="+release,
+	)
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = os.WriteFile(release, []byte("release"), 0o600)
+		_ = child.Wait()
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(ready); err == nil {
+			if lock, err := acquireWindowsLaunchLock(path); err == nil {
+				lock.release()
+				t.Fatal("second CLI acquired the launch lock while the first was waiting")
+			}
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := os.Stat(ready); err != nil {
+		t.Fatal("launch-lock child did not signal readiness")
+	}
+	_ = os.WriteFile(release, []byte("release"), 0o600)
+	if err := child.Wait(); err != nil {
+		t.Fatalf("launch-lock child failed: %v", err)
+	}
+	lock, err := acquireWindowsLaunchLock(path)
+	if err != nil {
+		t.Fatalf("launch lock was not released after first CLI exited: %v", err)
+	}
+	lock.release()
+}
