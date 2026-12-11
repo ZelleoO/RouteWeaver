@@ -224,6 +224,52 @@ func TestValidateWindowsInstallDirectoryAcceptsOrdinaryNestedDirectory(t *testin
 	}
 }
 
+// Rollback must reject a reparse-backed ancestor before reading a journal,
+// manifest, backup or installed helper through that path.
+func TestScheduleWindowsRollbackRejectsReparsePointBeforeInspectingFiles(t *testing.T) {
+	root := t.TempDir()
+	realParent := filepath.Join(root, "real-parent")
+	if err := os.Mkdir(realParent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "linked-parent")
+	if err := os.Symlink(realParent, link); err != nil {
+		t.Skipf("creating a Windows directory symlink requires privileges or Developer Mode: %v", err)
+	}
+	installDir := filepath.Join(realParent, "install")
+	if err := os.Mkdir(installDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(link, "install", "routeweaver.exe")
+	err := scheduleWindowsRollback(executable)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "reparse point") {
+		t.Fatalf("rollback must reject a reparse-point ancestor before inspecting files, got: %v", err)
+	}
+}
+
+// Recovery is also a public internal entry point; it must not read journal or
+// helper data until the complete installation directory chain is validated.
+func TestResumeWindowsTransactionRejectsReparsePointBeforeReadingJournal(t *testing.T) {
+	root := t.TempDir()
+	realParent := filepath.Join(root, "real-parent")
+	if err := os.Mkdir(realParent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "linked-parent")
+	if err := os.Symlink(realParent, link); err != nil {
+		t.Skipf("creating a Windows directory symlink requires privileges or Developer Mode: %v", err)
+	}
+	installDir := filepath.Join(realParent, "install")
+	if err := os.Mkdir(installDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(link, "install", "routeweaver.exe")
+	err := resumeWindowsTransaction(executable, executable+windowsJournalSuffix)
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "reparse point") {
+		t.Fatalf("recovery must reject a reparse-point ancestor before reading journal, got: %v", err)
+	}
+}
+
 
 // TestWindowsLaunchLockRejectsConcurrentCLIAndReleases verifies that only one
 // CLI can mutate the shared readiness/result handshake at a time.
