@@ -281,9 +281,9 @@ jobs:
           test -s downloaded/SHA256SUMS
           line="$(awk -v asset="$asset" '$2 == asset { print; count++ } END { if (count != 1) exit 1 }' downloaded/SHA256SUMS)"
           if [[ "$RUNNER_OS" == "macOS" ]]; then
-            printf '%s\n' "$line" | shasum -a 256 -c -
+            printf '%s\n' "$line" | (cd downloaded && shasum -a 256 -c -)
           else
-            printf '%s\n' "$line" | sha256sum --check -
+            printf '%s\n' "$line" | (cd downloaded && sha256sum --check -)
           fi
           gh attestation verify "downloaded/$asset" --repo "$GITHUB_REPOSITORY"
       - name: Extract and execute published Unix CLI
