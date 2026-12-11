@@ -102,22 +102,6 @@ jobs:
             gh attestation verify (Join-Path $pair.Directory $pair.Asset) --repo $env:GITHUB_REPOSITORY
             if ($LASTEXITCODE -ne 0) { throw "Attestation verification failed for $($pair.Asset)" }
           }
-      - name: Inspect verified published provenance claims
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $asset = "current/routeweaver-v1.0.0-rc.4-windows-amd64.zip"
-          $verified = gh attestation verify $asset --repo $env:GITHUB_REPOSITORY --format json | ConvertFrom-Json
-          foreach ($item in @($verified)) {
-            $predicate = $item.verificationResult.statement.predicate
-            $certificate = $item.verificationResult.signature.certificate
-            Write-Output "VERIFIED_BUILD_TYPE=$($predicate.buildDefinition.buildType)"
-            Write-Output "VERIFIED_BUILDER_ID=$($predicate.runDetails.builder.id)"
-            Write-Output "VERIFIED_WORKFLOW=$($predicate.buildDefinition.externalParameters.workflow | ConvertTo-Json -Compress)"
-            Write-Output "VERIFIED_SOURCE_COMMIT=$($predicate.buildDefinition.resolvedDependencies[0].digest.gitCommit)"
-            Write-Output "VERIFIED_CERTIFICATE=$($certificate | ConvertTo-Json -Compress)"
-          }
       - name: Run real published Windows install and rollback
         shell: pwsh
         env:
