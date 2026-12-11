@@ -75,7 +75,9 @@ func main() {
 	}
 	assets, err := geodata.EncodeWithPrivate(result, private)
 	if err != nil { fail(err.Error()) }
-	routing, err := xray.GenerateRouting(policy, result)
+	result.GeoSiteAlias = geodata.ResourceAlias(assets.GeoSite)
+	result.GeoIPAlias = geodata.ResourceAlias(assets.GeoIP)
+	routing, err := xray.GenerateRoutingWithAliases(policy, result, result.GeoSiteAlias, result.GeoIPAlias)
 	if err != nil { fail(err.Error()) }
 	if _, err := aggregate.WriteArtifactsWithAssets(root, result, routing, assets.GeoSite, assets.GeoIP); err != nil {
 		fail(err.Error())
