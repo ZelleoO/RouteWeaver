@@ -100,11 +100,11 @@ func validateBackupFileACL(file *os.File) error {
 			if !sid.IsValid() {
 				return fmt.Errorf("backup DACL entry %d has an invalid SID", i)
 			}
-			allowedPrincipal := sid.Equals(owner) || sid.Equals(systemSID) || sid.Equals(adminSID)
+			allowedPrincipal := sid.Equals(owner) || sid.Equals(tokenUser.User.Sid) || sid.Equals(systemSID) || sid.Equals(adminSID)
 			if !allowedPrincipal {
 				return errors.New("backup DACL grants access to a principal other than the file owner, SYSTEM or Administrators")
 			}
-			if sid.Equals(owner) && ace.Mask&(fileReadDataMask|windows.GENERIC_READ|windows.GENERIC_ALL) != 0 {
+			if (sid.Equals(owner) || sid.Equals(tokenUser.User.Sid)) && ace.Mask&(fileReadDataMask|windows.GENERIC_READ|windows.GENERIC_ALL) != 0 {
 				ownerCanRead = true
 			}
 		default:
