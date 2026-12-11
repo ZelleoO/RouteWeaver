@@ -16,6 +16,49 @@ const (
 	inheritOnlyACE   = 0x08
 )
 
+// validateBackupDirectoryACL requires a dedicated directory whose DACL does
+// not inherit from a broader parent. This prevents a later ancestor ACL change
+// from silently broadening access to sensitive Xray backups.
+func validateBackupDirectoryACL(path string) error {
+	pathPtr, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return fmt.Errorf("encode backup directory path: %w", err)
+	}
+	handle, err := windows.CreateFile(
+		pathPtr,
+		windows.READ_CONTROL,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil,
+		windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS,
+		0,
+	)
+	if err != nil {
+		return fmt.Errorf("open backup directory security handle: %w", err)
+	}
+	defer windows.CloseHandle(handle)
+
+	sd, err := windows.GetSecurityInfo(
+		handle,
+		windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION,
+	)
+	if err != nil {
+		return fmt.Errorf("read backup directory security descriptor: %w", err)
+	}
+	if sd == nil {
+		return errors.New("backup directory security descriptor is unavailable")
+	}
+	control, _, err := sd.Control()
+	if err != nil {
+		return fmt.Errorf("read backup directory security descriptor control: %w", err)
+	}
+	if control&windows.SE_DACL_PROTECTED == 0 {
+		return errors.New("backup directory DACL inheritance is enabled; use a dedicated directory with protected inheritance")
+	}
+	return validateBackupSecurityDescriptor(sd, false)
+}
+
 // validateBackupFileACL checks the DACL on the exact newly-created file handle.
 // Windows ignores POSIX mode bits for access decisions, so chmod(0600) is not
 // evidence that an Xray backup is private.
@@ -34,6 +77,10 @@ func validateBackupFileACL(file *os.File) error {
 	if sd == nil {
 		return errors.New("backup security descriptor is unavailable")
 	}
+	return validateBackupSecurityDescriptor(sd, true)
+}
+
+func validateBackupSecurityDescriptor(sd *windows.SECURITY_DESCRIPTOR, requireOwnerRead bool) error {
 	owner, _, err := sd.Owner()
 	if err != nil {
 		return fmt.Errorf("read backup owner SID: %w", err)
@@ -102,21 +149,21 @@ func validateBackupFileACL(file *os.File) error {
 			}
 			allowedPrincipal := sid.Equals(owner) || sid.Equals(tokenUser.User.Sid) || sid.Equals(systemSID) || sid.Equals(adminSID)
 			if !allowedPrincipal {
-				return errors.New("backup DACL grants access to a principal other than the file owner, SYSTEM or Administrators")
+				return fmt.Errorf("backup DACL grants access to untrusted principal SID %s", sid.String())
 			}
-			if (sid.Equals(owner) || sid.Equals(tokenUser.User.Sid)) && ace.Mask&(fileReadDataMask|windows.GENERIC_READ|windows.GENERIC_ALL) != 0 {
+			if requireOwnerRead && (sid.Equals(owner) || sid.Equals(tokenUser.User.Sid)) &&
+				ace.Mask&(fileReadDataMask|windows.GENERIC_READ|windows.GENERIC_ALL) != 0 {
 				ownerCanRead = true
 			}
 		default:
 			return fmt.Errorf("backup DACL contains unsupported ACE type %d; refusing to assume it is private", ace.Header.AceType)
 		}
 	}
-	if !ownerCanRead {
+	if requireOwnerRead && !ownerCanRead {
 		return errors.New("backup DACL does not explicitly grant the file owner read access")
 	}
 	return nil
 }
-
 
 func tokenHasEnabledGroup(groups *windows.Tokengroups, target *windows.SID) bool {
 	if groups == nil || target == nil {
