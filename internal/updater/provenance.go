@@ -40,7 +40,6 @@ const (
 	githubTUFRepositoryBaseURL = "https://tuf-repo.github.com"
 	slsaV1Predicate  = "https://slsa.dev/provenance/v1"
 	githubBuildType       = "https://actions.github.io/buildtypes/workflow/v1"
-	githubRunnerBuilderID = "https://github.com/actions/runner"
 	releaseWorkflow       = ".github/workflows/release.yml"
 )
 
@@ -566,7 +565,7 @@ func validateSLSAClaims(predicate map[string]any, cert *certificate.Summary, exp
 		return fmt.Errorf("SLSA run details are missing")
 	}
 	builder, ok := runDetails["builder"].(map[string]any)
-	if !ok || builder["id"] != githubRunnerBuilderID {
+	if !ok || builder["id"] != workflowURI {
 		return fmt.Errorf("SLSA builder identity does not match the release workflow")
 	}
 	metadata, ok := runDetails["metadata"].(map[string]any)
