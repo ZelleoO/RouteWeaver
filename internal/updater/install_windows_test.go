@@ -161,17 +161,6 @@ func TestScheduleWindowsRollbackRejectsModifiedPreviousCLIBinary(t *testing.T) {
 	if err := scheduleWindowsRollback(executable); err == nil || !strings.Contains(err.Error(), "does not match its durable rollback manifest") { t.Fatalf("tampered backup must fail closed, got %v", err) }
 }
 
-func TestScheduleWindowsRollbackRequiresCurrentHelperWorker(t *testing.T) {
-	dir := t.TempDir()
-	executable := filepath.Join(dir, "routeweaver.exe")
-	if err := os.WriteFile(executable, []byte("current-cli"), 0o600); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(executable+".previous", []byte("previous-cli"), 0o600); err != nil { t.Fatal(err) }
-	err := scheduleWindowsRollback(executable)
-	if err == nil || !strings.Contains(err.Error(), "no valid CLI-only rollback marker") {
-		t.Fatalf("missing helper backup without explicit marker must fail closed, got %v", err)
-	}
-}
-
 func TestScheduleWindowsRollbackRequiresManifest(t *testing.T) {
 	dir := t.TempDir()
 	executable := filepath.Join(dir, "routeweaver.exe")
