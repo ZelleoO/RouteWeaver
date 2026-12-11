@@ -329,3 +329,24 @@ routeweaver apply-3xui --confirm https://panel.example.com/<panel-path> ./data .
 ## DNS policy support in the current adapter
 
 The guarded 3x-ui preview/apply currently rejects any generated DNS object. This is intentional fail-closed behavior: the adapter only owns the agreed routing fields and cannot yet preserve, compare and verify the panel's DNS object safely. It must not silently drop a DNS block produced by RouteWeaver. The isolated 3x-ui E2E uses a DNS-free fixture; a separate unit test asserts that DNS-enabled previews are rejected. For DNS policy, use standard Xray prepare/activation or configure DNS manually in the panel. Do not treat 3x-ui apply as applying RouteWeaver DNS policy.
+
+## Custom GeoData: обязательная подготовка перед apply
+
+Xray routing теперь использует отдельные content-addressed ресурсы `ext:geosite_routeweaver_<hash>.dat:ROUTEWEAVER_*` и `ext:geoip_routeweaver_<hash>.dat:ROUTEWEAVER_*`. Bundle сохраняет исходные `geosite.dat` / `geoip.dat`, но они не копируются поверх штатных файлов Xray. Новые файлы устанавливаются под версионными именами; это позволяет оставить предыдущую GeoData доступной для rollback.
+
+`apply-3xui --confirm` выполняет следующий preflight до любого panel config write:
+1. Проверяет release manifest, SHA-256 и content-derived alias каждого ресурса.
+2. Устанавливает недостающие файлы в каталог Xray resources атомарно и без overwrite. Если файл с таким именем уже существует с другим содержимым, команда останавливается.
+3. Запрашивает `GET /panel/api/xray/geodata/files` и требует, чтобы запущенная панель видела все необходимые файлы.
+4. Передаёт GeoSite и GeoIP selectors в `POST /panel/api/xray/geodata/validate`; неизвестный файл или категория блокирует apply.
+5. Только после успешной проверки выполняет существующий guarded template backup/apply/read-after-write/runtime/route assertions.
+
+**Команда запускается на самом сервере 3x-ui.** Установка ресурсов выполняется локально в файловую систему, API панели используется для подтверждения того, что процесс 3x-ui читает именно этот каталог. Если RouteWeaver запустить на другой машине, локальная установка не попадёт на сервер панели и API validation должна отказать.
+
+Asset directory выбирается по `ROUTEWEAVER_XRAY_ASSET_DIR`, `XRAY_LOCATION_ASSET`, `xray.location.asset`, `XUI_BIN_FOLDER` или каталогу рядом с указанным Xray binary. Для production запусков нужно явно сверить это значение с настройками systemd 3x-ui. Само совпадение файлового пути ещё не считается достаточным: обязательна успешная проверка через panel API.
+
+При неуспехе до изменения template новые файлы могут остаться как неиспользуемые immutable assets; текущий config не затрагивается. Если guarded apply после этого откатывается, предыдущие alias-файлы не удаляются. Автоматический garbage collection отложен до отдельного доказательства, что текущий template и все резервные конфигурации больше не ссылаются на alias.
+
+### DNS в первом локальном VPN запуске
+
+RouteWeaver DNS policy пока намеренно не включается в 3x-ui preview/apply: адаптер безопасно отказывается от generated DNS object, вместо того чтобы молча потерять или перезаписать DNS настройки панели. Для первого RU ENTRY → FI EXIT запуска оставьте `dns:` отсутствующим в локальном policy и сохраните существующую DNS-конфигурацию панели/AdGuard Home. Поддержку безопасного merge DNS settings нужно реализовать и проверить отдельно; это не блокирует тест маршрутизации с уже работающим DNS.

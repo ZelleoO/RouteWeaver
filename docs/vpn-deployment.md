@@ -17,6 +17,8 @@ AdGuard Home остаётся отдельной DNS-службой. На пер
 - Панель доступна только по HTTPS с проверкой сертификата; API token хранится в защищённом файле или переменной окружения.
 - Есть консольный доступ к RU VPS на случай ручного восстановления.
 - Проверены правила 3x-ui: текущий адаптер fail-closed отказывается от дополнительных unmanaged routing rules. Не удалять их ради прохождения preview.
+- RouteWeaver запускается на самом RU ENTRY, где работает 3x-ui: custom GeoData устанавливается локально в Xray asset directory, а API панели затем подтверждает видимость файлов и категорий.
+- Для первого запуска оставить `dns:` отсутствующим в локальном policy. Существующий DNS/AdGuard Home не менять; RouteWeaver DNS policy пока не поддерживается 3x-ui preview/apply и должна оставаться отдельной задачей.
 
 ### Known compatibility risk from the last recorded RU configuration
 
@@ -99,6 +101,10 @@ Update должен завершиться успешно и создать cont
 export ROUTEWEAVER_3XUI_TOKEN='(load securely; do not paste into shell history)'
 routeweaver plan-3xui https://PANEL-HOST/PANEL-PATH /var/lib/routeweaver /root/routeweaver-preview.json
 routeweaver validate-3xui-preview /var/lib/routeweaver /root/routeweaver-preview.json /usr/local/bin/xray
+
+# Выполнять на RU ENTRY. Путь должен совпадать с asset directory процесса 3x-ui.
+# Предпочтительно задать явный путь, если systemd использует XRAY_LOCATION_ASSET:
+export XRAY_LOCATION_ASSET="/usr/local/share/xray"
 ```
 
 Preview содержит полный Xray config и потенциально чувствительные данные. Хранить в каталоге с ограниченными правами, не прикладывать к PR/issues/logs.
@@ -122,7 +128,7 @@ routeweaver apply-3xui --confirm \
   /etc/routeweaver/route-checks.json
 ```
 
-Apply должен подтвердить read-after-write, runtime health и все route assertions. При ошибке требуется verified rollback. RouteTest подтверждает выбор outbound, но не внешний IP или доставку трафика.
+Перед записью Apply дополнительно устанавливает versioned GeoData без перезаписи штатных geosite.dat/geoip.dat и требует успешной проверки файлов и категорий через API 3x-ui. Если панель не видит ресурс, конфигурация не меняется. Apply должен подтвердить read-after-write, runtime health и все route assertions. При ошибке требуется verified rollback. RouteTest подтверждает выбор outbound, но не внешний IP или доставку трафика.
 
 ## 6. Внешняя network acceptance
 
