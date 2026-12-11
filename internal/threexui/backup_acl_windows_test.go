@@ -55,3 +55,39 @@ func TestWriteBackupRejectsInheritedEveryoneReadAccess(t *testing.T) {
 		t.Fatalf("rejected backup file was not removed: stat err=%v", err)
 	}
 }
+
+
+func TestWriteBackupRejectsUnprotectedParentDirectoryDACL(t *testing.T) {
+	parent := newBackupTestDir(t)
+	child := filepath.Join(parent, "inheriting-child")
+	if err := os.Mkdir(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	backupPath := filepath.Join(child, "backup.json")
+	if _, err := writeBackup(backupPath, Backup{}); err == nil {
+		t.Fatal("backup creation succeeded in a directory whose DACL still inherits from its parent")
+	}
+	if _, err := os.Lstat(backupPath); !os.IsNotExist(err) {
+		t.Fatalf("rejected backup file was not created/removed: stat err=%v", err)
+	}
+}
+
+func TestValidateBackupFileACLRejectsEveryoneReadACE(t *testing.T) {
+	dir := newBackupTestDir(t)
+	backupPath := filepath.Join(dir, "backup.json")
+	if _, err := writeBackup(backupPath, Backup{}); err != nil {
+		t.Fatalf("create backup in protected directory: %v", err)
+	}
+	output, err := exec.Command("icacls.exe", backupPath, "/grant", "*S-1-1-0:(R)").CombinedOutput()
+	if err != nil {
+		t.Skipf("cannot add an Everyone read ACE to the test backup: %v: %s", err, output)
+	}
+	file, err := os.Open(backupPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := validateBackupFileACL(file); err == nil {
+		t.Fatal("backup file ACL validation accepted an explicit Everyone read ACE")
+	}
+}
