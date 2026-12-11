@@ -18,6 +18,16 @@ AdGuard Home остаётся отдельной DNS-службой. На пер
 - Есть консольный доступ к RU VPS на случай ручного восстановления.
 - Проверены правила 3x-ui: текущий адаптер fail-closed отказывается от дополнительных unmanaged routing rules. Не удалять их ради прохождения preview.
 
+### Known compatibility risk from the last recorded RU configuration
+
+The last recorded RU Xray state included existing private-IP and BitTorrent block rules. The current 3x-ui adapter accepts only the panel API rule plus RouteWeaver rules and explicitly refuses additional unmanaged routing rules. It also refuses a private-IP BLOCK finalRule because the RouteWeaver policy contract currently assigns private networks to DIRECT.
+
+This is a real policy conflict, not a cosmetic template issue:
+- Preserve BitTorrent blocking unless the operator explicitly changes that policy.
+- Do not silently remove or reorder existing rules.
+- Reconcile private-IP BLOCK versus RouteWeaver private DIRECT after fresh read-only inspection of the live template.
+- If the live template still contains these rules, the current adapter is not yet ready for production apply. Implement an explicit, reviewed migration/merge contract and tests first.
+
 ## 1. Read-only reconnaissance
 
 Сначала установить RouteWeaver CLI, затем выполнить:
