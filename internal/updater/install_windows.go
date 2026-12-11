@@ -49,6 +49,12 @@ func scheduleWindowsRollback(executablePath string) error {
 	if err != nil {
 		return fmt.Errorf("resolve executable path: %w", err)
 	}
+	// Rollback inspects journals, manifests and retained binaries before it
+	// reaches the common staging path. Validate every ancestor first so none
+	// of those reads can be redirected through a junction/reparse point.
+	if err := validateWindowsInstallDirectory(filepath.Dir(absolute)); err != nil {
+		return fmt.Errorf("validate rollback installation directory: %w", err)
+	}
 	journalPath := absolute + windowsJournalSuffix
 	if _, err := os.Lstat(journalPath); err == nil {
 		return resumeWindowsTransaction(absolute, journalPath)
@@ -311,6 +317,9 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 }
 
 func resumeWindowsTransaction(executablePath, journalPath string) error {
+	if err := validateWindowsInstallDirectory(filepath.Dir(executablePath)); err != nil {
+		return fmt.Errorf("validate recovery installation directory: %w", err)
+	}
 	info, err := os.Lstat(journalPath)
 	if err != nil {
 		return fmt.Errorf("inspect pending transaction journal: %w", err)
