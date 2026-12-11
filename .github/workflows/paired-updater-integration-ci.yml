@@ -68,6 +68,12 @@ jobs:
         run: go test -v -timeout 8m ./...
       - name: Run go vet
         run: go vet ./...
+      - name: Validate published Windows acceptance harness
+        shell: pwsh
+        run: |
+          $script = Get-Content scripts/test_windows_published_updater.ps1 -Raw
+          [void][scriptblock]::Create($script)
+          go build -trimpath -o "$env:TEMP/routeweaver-updater-acceptance.exe" ./cmd/routeweaver-updater-acceptance
       - name: Run updater smoke
         shell: pwsh
         run: ./scripts/test_windows_updater.ps1
