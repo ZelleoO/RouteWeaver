@@ -233,3 +233,23 @@ func TestApplyWithRouteAssertionsRequiresRunningXrayBeforeBackup(t *testing.T) {
 	if *current != original { t.Fatal("stopped Xray caused panel write") }
 	if _, err := os.Stat(backupPath); !os.IsNotExist(err) { t.Fatalf("backup should not exist before running-state preflight, stat err=%v",err) }
 }
+
+
+func TestWriteBackupRejectsSymlinkedAncestor(t *testing.T) {
+	root := t.TempDir()
+	realRoot := filepath.Join(root, "real")
+	if err := os.MkdirAll(filepath.Join(realRoot, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(realRoot, alias); err != nil {
+		t.Skipf("symlink creation is unavailable: %v", err)
+	}
+	backupPath := filepath.Join(alias, "nested", "backup.json")
+	if _, err := writeBackup(backupPath, Backup{}); err == nil || !strings.Contains(err.Error(), "real directory") {
+		t.Fatalf("expected symlinked ancestor rejection, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(realRoot, "nested", "backup.json")); !os.IsNotExist(err) {
+		t.Fatalf("backup was created through symlinked ancestor, stat err=%v", err)
+	}
+}
