@@ -2,14 +2,14 @@ name: 3x-ui isolated E2E
 
 on:
   push:
-    branches: [release/v1.0.0-prep]
+    branches: [release/v1.0.0-prep, "feature/**"]
     paths:
       - "cmd/routeweaver/**"
       - "internal/**"
       - "scripts/test_3xui_e2e.py"
       - ".github/workflows/three-x-ui-e2e.yml"
   pull_request:
-    branches: [main]
+    branches: [main, feature/vpn-local-deployment]
     paths:
       - "cmd/routeweaver/**"
       - "internal/**"
