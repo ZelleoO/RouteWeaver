@@ -147,7 +147,7 @@ func writeBackup(path string, backup Backup) (string, error) {
 	data, err := json.MarshalIndent(backup, "", "  ")
 	if err != nil { return "", errors.New("cannot encode Xray backup") }
 	data = append(data, '\n')
-	file, err := os.OpenFile(absolute, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := os.OpenFile(absolute, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil { return "", fmt.Errorf("create backup without overwriting existing files: %w", err) }
 	complete := false
 	defer func() {
@@ -157,6 +157,9 @@ func writeBackup(path string, backup Backup) (string, error) {
 	if err := file.Chmod(0o600); err != nil { return "", errors.New("cannot restrict backup file permissions") }
 	if _, err := file.Write(data); err != nil { return "", errors.New("cannot write Xray backup") }
 	if err := file.Sync(); err != nil { return "", errors.New("cannot sync Xray backup") }
+	if err := validateBackupFileACL(file); err != nil {
+		return "", fmt.Errorf("backup ACL must restrict access to its owner, SYSTEM and Administrators: %w", err)
+	}
 	if err := file.Close(); err != nil { return "", errors.New("cannot close Xray backup") }
 	complete = true
 	return absolute, nil
