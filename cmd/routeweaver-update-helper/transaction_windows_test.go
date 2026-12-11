@@ -557,13 +557,16 @@ func legacyRollbackFixture(t *testing.T, phase transaction.Phase, pending string
 	return j, journalPath
 }
 
-func TestValidateLegacyHelperAbsenceMarkerRequiresExactPreviousCLIDigest(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "routeweaver-update-helper.exe.previous.absent")
-	digest := digestTestBytes([]byte("old-cli"))
-	if err := validateLegacyHelperAbsenceMarker(path, digest, true); err == nil { t.Fatal("missing required marker must be rejected") }
-	if err := os.WriteFile(path, transaction.LegacyHelperAbsenceMarker(digest), 0o600); err != nil { t.Fatal(err) }
-	if err := validateLegacyHelperAbsenceMarker(path, digest, true); err != nil { t.Fatalf("valid marker rejected: %v", err) }
-	if err := validateLegacyHelperAbsenceMarker(path, digestTestBytes([]byte("other-cli")), true); err == nil { t.Fatal("marker bound to another CLI image must be rejected") }
+func TestValidateRollbackManifestForJournalBindsBothPreviousAndInstalledImages(t *testing.T) {
+	j, _ := transactionFixture(t, transaction.ActionInstall, transaction.PhasePrepared)
+	manifest := transaction.RollbackManifest{SchemaVersion: transaction.RollbackManifestSchemaVersion, TransactionID: j.TransactionID, PreviousCLISHA256: j.SHA256.CLIPrevious, PreviousHelperSHA256: j.SHA256.HelperPrevious, InstalledCLISHA256: j.SHA256.CLINew, InstalledHelperSHA256: j.SHA256.HelperNew}
+	data, err := transaction.EncodeRollbackManifest(manifest)
+	if err != nil { t.Fatal(err) }
+	path := j.Paths.CLIBackup + ".manifest.json"
+	if err := os.WriteFile(path, data, 0o600); err != nil { t.Fatal(err) }
+	if err := validateRollbackManifestForJournal(path, j, true); err != nil { t.Fatalf("matching manifest rejected: %v", err) }
+	j.SHA256.HelperPrevious = digestTestBytes([]byte("tampered-helper"))
+	if err := validateRollbackManifestForJournal(path, j, true); err == nil { t.Fatal("manifest with mismatched helper digest must be rejected") }
 }
 
 func TestRollbackRestoresLegacyCLIOnlyInstallation(t *testing.T) {

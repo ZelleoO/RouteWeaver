@@ -239,20 +239,10 @@ func validateTransactionDirectory(path string) error {
 }
 
 func validateTransactionFiles(j transaction.Journal, journalPath string) error {
-	markerPath := j.Paths.HelperBackup + ".absent"
-	markerRequired, markerDigest := false, ""
-	switch {
-	case j.Action == transaction.ActionInstall && j.SHA256.HelperPrevious == strings.Repeat("0", 64):
-		markerRequired, markerDigest = true, j.SHA256.CLIPrevious
-	case j.Action == transaction.ActionRollback && j.SHA256.HelperNew == strings.Repeat("0", 64):
-		markerRequired, markerDigest = j.Phase != transaction.PhaseRollbackCommitted, j.SHA256.CLINew
-	}
-	if markerRequired {
-		if err := validateLegacyHelperAbsenceMarker(markerPath, markerDigest, true); err != nil {
-			return fmt.Errorf("validate explicit CLI-only rollback marker: %w", err)
-		}
-	} else if err := validateLegacyHelperAbsenceMarker(markerPath, "", false); err != nil {
-		return fmt.Errorf("unexpected CLI-only rollback marker: %w", err)
+	manifestPath := j.Paths.CLIBackup + ".manifest.json"
+	manifestRequired := !(j.Action == transaction.ActionRollback && j.Phase == transaction.PhaseRollbackCommitted)
+	if err := validateRollbackManifestForJournal(manifestPath, j, manifestRequired); err != nil {
+		return fmt.Errorf("validate durable rollback manifest: %w", err)
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -343,25 +333,22 @@ func validateTransactionFiles(j transaction.Journal, journalPath string) error {
 	return nil
 }
 
-func validateLegacyHelperAbsenceMarker(path, cliDigest string, required bool) error {
+func validateRollbackManifestForJournal(path string, j transaction.Journal, required bool) error {
 	info, err := os.Lstat(path)
-	if os.IsNotExist(err) {
-		if required { return errors.New("required CLI-only rollback marker is missing") }
-		return nil
-	}
+	if os.IsNotExist(err) { if required { return errors.New("required rollback manifest is missing") }; return nil }
 	if err != nil { return err }
 	if err := validateRegularFile(path, false); err != nil { return err }
-	if info.Size() > 256 { return errors.New("CLI-only rollback marker exceeds size limit") }
+	if info.Size() > 4<<10 { return errors.New("rollback manifest exceeds size limit") }
 	data, err := os.ReadFile(path)
 	if err != nil { return err }
-	if err := transaction.ValidateLegacyHelperAbsenceMarker(data, cliDigest); err != nil {
-		return fmt.Errorf("CLI-only rollback marker does not match the previous CLI image: %w", err)
-	}
+	manifest, err := transaction.DecodeRollbackManifest(data)
+	if err != nil { return err }
+	if !manifest.MatchesJournal(j) { return errors.New("rollback manifest digests do not match the transaction journal") }
 	return nil
 }
 
-func removeLegacyHelperAbsenceMarker(path, cliDigest string) error {
-	if err := validateLegacyHelperAbsenceMarker(path, cliDigest, false); err != nil { return err }
+func removeRollbackManifest(path string, j transaction.Journal) error {
+	if err := validateRollbackManifestForJournal(path, j, false); err != nil { return err }
 	if _, err := os.Lstat(path); os.IsNotExist(err) { return nil } else if err != nil { return err }
 	if err := removeTransactionFile(path); err != nil && !os.IsNotExist(err) { return err }
 	return nil
@@ -690,10 +677,8 @@ func cleanupCommittedTransaction(j transaction.Journal, journalPath string) erro
 		}
 	}
 	if j.Action == transaction.ActionRollback {
-		if j.SHA256.HelperNew == strings.Repeat("0", 64) {
-			if err := removeLegacyHelperAbsenceMarker(j.Paths.HelperBackup+".absent", j.SHA256.CLINew); err != nil {
-				return fmt.Errorf("remove committed CLI-only rollback marker: %w", err)
-			}
+		if err := removeRollbackManifest(j.Paths.CLIBackup+".manifest.json", j); err != nil {
+			return fmt.Errorf("remove committed rollback manifest: %w", err)
 		}
 		for _, item := range []struct{ path, digest, label string }{
 			{j.Paths.CLIBackup, j.SHA256.CLINew, "rollback CLI backup"},

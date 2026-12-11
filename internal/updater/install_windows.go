@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	windowsHelperName                = "routeweaver-update-helper.exe"
-	windowsLegacyHelperAbsentSuffix = ".absent"
+	windowsHelperName           = "routeweaver-update-helper.exe"
+	windowsRollbackManifestSuffix = ".manifest.json"
 	windowsJournalSuffix        = ".update-transaction.json"
 	windowsResultSuffix         = ".update-result.json"
 	windowsReadySuffix          = ".update-ready"
@@ -60,23 +60,33 @@ func scheduleWindowsRollback(executablePath string) error {
 	if err != nil {
 		return fmt.Errorf("inspect previous CLI backup: %w", err)
 	}
+	manifestPath := cliBackupPath + windowsRollbackManifestSuffix
+	manifest, err := readWindowsRollbackManifest(manifestPath)
+	if err != nil { return fmt.Errorf("inspect rollback manifest: %w", err) }
+	if digestBytes(cliBackup) != manifest.PreviousCLISHA256 {
+		return fmt.Errorf("previous CLI backup does not match its durable rollback manifest")
+	}
 	var helperBackup []byte
-	markerPath := helperBackupPath + windowsLegacyHelperAbsentSuffix
-	if _, err := os.Lstat(helperBackupPath); err == nil {
+	if manifest.PreviousHelperSHA256 == strings.Repeat("0", 64) {
+		if _, err := os.Lstat(helperBackupPath); err == nil {
+			return fmt.Errorf("rollback manifest records no previous helper but a helper backup exists")
+		} else if !os.IsNotExist(err) { return fmt.Errorf("inspect previous helper backup: %w", err) }
+	} else {
 		helperBackup, err = readVerifiedBackup(helperBackupPath)
 		if err != nil { return fmt.Errorf("inspect previous helper backup: %w", err) }
-		if _, markerErr := os.Lstat(markerPath); markerErr == nil {
-			return fmt.Errorf("both previous helper backup and CLI-only rollback marker exist; refusing ambiguous rollback")
-		} else if !os.IsNotExist(markerErr) { return fmt.Errorf("inspect CLI-only rollback marker: %w", markerErr) }
-	} else if os.IsNotExist(err) {
-		if markerErr := validateWindowsLegacyHelperAbsenceMarker(markerPath, digestBytes(cliBackup)); markerErr != nil {
-			return fmt.Errorf("previous helper backup is missing and no valid CLI-only rollback marker exists: %w", markerErr)
+		if digestBytes(helperBackup) != manifest.PreviousHelperSHA256 {
+			return fmt.Errorf("previous helper backup does not match its durable rollback manifest")
 		}
-	} else { return fmt.Errorf("inspect previous helper backup: %w", err) }
+	}
 	currentHelperPath := filepath.Join(filepath.Dir(absolute), windowsHelperName)
 	currentHelper, err := readVerifiedBackup(currentHelperPath)
 	if err != nil {
 		return fmt.Errorf("inspect current helper rollback worker: %w", err)
+	}
+	currentCLIDigest, err := hashWindowsFile(absolute)
+	if err != nil { return fmt.Errorf("inspect installed CLI before rollback: %w", err) }
+	if currentCLIDigest != manifest.InstalledCLISHA256 || digestBytes(currentHelper) != manifest.InstalledHelperSHA256 {
+		return fmt.Errorf("installed CLI/helper pair does not match its durable rollback manifest")
 	}
 	// The rollback worker must be the currently installed v2 helper copied to a
 	// staged path. The previous helper may predate protocol v2 and must never
@@ -84,16 +94,16 @@ func scheduleWindowsRollback(executablePath string) error {
 	return scheduleWindowsReplacement(transaction.ActionRollback, absolute, cliBackup, helperBackup, currentHelper)
 }
 
-func validateWindowsLegacyHelperAbsenceMarker(path, cliDigest string) error {
+func readWindowsRollbackManifest(path string) (transaction.RollbackManifest, error) {
 	info, err := os.Lstat(path)
-	if err != nil { return err }
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 1 || info.Size() > 256 {
-		return fmt.Errorf("CLI-only rollback marker must be a small regular non-symlink file")
+	if err != nil { return transaction.RollbackManifest{}, err }
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 1 || info.Size() > 4<<10 {
+		return transaction.RollbackManifest{}, fmt.Errorf("rollback manifest must be a small regular non-symlink file")
 	}
-	if err := rejectWindowsReparsePoint(path); err != nil { return err }
+	if err := rejectWindowsReparsePoint(path); err != nil { return transaction.RollbackManifest{}, err }
 	data, err := os.ReadFile(path)
-	if err != nil { return err }
-	return transaction.ValidateLegacyHelperAbsenceMarker(data, cliDigest)
+	if err != nil { return transaction.RollbackManifest{}, err }
+	return transaction.DecodeRollbackManifest(data)
 }
 
 func verifyWindowsHelperProtocolV2(path string) error {
@@ -173,7 +183,7 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 
 	cliBackup := absolute + ".previous"
 	helperBackup := helperTarget + ".previous"
-	legacyHelperAbsentMarker := helperBackup + windowsLegacyHelperAbsentSuffix
+	rollbackManifestPath := cliBackup + windowsRollbackManifestSuffix
 	if action == transaction.ActionInstall {
 		if err := requireAbsent(cliBackup); err != nil {
 			return fmt.Errorf("previous CLI backup: %w", err)
@@ -181,8 +191,8 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 		if err := requireAbsent(helperBackup); err != nil {
 			return fmt.Errorf("previous helper backup: %w", err)
 		}
-		if err := requireAbsent(legacyHelperAbsentMarker); err != nil {
-			return fmt.Errorf("previous CLI-only rollback marker: %w", err)
+		if err := requireAbsent(rollbackManifestPath); err != nil {
+			return fmt.Errorf("previous rollback manifest: %w", err)
 		}
 	} else if action != transaction.ActionRollback {
 		return fmt.Errorf("unsupported Windows update action %q", action)
@@ -267,13 +277,20 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 			return fmt.Errorf("stage verified %s: %w", filepath.Base(item.path), err)
 		}
 	}
-	markerCreated := false
-	if action == transaction.ActionInstall && helperCurrentDigest == strings.Repeat("0", 64) {
-		if err := writeWindowsExclusive(legacyHelperAbsentMarker, transaction.LegacyHelperAbsenceMarker(cliCurrentDigest)); err != nil {
-			cleanupWindowsStages(staged)
-			return fmt.Errorf("record CLI-only rollback state: %w", err)
+	manifestCreated := false
+	if action == transaction.ActionInstall {
+		manifest := transaction.RollbackManifest{
+			SchemaVersion: transaction.RollbackManifestSchemaVersion, TransactionID: id,
+			PreviousCLISHA256: cliCurrentDigest, PreviousHelperSHA256: helperCurrentDigest,
+			InstalledCLISHA256: cliNewDigest, InstalledHelperSHA256: helperNewDigest,
 		}
-		markerCreated = true
+		manifestData, err := transaction.EncodeRollbackManifest(manifest)
+		if err != nil { cleanupWindowsStages(staged); return err }
+		if err := writeWindowsExclusive(rollbackManifestPath, manifestData); err != nil {
+			cleanupWindowsStages(staged)
+			return fmt.Errorf("record rollback manifest: %w", err)
+		}
+		manifestCreated = true
 	}
 	if action == transaction.ActionRollback {
 		if err := hashWindowsFileMatches(paths.HelperWorkerStage, journal.SHA256.HelperWorker); err != nil {
@@ -288,7 +305,7 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 	if err := createWindowsJournalExclusive(journalPath, id, data, journal); err != nil {
 		if _, statErr := os.Lstat(journalPath); os.IsNotExist(statErr) {
 			cleanupWindowsStages(staged)
-			if markerCreated { _ = os.Remove(legacyHelperAbsentMarker) }
+			if manifestCreated { _ = os.Remove(rollbackManifestPath) }
 		}
 		return fmt.Errorf("create transaction journal: %w", err)
 	}

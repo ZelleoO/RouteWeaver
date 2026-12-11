@@ -25,21 +25,82 @@ var (
 	digestPattern        = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// LegacyHelperAbsenceMarker records that the previous installation was
-// intentionally CLI-only. It is bound to the exact previous CLI backup so a
-// missing helper backup cannot silently be mistaken for a legacy installation.
-func LegacyHelperAbsenceMarker(previousCLIDigest string) []byte {
-	return []byte("routeweaver-helper-absent-v1\\ncli_previous_sha256=" + previousCLIDigest + "\\n")
+const RollbackManifestSchemaVersion = 1
+
+// RollbackManifest durably binds the retained previous-version backups to the
+// exact installed pair. Rollback must never infer a missing helper from the
+// absence of a backup file or trust a backup whose digest was not recorded
+// before the update committed.
+type RollbackManifest struct {
+	SchemaVersion        int    `json:"schema_version"`
+	TransactionID        string `json:"transaction_id"`
+	PreviousCLISHA256    string `json:"previous_cli_sha256"`
+	PreviousHelperSHA256 string `json:"previous_helper_sha256"`
+	InstalledCLISHA256   string `json:"installed_cli_sha256"`
+	InstalledHelperSHA256 string `json:"installed_helper_sha256"`
 }
 
-func ValidateLegacyHelperAbsenceMarker(data []byte, previousCLIDigest string) error {
-	if !digestPattern.MatchString(previousCLIDigest) || previousCLIDigest == strings.Repeat("0", 64) {
-		return errors.New("legacy helper-absence marker requires a non-zero previous CLI digest")
+func (m RollbackManifest) Validate() error {
+	if m.SchemaVersion != RollbackManifestSchemaVersion || !transactionIDPattern.MatchString(m.TransactionID) {
+		return errors.New("rollback manifest has an unsupported schema or invalid transaction ID")
 	}
-	if !bytes.Equal(data, LegacyHelperAbsenceMarker(previousCLIDigest)) {
-		return errors.New("legacy helper-absence marker does not match the previous CLI digest")
+	for name, digest := range map[string]string{
+		"previous_cli_sha256": m.PreviousCLISHA256,
+		"previous_helper_sha256": m.PreviousHelperSHA256,
+		"installed_cli_sha256": m.InstalledCLISHA256,
+		"installed_helper_sha256": m.InstalledHelperSHA256,
+	} {
+		if !digestPattern.MatchString(digest) {
+			return fmt.Errorf("rollback manifest %s is not a valid SHA-256 digest", name)
+		}
+	}
+	if m.PreviousCLISHA256 == strings.Repeat("0", 64) ||
+		m.InstalledCLISHA256 == strings.Repeat("0", 64) ||
+		m.InstalledHelperSHA256 == strings.Repeat("0", 64) {
+		return errors.New("rollback manifest contains an invalid zero digest")
 	}
 	return nil
+}
+
+func EncodeRollbackManifest(m RollbackManifest) ([]byte, error) {
+	if err := m.Validate(); err != nil { return nil, err }
+	data, err := json.Marshal(m)
+	if err != nil { return nil, err }
+	if len(data) > 4<<10 { return nil, errors.New("rollback manifest exceeds size limit") }
+	return append(data, '\\n'), nil
+}
+
+func DecodeRollbackManifest(data []byte) (RollbackManifest, error) {
+	if len(data) == 0 || len(data) > 4<<10 || !utf8.Valid(data) {
+		return RollbackManifest{}, errors.New("rollback manifest has an invalid size or encoding")
+	}
+	if err := rejectDuplicateJSONKeys(data); err != nil {
+		return RollbackManifest{}, fmt.Errorf("rollback manifest contains ambiguous JSON: %w", err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	var manifest RollbackManifest
+	if err := decoder.Decode(&manifest); err != nil { return RollbackManifest{}, fmt.Errorf("decode rollback manifest: %w", err) }
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF { return RollbackManifest{}, errors.New("rollback manifest contains trailing JSON data") }
+	if err := manifest.Validate(); err != nil { return RollbackManifest{}, err }
+	return manifest, nil
+}
+
+func (m RollbackManifest) MatchesJournal(j Journal) bool {
+	if j.Action == ActionInstall {
+		return m.PreviousCLISHA256 == j.SHA256.CLIPrevious &&
+			m.PreviousHelperSHA256 == j.SHA256.HelperPrevious &&
+			m.InstalledCLISHA256 == j.SHA256.CLINew &&
+			m.InstalledHelperSHA256 == j.SHA256.HelperNew
+	}
+	if j.Action == ActionRollback {
+		return m.PreviousCLISHA256 == j.SHA256.CLINew &&
+			m.PreviousHelperSHA256 == j.SHA256.HelperNew &&
+			m.InstalledCLISHA256 == j.SHA256.CLIPrevious &&
+			m.InstalledHelperSHA256 == j.SHA256.HelperPrevious
+	}
+	return false
 }
 
 type Action string
