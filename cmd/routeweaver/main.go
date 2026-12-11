@@ -352,6 +352,14 @@ func main() {
 		if err := validatePreviewBytes(os.Args[4], previewBytes, xrayBinary); err != nil {
 			fail(fmt.Errorf("offline Xray validation failed; panel was not changed: %w", err))
 		}
+		assetDir := deploy.ResolveAssetDirectory(xrayBinary)
+		installedGeoData, err := deploy.InstallGeoData(os.Args[4], assetDir)
+		if err != nil {
+			fail(fmt.Errorf("install versioned GeoData before panel update: %w", err))
+		}
+		if err := client.ValidateGeoDataConfig(ctx, previewBytes); err != nil {
+			fail(fmt.Errorf("3x-ui cannot resolve the installed RouteWeaver GeoData; panel was not changed: %w", err))
+		}
 		var routeAssertions []threexui.RouteAssertion
 		if len(os.Args) == 9 {
 			routeAssertions, err = loadRouteAssertions(os.Args[8])
@@ -359,8 +367,8 @@ func main() {
 		}
 		result, err := threexui.ApplyWithRouteAssertions(ctx, client, threexui.Template{RawConfig: previewBytes}, os.Args[7], routeAssertions)
 		if err != nil { fail(err) }
-		fmt.Printf("OK: 3x-ui template applied and verified. Xray state: %s. Route assertions: %d. Backup: %s. Backup SHA-256: %s\n",
-			result.RuntimeState, len(routeAssertions), result.BackupPath, result.BackupSHA256)
+		fmt.Printf("OK: 3x-ui template applied and verified. Xray state: %s. Route assertions: %d. GeoData files: %s. Backup: %s. Backup SHA-256: %s\n",
+			result.RuntimeState, len(routeAssertions), strings.Join(installedGeoData, ", "), result.BackupPath, result.BackupSHA256)
 	case "validate-3xui-preview":
 		if len(os.Args) != 5 { usage(); os.Exit(2) }
 		if err := deploy.ValidateConfig(os.Args[2], os.Args[3], os.Args[4]); err != nil { fail(err) }

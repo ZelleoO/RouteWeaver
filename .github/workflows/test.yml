@@ -99,20 +99,26 @@ jobs:
             "$root/routeweaver" verify "$case_root/data"
             "$root/routeweaver" prepare-xray "$case_root/data" "$case_root/xray-config.json" /tmp/routeweaver-xray/xray "$case_root/stage"
             test -s "$case_root/stage/config.json"
-            case "$mode" in
-              both)
-                test -s "$case_root/stage/assets/geosite.dat"
-                test -s "$case_root/stage/assets/geoip.dat"
-                ;;
-              ip-only)
-                test -s "$case_root/stage/assets/geoip.dat"
-                test ! -e "$case_root/stage/assets/geosite.dat"
-                ;;
-              domain-only)
-                test -s "$case_root/stage/assets/geosite.dat"
-                test ! -e "$case_root/stage/assets/geoip.dat"
-                ;;
-            esac
+            python3 - "$case_root/data" "$case_root/stage/assets" "$mode" <<'PY'
+import json, os, sys
+root, assets, mode = sys.argv[1:]
+latest = json.load(open(os.path.join(root, "build", "latest.json"), encoding="utf-8"))
+release = os.path.join(root, "build", latest["release_dir"])
+manifest = json.load(open(os.path.join(release, "manifest.json"), encoding="utf-8"))
+for kind, key in (("geosite", "geosite_alias"), ("geoip", "geoip_alias")):
+    alias = manifest.get(key, "")
+    expected = mode == "both" or (mode == "ip-only" and kind == "geoip") or (mode == "domain-only" and kind == "geosite")
+    if expected:
+        assert alias.startswith("routeweaver_"), (kind, alias)
+        name = f"{kind}_{alias}.dat"
+        path = os.path.join(assets, name)
+        assert os.path.isfile(path) and os.path.getsize(path) > 0, path
+    else:
+        assert not alias, (kind, alias)
+# The Xray distribution's stock databases must be preserved alongside custom files.
+assert os.path.isfile(os.path.join(assets, "geosite.dat"))
+assert os.path.isfile(os.path.join(assets, "geoip.dat"))
+PY
             XRAY_LOCATION_ASSET="$case_root/stage/assets" /tmp/routeweaver-xray/xray run -test -config "$case_root/stage/config.json"
             "$root/routeweaver" validate-3xui-preview "$case_root/data" "$case_root/stage/config.json" /tmp/routeweaver-xray/xray
           done
