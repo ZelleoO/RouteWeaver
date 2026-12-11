@@ -54,6 +54,9 @@ jobs:
             echo "skipped=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # The public workflow must never fetch local-only feeds. Local-use
+          # registries belong on the operator's private VPN server.
+          go run ./cmd/routeweaver validate-sources --publication config/sources.yaml
           policy="config/policy.example.yaml"
           if [ -f config/policy.yaml ]; then
             policy="config/policy.yaml"
