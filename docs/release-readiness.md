@@ -351,3 +351,16 @@ The Windows helper now revalidates the complete installation directory chain aft
 - Current workflow inspection confirms one Windows acceptance job, strict tag validation before source download, environment-variable tag transport, and no direct `github.ref_name` interpolation in source-download URLs. The branch push after the repair did not reproduce the immediate release-workflow validation failure seen on intermediate commits.
 - Preceding head `6f0c12b` passed Linux and native Windows paired-updater validation, including full tests, vet, updater smoke, crash matrix and published RC.2 → RC.4 install/rollback [run 48774871939](https://github.com/ZelleoO/RouteWeaver/actions/runs/48774871939). Native Windows logs confirm ACL tests, symlink ancestor rejection and actual junction rejection all executed and passed.
 - Exact-head validation for `6058551` is running [run 48775289422](https://github.com/ZelleoO/RouteWeaver/actions/runs/48775289422): Linux PASS; native Windows full suite in progress.
+
+
+## Exact-head CI and 3x-ui regression checkpoint — 2026-12-11
+
+Code head at this checkpoint: `2fab2729bbd477d307bc9cd85c11410b7147c6b946689d354bbe7823da49920b`.
+
+- [x] Added `TestApplyRefusesConcurrentPanelEditAfterBackup`: simulates an administrator changing the panel template after backup creation but before the immediate pre-write recheck. The test verifies that RouteWeaver refuses to write, preserves the administrator's newer configuration, makes zero update API calls, and retains the backup.
+- [x] Exact-head paired updater validation [run 48776995688](https://github.com/ZelleoO/RouteWeaver/actions/runs/48776995688) completed SUCCESS on Linux and native Windows: actionlint, dependency verification, full Go tests, `go vet`, Windows CLI/Helper cross-build, updater smoke, paired install/rollback crash matrix, and published RC.2 → RC.4 Windows amd64 install/rollback acceptance.
+- [x] The new concurrent-panel-edit regression test passed in both Linux and native Windows logs. Windows backup ACL and reparse/junction tests also passed.
+- [x] Exact-head isolated real-panel integration [run 48777003069](https://github.com/ZelleoO/RouteWeaver/actions/runs/48777003069) completed SUCCESS against pinned 3x-ui 3.12.0 + Xray-core 26.11.9. It verified real API write/read-back, guarded apply, active route selection for block/VPN/direct domain and IP cases, UDP/443 and IPv6 route-selection cases, and negative-path rollback restoring the original template/runtime/route baseline.
+- [ ] These hosted tests do not establish external DIRECT/VPN packet delivery, public egress IP, DNS leak resistance, a real QUIC handshake, system-wide DNS interception, user-hardware compatibility, or support for other panel/Xray versions. Those remain explicit release blockers.
+
+PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` and published tags remain untouched. Stable `v1.0.0` remains NOT READY.
