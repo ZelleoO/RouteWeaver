@@ -289,6 +289,33 @@ func (f SourceFile) Validate() error {
 	return nil
 }
 
+// ValidateForPublication applies the stricter public redistribution contract.
+// Local-only feeds may be used by a private deployment but must never enter a
+// public routing-data Release.
+func (f SourceFile) ValidateForPublication() error {
+	if err := f.Validate(); err != nil {
+		return err
+	}
+	for _, source := range f.Sources {
+		if !source.Enabled {
+			continue
+		}
+		if !source.License.RedistributionAllowed {
+			return fmt.Errorf("source %q is local-use only and cannot be used by the public routing-data workflow", source.ID)
+		}
+		if source.License.CommercialUseAllowed == nil || !*source.License.CommercialUseAllowed {
+			return fmt.Errorf("source %q does not permit commercial reuse required by public routing-data Releases", source.ID)
+		}
+		if source.License.ShareAlike == nil || *source.License.ShareAlike {
+			return fmt.Errorf("source %q has missing or incompatible share-alike terms for public routing-data Releases", source.ID)
+		}
+		if source.License.Evidence == nil || source.License.Evidence.Scope != "feed-data" {
+			return fmt.Errorf("source %q lacks feed-data redistribution evidence", source.ID)
+		}
+	}
+	return nil
+}
+
 func hasSensitiveURLQuery(value *url.URL) bool {
 	for key := range value.Query() {
 		key = strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(key, "-", ""), "_", ""))
