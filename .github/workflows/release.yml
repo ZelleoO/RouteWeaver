@@ -59,7 +59,7 @@ jobs:
           root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           cp -a "$root"/. .
       - name: Set up Go
-        uses: actions/setup-go@v7.1.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
       - name: Test tagged source
@@ -93,7 +93,7 @@ jobs:
             test -s "$archive"
           fi
       - name: Upload release archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: routeweaver-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/routeweaver-${{ github.ref_name }}-${{ matrix.goos }}-${{ matrix.goarch }}.${{ matrix.archive }}
@@ -137,7 +137,7 @@ jobs:
       contents: read
     steps:
       - name: Download platform archive
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: routeweaver-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist
@@ -194,7 +194,7 @@ jobs:
       attestations: write
     steps:
       - name: Download all platform archives
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
@@ -355,7 +355,7 @@ jobs:
           Expand-Archive -Path source.zip -DestinationPath source
           $root = Get-ChildItem source -Directory | Select-Object -First 1
           Copy-Item (Join-Path $root.FullName "*") . -Recurse -Force
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
