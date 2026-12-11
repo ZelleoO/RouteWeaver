@@ -6,7 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"testing"\n\t"golang.org/x/sys/windows"
+	"testing"
+	"golang.org/x/sys/windows"
 )
 
 func newBackupTestDir(t *testing.T) string {
