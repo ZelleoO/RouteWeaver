@@ -297,6 +297,18 @@ throw "Windows self-update did not preserve the previous helper image"
     Copy-Item -LiteralPath $helperOld -Destination "$cliHelperTarget.previous"
     Copy-Item -LiteralPath $cliOld -Destination $cliBackup
 
+    # Bind both previous backups and the installed pair before invoking the CLI.
+    $rollbackManifest = [ordered]@{
+        schema_version = 1
+        transaction_id = [guid]::NewGuid().ToString("N")
+        previous_cli_sha256 = (Get-FileHash -LiteralPath $cliBackup -Algorithm SHA256).Hash.ToLowerInvariant()
+        previous_helper_sha256 = (Get-FileHash -LiteralPath "$cliHelperTarget.previous" -Algorithm SHA256).Hash.ToLowerInvariant()
+        installed_cli_sha256 = (Get-FileHash -LiteralPath $cliTarget -Algorithm SHA256).Hash.ToLowerInvariant()
+        installed_helper_sha256 = (Get-FileHash -LiteralPath $cliHelperTarget -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    $manifestJson = $rollbackManifest | ConvertTo-Json -Compress
+    [System.IO.File]::WriteAllText("$cliBackup.manifest.json", $manifestJson, [System.Text.UTF8Encoding]::new($false))
+
     $cliProcess = Start-Process -FilePath $cliTarget -ArgumentList "rollback-self-update" -PassThru -Wait
     if ($cliProcess.ExitCode -ne 0) { throw "Actual RouteWeaver CLI rollback command failed with exit code $($cliProcess.ExitCode)" }
     $cliDeadline = (Get-Date).AddSeconds(30)
@@ -313,6 +325,8 @@ throw "Windows self-update did not preserve the previous helper image"
     Copy-Item -LiteralPath $cliFailedMatches[-1].FullName -Destination $cliFailed
     if ((& $cliFailed version) -ne "RouteWeaver cli-new") { throw "Actual RouteWeaver CLI rollback did not preserve the replaced CLI executable" }
     if (Test-Path -LiteralPath $cliBackup) { throw "Actual RouteWeaver CLI rollback did not consume the previous-version backup" }
+    if (Test-Path -LiteralPath "$cliHelperTarget.previous") { throw "Actual RouteWeaver CLI rollback did not consume the previous-helper backup" }
+    if (Test-Path -LiteralPath "$cliBackup.manifest.json") { throw "Actual RouteWeaver CLI rollback did not consume the rollback manifest" }
     Write-Host "PASS: actual RouteWeaver CLI rollback-self-update command restored the previous executable through the helper process"
     Write-Host "PASS: production updater.Rollback restored old executable and preserved failed version"
 }
