@@ -121,10 +121,10 @@ RouteWeaver управляет политикой, списками, генер�
 ### Этап C — Готовая поставка и обновление CLI
 
 - [x] Cross-platform build и упаковка Linux/Windows/macOS amd64/arm64 в CI.
-- [ ] Тестовый prerelease с реальными архивами и проверкой контрольных сумм.
+- [x] Опубликован prerelease `v1.0.0-rc.4` с шестью platform archives, `SHA256SUMS` и GitHub build provenance; native post-publish smoke прошёл на всех шести целях.
 - [ ] Установка/первый запуск с минимальным числом ручных шагов.
 - [x] Команда `update-check`: проверка последнего стабильного Release, SemVer и наличия platform archive + SHA256SUMS.
-- [ ] Безопасный self-update с проверкой целостности, атомарной заменой и восстановлением. Реализована первая часть для Linux/macOS (`self-update`, SHA256SUMS verification, atomic replace, `.previous`, `rollback-self-update`); Windows helper, prerelease smoke и целевая OS matrix ещё не закрыты.
+- [x] Безопасный self-update с SHA-256 и обязательной GitHub build provenance verification, атомарной заменой и rollback реализован для Linux/macOS; Windows paired CLI/Helper updater v2 использует protocol-v2 transaction journal, парные backups, recovery и rollback. Native Windows crash matrix и published RC.2 → RC.4 install/rollback прошли на clean GitHub-hosted runner. Независимый security review, пользовательское Windows-железо и published-archive acceptance для остальных OS/architectures остаются открытыми.
 - [ ] Проверка установщика/обновления на Windows 10/11 и поддерживаемых Linux-системах.
 
 ### Этап D — Полная интеграция и deployment
@@ -146,7 +146,7 @@ RouteWeaver управляет политикой, списками, генер�
 
 - [ ] Проверки с внешними DNS upstream, DoQ, реальным QUIC handshake и DNS leak scenarios.
 - [ ] Реальные тесты отказа VPN и подтверждение fail-closed на поддерживаемой конфигурации.
-- [ ] Проверка обновления и rollback на целевых ОС.
+- [ ] Полная проверка обновления и rollback на целевых ОС: Windows amd64 published-archive acceptance прошла на clean GitHub-hosted runner; пользовательские Windows 10/11 системы и published-archive lifecycle для Linux/macOS и других архитектур ещё требуют проверки.
 - [ ] Полная русская инструкция установки, настройки, диагностики и восстановления.
 - [ ] Документированная матрица совместимости Xray/3x-ui/ОС.
 - [ ] Release checklist пройден; только после этого публикуется стабильный `v1.0.0`.

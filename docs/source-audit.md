@@ -560,7 +560,8 @@ The candidate's feed-data license evidence is stronger than most other reviewed 
 |---|---|---|
 | RussiaFancyLists (blacklist + geoblock) | Repository MIT does not grant rights to each upstream dataset; aggregate provenance includes third-party sources | Disabled; obtain rights for all upstream components |
 | Re:filter community | Repository MIT, but feed-specific redistribution rights not established | Disabled |
-| Antifilter.Download domains | Public statement permits copying and derived routing tables; third-party public Release mirroring remains unclear. Live parser audit: 1,904,724 input, 1,901,686 unique, 1,169 duplicates, 1,869 rejected; 8 single-label and 7 PSL-boundary indicators require review | Disabled; REVIEW REQUIRED |
+| Antifilter.Download domains | Official homepage says users may copy listed files and use them for routing; it attributes the listed data to RKN under Decree 1101. However, there is no formal feed-data license or explicit commercial/third-party Release grant, and the page distinguishes other lists (friendly-company IP resolution and community data) | Disabled pending written scope confirmation; REVIEW REQUIRED |
+| ItDogInfo GeoBlock | Direct geoblock list with clear routing semantics; GitHub API reports no declared repository license, and README contains no feed-data redistribution grant | Disabled; request permission |
 | Snyfer Blocklist | CC BY 4.0 feed-data statement and signed envelope verified; quality/freshness and BLOCK-vs-VPN category decision remain open | Disabled |
 | Yuix-Networks OONI aggregation | CC BY-NC-SA 4.0 is incompatible with v1 commercial reuse/no-share-alike requirement | Excluded from v1 |
 | ruarxive/russia-blocked | Opposite direction (sites accessible in Russia but unavailable abroad); upstream ShareAlike rights also need reconciliation | Excluded from v1 |
@@ -568,3 +569,46 @@ The candidate's feed-data license evidence is stronger than most other reviewed 
 | Aggregated IP feeds | Shared CDN/hosting ranges and mixed-purpose provenance create false-positive and collateral-routing risk | Disabled pending per-feed review |
 
 No production `config/sources.yaml` exists. No external feed has been activated or included in a routing-data Release.
+## Live licensing recheck — 2026-12-11
+
+### RussiaFancyLists
+
+The current repository LICENSE is MIT and grants rights to the defined Software/software and associated documentation files. Its README identifies many third-party data inputs, including Antifilter, Re:filter, ItDogInfo, community feeds, and other independent sources. The inspected README/LICENSE do not provide source-by-source grants or evidence that the repository maintainer can sublicense every upstream dataset. The repository-wide MIT badge is therefore not treated as blanket permission for every aggregated list. Both RouteWeaver candidates remain disabled.
+
+Evidence: https://github.com/Noktomezo/RussiaFancyLists/blob/main/LICENSE and https://github.com/Noktomezo/RussiaFancyLists/blob/main/README.md
+
+### Re:filter
+
+The current repository LICENSE is MIT. Its README describes source code for RKN list filtering and publishes generated lists plus separate community lists (explicitly described as not RKN-blocked, but services restricting access from Russian IPs). No distinct feed-data license or explicit commercial/public redistribution grant was found in the inspected README/LICENSE. Keep the community candidate disabled until data rights and exact list scope are confirmed.
+
+Evidence: https://github.com/1andrevich/Re-filter-lists/blob/main/LICENSE and https://github.com/1andrevich/Re-filter-lists/blob/main/README.md
+
+### Antifilter.Download
+
+The official homepage explicitly says users may copy its listed files and do whatever they want with them, including using them to build routing tables. It also says `domains.lst` and `urls.lst` are available and attributes the listed data to Roskomnadzor under Government Decree 1101. This is stronger evidence of permissive intended reuse than the earlier checkpoint recorded. However, the page does not provide a formal data license or explicitly state commercial use, public redistribution in third-party releases, attribution, database rights, or scope for each separate list. It separately identifies `ipresolve.lst` as data from a friendly company and exposes separate community feeds; do not extend the `domains.lst` statement to those feeds.
+
+Decision: keep RouteWeaver's `antifilter-domains` candidate disabled pending written confirmation that the permission covers redistribution of the specific `domains.lst` feed and commercial redistribution of derived RouteWeaver bundles, plus attribution requirements. Do not generalize this permission to Antifilter IP/community data.
+
+Evidence: https://antifilter.download/
+
+### ItDogInfo allow-domains
+
+Added `itdoginfo-geoblock-domains` as a disabled direct-source candidate because its README exposes a dedicated `Categories/geoblock.lst` and describes Russia-inside lists as including GeoBlock. This has clear intended routing semantics for `blocked-domains` → VPN. However, GitHub repository metadata currently reports `license: null`; the inspected README contains no feed-data redistribution grant. It remains disabled pending written permission. This direct source may reduce the provenance ambiguity of the aggregated RussiaFancyLists candidate, but it does not resolve licensing.
+
+Evidence: https://github.com/itdoginfo/allow-domains and https://github.com/itdoginfo/allow-domains/blob/main/README.md
+
+### blockedin.org API v3
+
+The official API documentation lists endpoints for domains, DPI, records, record details, IPs and statistics, with update cadence information. The inspected API documentation does not state a data license, public redistribution grant or commercial-use terms. Keep it as a research candidate only; do not add it to the working registry.
+
+Evidence: https://blockedin.org/en/article/api/
+
+### Snyfer Blocklist
+
+Rechecked upstream README and LICENSE: the README explicitly says data and documentation are CC BY 4.0 and commercial reuse is allowed with attribution, a license link and notice of modifications; scripts/tests/workflow are separately MIT. The LICENSE file is the full CC BY 4.0 text. License evidence remains stronger than the other candidates, but Snyfer stays disabled because its risk-feed semantics currently conflict with `blocked-domains` → VPN, and per-domain freshness/false-positive review remains open.
+
+Evidence: https://github.com/snyfer-official/blocklist/blob/main/README.md and https://github.com/snyfer-official/blocklist/blob/main/LICENSE
+
+### Disposition
+
+No candidate was enabled. No working `config/sources.yaml` was created, no feed bytes were copied into the RouteWeaver repository, and no routing-data Release was published. Antifilter's copy/use statement is recorded as positive evidence but does not yet satisfy RouteWeaver's explicit public/commercial feed-data evidence gate.

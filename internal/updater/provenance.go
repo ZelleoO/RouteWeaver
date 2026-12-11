@@ -39,8 +39,7 @@ const (
 	githubOIDCIssuer = "https://token.actions.githubusercontent.com"
 	githubTUFRepositoryBaseURL = "https://tuf-repo.github.com"
 	slsaV1Predicate  = "https://slsa.dev/provenance/v1"
-	githubBuildType       = "https://slsa-framework.github.io/github-actions-buildtypes/workflow/v1"
-	githubRunnerBuilderID = "https://github.com/actions/runner/github-hosted"
+	githubBuildType       = "https://actions.github.io/buildtypes/workflow/v1"
 	releaseWorkflow       = ".github/workflows/release.yml"
 )
 
@@ -52,6 +51,7 @@ type ProvenanceVerifier func(ctx context.Context, client *http.Client, repositor
 type githubRepositoryIdentity struct {
 	ID       int64  `json:"id"`
 	FullName string `json:"full_name"`
+	Visibility string `json:"visibility"`
 	Owner    struct {
 		ID    int64  `json:"id"`
 		Login string `json:"login"`
@@ -121,7 +121,7 @@ func verifyReleaseProvenance(ctx context.Context, client *http.Client, repositor
 		return err
 	}
 
-	trustedMaterial, err := loadGitHubTrustedMaterial(ctx)
+	trustedMaterial, err := loadGitHubTrustedMaterial(ctx, identity.Visibility)
 	if err != nil {
 		return fmt.Errorf("load GitHub attestation trust material: %w", err)
 	}
@@ -132,7 +132,14 @@ func verifyReleaseProvenance(ctx context.Context, client *http.Client, repositor
 	if err != nil {
 		return fmt.Errorf("configure expected GitHub release workflow identity: %w", err)
 	}
-	verifier, err := verify.NewVerifier(trustedMaterial, verify.WithSignedTimestamps(1))
+	var verifier *verify.Verifier
+	if identity.Visibility == "public" {
+		// Public GitHub repositories use the public-good Sigstore instance.
+		verifier, err = verify.NewVerifier(trustedMaterial, verify.WithSignedCertificateTimestamps(1), verify.WithTransparencyLog(1), verify.WithObserverTimestamps(1))
+	} else {
+		// Private/internal repositories use the dedicated GitHub Sigstore instance and its RFC 3161 timestamp authority.
+		verifier, err = verify.NewVerifier(trustedMaterial, verify.WithSignedTimestamps(1))
+	}
 	if err != nil {
 		return fmt.Errorf("initialize Sigstore bundle verifier: %w", err)
 	}
@@ -176,14 +183,16 @@ func verifyReleaseProvenance(ctx context.Context, client *http.Client, repositor
 	return fmt.Errorf("no GitHub attestation matched the expected RouteWeaver release workflow: %w", errors.Join(candidateErrors...))
 }
 
-func loadGitHubTrustedMaterial(ctx context.Context) (*root.TrustedRoot, error) {
+func loadGitHubTrustedMaterial(ctx context.Context, visibility string) (*root.TrustedRoot, error) {
 	// GitHub Actions attestations use GitHub's dedicated Sigstore trust
 	// domain and RFC 3161 timestamp service, not the public-good Rekor log.
 	// Keep TUF refresh enabled on every verification so trust-root rotations
 	// and revocations are not hidden behind a long-lived metadata cache.
 	options := tuf.DefaultOptions()
-	options.Root = githubTUFRoot
-	options.RepositoryBaseURL = githubTUFRepositoryBaseURL
+	if visibility != "public" {
+		options.Root = githubTUFRoot
+		options.RepositoryBaseURL = githubTUFRepositoryBaseURL
+	}
 	options.WithContext(ctx)
 	tufClient, err := tuf.New(options)
 	if err != nil {
@@ -203,7 +212,7 @@ func fetchGitHubRepositoryIdentity(ctx context.Context, client *http.Client, rep
 		return githubRepositoryIdentity{}, fmt.Errorf("read GitHub repository identity: %w", err)
 	}
 	parts := strings.Split(repository, "/")
-	if identity.ID <= 0 || identity.Owner.ID <= 0 || len(parts) != 2 ||
+	if identity.ID <= 0 || identity.Owner.ID <= 0 || (identity.Visibility != "public" && identity.Visibility != "private" && identity.Visibility != "internal") || len(parts) != 2 ||
 		!strings.EqualFold(identity.FullName, repository) || !strings.EqualFold(identity.Owner.Login, parts[0]) {
 		return githubRepositoryIdentity{}, fmt.Errorf("GitHub repository response has an unexpected immutable identity")
 	}
@@ -216,8 +225,8 @@ func resolveGitHubTagCommit(ctx context.Context, client *http.Client, repository
 	if err := getGitHubJSON(ctx, client, endpoint, &result, 64<<10); err != nil {
 		return "", fmt.Errorf("resolve release tag to source commit: %w", err)
 	}
-	if len(result.SHA) != 40 {
-		return "", fmt.Errorf("GitHub returned an invalid source commit for release tag %q", tag)
+	if len(result.SHA) != 40 && len(result.SHA) != 64 {
+		return "", fmt.Errorf("GitHub returned an invalid source commit (expected 40- or 64-character Git object ID) for release tag %q", tag)
 	}
 	if _, err := hex.DecodeString(result.SHA); err != nil {
 		return "", fmt.Errorf("GitHub returned an invalid source commit for release tag %q", tag)
@@ -556,7 +565,7 @@ func validateSLSAClaims(predicate map[string]any, cert *certificate.Summary, exp
 		return fmt.Errorf("SLSA run details are missing")
 	}
 	builder, ok := runDetails["builder"].(map[string]any)
-	if !ok || builder["id"] != githubRunnerBuilderID {
+	if !ok || builder["id"] != workflowURI {
 		return fmt.Errorf("SLSA builder identity does not match the release workflow")
 	}
 	metadata, ok := runDetails["metadata"].(map[string]any)

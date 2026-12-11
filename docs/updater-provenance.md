@@ -138,3 +138,32 @@ The GitHub CLI SLSA v1 fixture test runs as a dedicated `integration` CI test: i
 ### Trust-domain correction from real GitHub bundle inspection
 
 The first design draft assumed the Sigstore public-good trust domain (Fulcio + CT SCT + Rekor). That assumption was incorrect for the pinned GitHub Actions attestation action. Inspection of the actual GitHub CLI v0.3/SLSA v1 fixture and GitHub CLI verifier showed that GitHub uses its own TUF repository (`https://tuf-repo.github.com`), its own trusted root and RFC 3161 signed timestamps. The production verifier now uses that GitHub trust domain and `verify.WithSignedTimestamps(1)`; it does not require a Rekor entry that the GitHub bundle does not contain. The public-good fixture remains only as a separate library compatibility test.
+
+
+## Verified production implementation — published Windows acceptance
+
+The earlier sections above are the historical design/research record. Their assumptions about a single GitHub trust root, `WithSignedTimestamps`, the SLSA build type, and builder identity were superseded by live verification against the repository's published RC assets. Do not use those earlier assumptions as the current implementation contract.
+
+Current production verifier behavior:
+
+- Repository visibility is read from the GitHub repository API and validated. Public repositories use the Sigstore public-good TUF trust root; private/internal repositories use GitHub's dedicated TUF trust root.
+- Public-repository bundles require certificate transparency SCT verification, a verified Rekor inclusion, and observer timestamps. Private/internal bundles use GitHub's dedicated RFC 3161 timestamp authority.
+- Git object IDs from GitHub are accepted only as valid 40- or 64-character hexadecimal IDs. RouteWeaver's current GitHub repository returns SHA-256 object IDs (64 hex characters).
+- The GitHub Actions SLSA v1 build type used by the published release workflow is `https://actions.github.io/buildtypes/workflow/v1`.
+- For this release workflow, the SLSA `runDetails.builder.id` is the exact workflow identity URI, `https://github.com/{owner}/{repo}/.github/workflows/release.yml@refs/tags/{tag}`. It is not a generic runner ID.
+- The verifier binds the artifact digest, certificate issuer and workflow identity, repository identity, workflow path/ref, source commit, release subject name and SLSA claims before the installed executable can be changed.
+- No checksum-only fallback is allowed. A failed verification leaves the installed executable unchanged.
+
+Published Windows acceptance is now executed in the ordinary paired-updater integration CI against immutable existing fixtures `v1.0.0-rc.2` -> `v1.0.0-rc.4`. It verifies both published archives' SHA-256 manifests and GitHub attestations, then exercises the production updater harness on a clean Windows runner and verifies exact CLI/Helper install and paired rollback. This runs on normal branch pushes and does not create tags or releases.
+
+Successful evidence:
+- CI run 48745697955: https://github.com/ZelleoO/RouteWeaver/actions/runs/48745697955
+- Both Linux and Windows integration jobs passed.
+- Windows full Go tests, updater smoke, paired install/rollback crash matrix, published archive checksum/provenance checks, real RC.2 -> RC.4 installation and exact paired rollback all passed.
+- Published acceptance output included:
+  - `PASS: published prerelease installed with the exact provenance-verified CLI/Helper pair and retained both backups`
+  - `PASS: published CLI rollback restored the exact previous CLI/Helper pair and consumed both backups`
+
+The release-tag workflow retains its one-time post-publish acceptance job for each future prerelease tag. Ordinary development and repeated acceptance no longer require a new RC tag. Do not create a new RC solely to rerun the published updater test.
+
+Remaining limits: this acceptance proves the published Windows amd64 updater lifecycle for the tested release pair. It does not replace independent security review, other Windows architectures, macOS/Linux self-update acceptance, or the separate real-network routing, licensed-feed and production Xray/3x-ui gates.

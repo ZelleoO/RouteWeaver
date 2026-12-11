@@ -2,6 +2,15 @@
 
 Этот документ отделяет готовность исходного кода от готовности публичного продукта и данных маршрутизации. Успешный CI подтверждает только конкретные проверенные сценарии и не означает, что RouteWeaver готов автоматически управлять любым production Xray.
 
+## Current exact-head checkpoint — 2026-12-11 · PR #4 HEAD `80b7f6c`
+
+- [Paired updater integration run 48773466120](https://github.com/ZelleoO/RouteWeaver/actions/runs/48773466120): Linux and Windows jobs SUCCESS. Includes full Go tests, vet, updater smoke, paired/legacy crash matrix, SHA-256 + GitHub attestations, and published RC.2 → RC.4 Windows amd64 install + rollback with exact pair restoration and backup cleanup.
+- [3x-ui isolated E2E run 48773473578](https://github.com/ZelleoO/RouteWeaver/actions/runs/48773473578): SUCCESS on this exact head; pinned 3x-ui 3.12.0 + Xray-core 26.11.9, disposable panel, guarded Apply and active Xray route assertions.
+- Windows backup confidentiality: parent directory DACL must be protected from inheritance; actual file DACL is independently validated. Native negative tests reject unprotected child directories, broad parent ACEs and direct Everyone read ACEs.
+- PR #4 remains Draft/open/unmerged; `main` unchanged. No new tags/releases or production deployment.
+
+**Readiness estimate (conservative):** engineering v1 — 77%; public stable readiness — 59%. The small increase reflects confirmed Windows published updater acceptance and native Windows backup DACL enforcement. Production feeds/licensing, real routing-data Release, real DIRECT/VPN egress/DNS/QUIC, multi-OS/architecture acceptance and independent review remain open; this is not a stable-release approval.
+
 ## Уже подтверждено
 
 - [x] Публичный репозиторий и лицензия Apache-2.0.
@@ -38,13 +47,14 @@
 - [ ] Подготовить рабочий production config/sources.yaml только из допущенных источников.
 - [ ] Провести полный production end-to-end routing-data цикл на разрешённых feeds: сборка, manifest, checksums, публикация реального GitHub Release, скачивание конечным CLI, повторное обновление и failure/LKG recovery. Synthetic lifecycle test уже проходит, но не заменяет production Release.
 - [ ] Проверить негативные сценарии обновления: недоступный источник, пустой/повреждённый список, превышение quality thresholds, конфликт и сохранение LKG.
-- [ ] Подготовить и проверить тестовый prerelease CLI: реальные опубликованные архивы, SHA256SUMS и запуск на целевых ОС. Добавлен post-publish workflow `.github/workflows/release-smoke.yml`: он проверяет шесть нативных platform archives, checksum, GitHub provenance attestation и запуск CLI; результат появится только после публикации prerelease.
-- [ ] Проверить clean install и обновление/rollback на реальных опубликованных prerelease archives и чистых Linux/macOS/Windows системах.
+- [x] Проверить реальные опубликованные Windows amd64 prerelease archives RC.2 → RC.4: exact SHA256SUMS, GitHub build provenance attestations, production paired install, backup retention и rollback прошли на clean GitHub-hosted Windows runner. Release workflow `.github/workflows/release.yml` также содержит native и post-publish smoke для шести platform targets; полный post-publish matrix на всех ОС/архитектурах ещё требует отдельного запуска.
+- [x] Windows 3x-ui backup confidentiality: native validation of the protected parent-directory DACL and actual backup-file DACL; broad parent/file ACEs and unprotected inherited child directories fail closed. Exact-head Windows tests and updater acceptance passed in [run 48773466120](https://github.com/ZelleoO/RouteWeaver/actions/runs/48773466120).
+- [ ] Проверить clean install и опубликованный update/rollback на Linux/macOS, а также user-hardware Windows 10/11 и Windows arm64. Windows amd64 published RC.2 → RC.4 update/rollback уже PASS.
 - [x] Реализовать отдельный Windows self-update helper и проверить production updater.Install/updater.Rollback lifecycle на реально запущенном executable.
 - [x] Release workflow публикует GitHub build provenance attestations для архивов и SHA256SUMS и проверяет их перед публикацией; SemVer tags с prerelease suffix автоматически публикуются как GitHub Pre-release.
 - [x] Реализовать самостоятельную проверку GitHub build provenance в CLI updater: exact archive SHA-256, GitHub-specific TUF trust root, RFC 3161 signed timestamp, exact GitHub OIDC workflow identity, SLSA v1 repository/ref/commit/builder/run claims; missing or invalid provenance fails closed.
 - [x] Завершить CI acceptance для GitHub TUF integration test и получить зелёные Linux/Windows/macOS/3x-ui jobs на одном commit. Подтверждено на HEAD `3268827` (push Go Test run 48505062102 + 3x-ui E2E run 48505073322).
-- [ ] Выполнить полный self-update acceptance на будущем явно разрешённом RouteWeaver prerelease Release с реальной tag-specific attestation; не создавать tag/Release только ради теста.
+- [x] Выполнить self-update acceptance на существующих опубликованных RouteWeaver prerelease RC.2/RC.4 с реальной tag-specific attestation (Windows amd64). Не создавать дополнительные теги/релизы только ради теста.
 - [ ] Закрыть production-интеграцию Xray/3x-ui: расширить deployment matrix, проверить реальные DIRECT/VPN egress, DNS, DNS leaks и QUIC; сохранить безопасный отказ при несовместимых unmanaged rules.
 - [x] Реализовать ограниченный Xray DNS policy/config generation: UDP/TCP/DoH upstream, inboundTag routing через DIRECT/VPN, явный guard существующего DNS block и fail-closed system-DNS fallback. DoT не поддерживается Xray-core 26.11.9, DoQ local mode обходит routing; оба режима исключены из v1. 3x-ui preview fail-closed для DNS-enabled fragments.
 - [ ] Проверить доступность публичных DNS upstream, DNS leaks, реальный QUIC handshake и внешнее поведение IPOnDemand. DoQ intentionally unsupported in routed DNS policy.
@@ -64,8 +74,8 @@
 - В репозитории нет допущенного рабочего config/sources.yaml; scheduled data workflow безопасно пропускает сборку без него.
 - Реальный routing-data Release ещё не опубликован. Publisher/downloader прошли воспроизводимый synthetic lifecycle, включая repeat update и LKG recovery, но production bundle на разрешённых feeds ещё не проверен.
 - Windows self-update поддерживается через helper; helper должен находиться рядом с CLI. Старые установки без helper требуют однократного ручного обновления полным каталогом. Linux, Windows и macOS updater lifecycle E2E прошли на PR head d6dfa7c.
-- Реальные опубликованные prerelease CLI archives и clean-machine install/update/rollback ещё не проверены. Post-publish smoke workflow создан, но ещё не запускался: в репозитории пока нет prerelease CLI Release.
-- SHA256SUMS по-прежнему загружается с того же GitHub Release и сам по себе не является подписью издателя. Updater дополнительно проверяет отдельную GitHub build provenance attestation для фактически скачанного архива; реальный RouteWeaver prerelease ещё не опубликован и не проверен.
+- Опубликованные prerelease archives и tag-specific attestations реально проверены для Windows amd64 RC.2 → RC.4, включая production install и rollback. Clean install, user-hardware Windows 10/11, Linux/macOS lifecycle и остальные архитектуры остаются открытыми.
+- SHA256SUMS по-прежнему загружается с того же GitHub Release и сам по себе не является подписью издателя. Updater дополнительно проверяет отдельную GitHub build provenance attestation для фактически скачанного архива; RC.2/RC.4 tag-specific provenance проверена в Windows amd64 acceptance.
 - RouteWeaver генерирует optional Xray DNS block для UDP/TCP/DoH и маршрутизирует встроенный Xray DNS resolver через выбранный outbound. DoT не поддерживается закреплённым Xray-core, DoQ local mode обходит routing; оба исключены из v1. Это не перехватывает автоматически все DNS-запросы приложений. 3x-ui preview/apply отклоняет DNS-enabled fragments, чтобы не потерять DNS настройки молча.
 - Обычный Xray guarded activation ограничен Linux/systemd. Не закрыты другие init systems/OS, отдельные service user/group сценарии, backup systemd unit и Xray binary, а также полные DNS/QUIC/egress проверки.
 - 3x-ui apply остаётся экспериментальным: E2E подтверждён только на 3x-ui 3.12.0 + Xray-core 26.11.9. API не предоставляет compare-and-swap; неизвестные/unmanaged rules нельзя автоматически удалять или переписывать.
@@ -84,7 +94,7 @@
 
 ### Новая автоматизация
 
-- Добавлен pre-publish `native-smoke` job в `.github/workflows/release.yml`: публикация CLI Release теперь зависит от успешного нативного запуска архивов на всех шести целях (Linux/Windows/macOS, amd64/arm64). Windows дополнительно проверяет helper executable. Отдельный `.github/workflows/release-smoke.yml` после публикации повторно скачивает публичные assets, сверяет SHA-256 и GitHub build provenance attestation, распаковывает архив и запускает CLI.
+- Добавлены pre-publish `native-smoke` и post-publish smoke jobs в `.github/workflows/release.yml`: они проверяют шесть целей Linux/Windows/macOS amd64/arm64, checksum, GitHub build provenance и запуск CLI; Windows дополнительно проверяет helper executable.
 - Обновлена `docs/release-install.md` с описанием post-publish smoke.
 - `scripts/network_acceptance.sh` дополнен опциональной VPN outage fail-closed проверкой. Она принимает только HTTPS probe URL и считает ожидаемыми только connection refused/unreachable (curl 7) или timeout (curl 28); DNS/TLS/прочие ошибки считаются inconclusive. Инструкция обновлена.
 
@@ -248,11 +258,21 @@ The previously pending workflows for commit `d2deb6e13f9a7109c316e44e3fd9b26dbb9
 This closes the CI execution gate for HEAD d2deb6e only. It does not close real external datapath acceptance, clean-machine published-release installation, source licensing approval, or the Windows helper self-update limitation. The helper is still not refreshed by CLI self-update; a safe second-process replacement design and its Windows success/failure lifecycle tests remain required. No merge, release/tag, production feed activation or deployment was performed.
 
 
-## Windows helper self-update — design gate
+## Windows Paired Updater — legacy migration rollback acceptance (2026-12-11)
 
-A staged two-process design is documented in [docs/windows-helper-self-update-design.md](windows-helper-self-update-design.md). It requires both CLI and helper to be extracted from the same provenance-verified release archive, independently digest-checked, and installed through a staged bootstrap process that never overwrites its running image. It also requires paired CLI/helper backups and a transaction journal so rollback restores both files. This is a design proposal only; implementation and native Windows process-level tests are still required. Until then, self-update replaces only `routeweaver.exe`, and helper upgrades require a full archive replacement.
+Implemented on integration head `018510f9bee8d5f3918aa971864595d233bd452879e1d939a0b98364d8b5c15d` with code commit `84c32e46823e7111e17d3f30d4c0211d16dda678feeb85d43e40bc4862f3ca41` and process-matrix commit `018510f9bee8d5f3918aa971864595d233bd452879e1d939a0b98364d8b5c15d`.
 
----
+- Rollback now supports a first paired install whose previous state was CLI-only. The all-zero `helper_new` digest explicitly means the restored helper target must be absent; it is not treated as a file hash.
+- The current v2 helper is the rollback worker. It preserves the current helper as a failed snapshot, persists `remove_helper` before deletion, verifies the digest before deleting, and only commits after verifying the CLI-only state.
+- Recovery accepts a missing helper only at the journaled `failed_pair_durable:remove_helper` boundary or later verified phases. An unexpected helper digest fails closed and is preserved.
+- Added direct journal/transaction tests and a native Windows process-level crash matrix covering seven legacy rollback boundaries, including interruption after helper deletion but before phase advancement.
+
+CI [48726561812](https://github.com/ZelleoO/RouteWeaver/actions/runs/48726561812) completed SUCCESS:
+- Linux: dependency verification, full Go tests, vet, and Windows CLI/helper cross-build — PASS.
+- Native Windows: dependency verification, full Go tests, vet, updater smoke, six paired-install crash boundaries, six helper-to-helper rollback boundaries, and seven legacy CLI-only rollback boundaries — PASS.
+- The Windows log confirms failed CLI/helper snapshots are retained and disposable artifacts are cleaned, including the deferred-delete fallback for the running helper self-copy.
+
+This closes the CI/process-matrix gate for the tested integration snapshot. It does not replace a real clean-machine Windows install/update/rollback test against a published RouteWeaver prerelease and tag-specific provenance. PR #4 remains draft/open/unmerged; `main` is unchanged. No Release/tag, production feed activation, deployment, or public data publication was performed.
 
 ## Acceptance audit checkpoint — 2026-12-11
 
@@ -262,7 +282,7 @@ A staged two-process design is documented in [docs/windows-helper-self-update-de
 - Tested pre-hardening heads `018510f9...` and docs head `5f2a39ea...` passed native Windows and Linux CI runs [48726561812](https://github.com/ZelleoO/RouteWeaver/actions/runs/48726561812) and [48727022327](https://github.com/ZelleoO/RouteWeaver/actions/runs/48727022327).
 - A code review found the CLI checked only the final install directory for reparse points before writing staging files, while the helper checked the full ancestor chain. The CLI now checks every path component before staging and has Windows tests for ancestor junction/symlink rejection and ordinary nested paths. Validation for code head `6af0c89e...` and documentation head `b2410481...` is running; do not mark this fix accepted until both CI runs complete.
 - This is an internal technical review, not an independent maintainer/security review. PR #4 remains Draft/open/unmerged.
-- Real clean-machine Windows install/update/rollback against an actual RouteWeaver prerelease and tag-specific provenance remains OPEN. No prerelease has been created.
+- [x] Published Windows amd64 install/update/rollback against immutable prerelease archives RC.2 → RC.4 passed on a clean GitHub-hosted Windows runner with exact SHA-256 and GitHub attestation verification; production paired install, backup retention, production rollback and cleanup passed in runs [48745697955](https://github.com/ZelleoO/RouteWeaver/actions/runs/48745697955) and [48748527361](https://github.com/ZelleoO/RouteWeaver/actions/runs/48748527361). [ ] User-hardware Windows 10/11 acceptance, independent security review and published-archive lifecycle on other OS/architectures remain open.
 
 ### Source and category audit
 
@@ -292,3 +312,90 @@ A staged two-process design is documented in [docs/windows-helper-self-update-de
 ### Release decision
 
 Stable v1.0.0 remains **NOT READY**. No tag, CLI Release, production routing-data Release, source activation, PR merge or deployment was performed. The open gates above must be closed with evidence, not inferred from green fixture CI.
+## Published Windows updater acceptance — 2026-12-11
+
+- [x] Published Windows amd64 acceptance uses immutable prerelease archives `v1.0.0-rc.2` → `v1.0.0-rc.4`; both exact `SHA256SUMS` entries and GitHub build provenance attestations are verified before installation.
+- [x] On a clean GitHub-hosted Windows runner, the production updater installed the exact CLI/Helper pair, retained both previous-version backups, ran `rollback-self-update`, restored the exact previous pair and consumed both backups.
+- [x] Repeat branch-push run [48748527361](https://github.com/ZelleoO/RouteWeaver/actions/runs/48748527361) passed Linux and Windows full Go tests, `go vet`, Windows updater smoke, paired install/rollback crash matrix, legacy CLI-only rollback crash matrix and the real published RC.2 → RC.4 acceptance.
+- [x] Transaction journal enforces the CLI-only `remove_helper` intent and rejects mismatched helper restore/removal operations. A durable rollback manifest now binds previous CLI/Helper backups and the installed pair by SHA-256; missing or corrupted backups fail closed. The staged v2 helper can create the manifest from an older CLI's validated `prepared` protocol-v2 journal. Full Linux/native Windows tests, vet, updater smoke, paired/legacy crash matrix and published RC.2 → RC.4 Windows acceptance passed on code head `18f6a3cc...` in [run 48756440228](https://github.com/ZelleoO/RouteWeaver/actions/runs/48756440228).
+- [ ] Independent security review, user-hardware Windows 10/11 acceptance, other OS/architectures, licensed production feeds, real routing-data Release lifecycle and external DIRECT/VPN/DNS/QUIC acceptance remain open.
+
+PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` remains unchanged. Stable `v1.0.0` is NOT READY.
+
+
+## Latest updater security and acceptance checkpoint — 2026-12-11
+
+- [x] Published Windows amd64 RC.2 → RC.4 install and rollback passed with exact SHA256SUMS and GitHub attestation verification. CI run [48763934291](https://github.com/ZelleoO/RouteWeaver/actions/runs/48763934291) passed Linux and native Windows suites, vet, updater smoke, paired/legacy crash matrix and the real published-archive acceptance.
+- [x] Pinned 3x-ui 3.12.0 + Xray-core 26.11.9 live routing E2E passed on the same head in [run 48763942161](https://github.com/ZelleoO/RouteWeaver/actions/runs/48763942161).
+- [x] Follow-up Windows acceptance polling was changed to hash CLI/Helper through handles opened with `FileShare.ReadWrite | FileShare.Delete`, without launching the CLI during replacement. This removed a test-induced image-lock race.
+- [x] Rollback and recovery now validate the full installation-directory ancestor chain before reading journals, manifests, backups or helper files. Helper itself validates the journal parent before opening the journal.
+- [x] Committed cleanup retains `HelperWorkerStage` until the committed journal has been removed. If journal deletion is denied, the verified recovery executable remains available; if the process stops after journal removal, any remaining worker is only an orphaned temporary file.
+- Current code head: `86a7b5a8a7373aecfb4f44d6ff7657aa0e7ff5a5303085f75b7ae3659a99ba5f`. Linux tests, vet and Windows cross-build passed on this head; native Windows suite and current 3x-ui E2E are still running.
+- PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` and published tags are unchanged.
+- Remaining blockers: independent security review; user-hardware Windows 10/11; clean install and update/rollback on Linux/macOS and Windows arm64; licensed production feeds and real routing-data Release lifecycle; external DIRECT/VPN egress, DNS leak, QUIC/HTTP3 and outage acceptance; wider deployment matrix. Stable v1.0.0 remains NOT READY.
+
+## Post-lock installation-path revalidation — 2026-12-11
+
+The Windows helper now revalidates the complete installation directory chain after acquiring the exclusive transaction lock and before rereading the journal or touching transaction files. This closes a path-swap window in which an ancestor could be replaced by a reparse point between the initial directory validation and lock acquisition. The check is performed while holding the lock; it does not claim protection against a same-user/local-administrator attacker who can continuously mutate the installation directory. Commit `855fc0071da8ec2a9586ce295428f6d49ef5cb8e6dbe1fe0384d102aacadaf93` contains this hardening; CI is pending.
+
+
+## Release workflow input hardening — 2026-12-11
+
+- Internal audit found direct interpolation of the user-controlled release tag (`github.ref_name`) into shell and PowerShell source in the tag-triggered release workflow.
+- Fixed in commit `c265ed8`: the tag is validated against the strict semantic-version pattern before tagged-source download; shell and PowerShell consume the tag through the `VERSION` environment variable rather than inline source interpolation. The Windows clean-machine acceptance source-download step applies the same validation.
+- This closes the identified command-substitution vector in the source-download commands. Exact-head Linux/native Windows validation is pending. No new tag, Release, or production action was performed.
+
+## Release workflow repair and verification — 2026-12-11
+
+- Follow-up review caught a malformed duplicate in the Windows published-updater acceptance job introduced while applying the release-tag injection fix. The acceptance job was reconstructed as one complete block in commit `6058551`; no test tag or Release was created.
+- Current workflow inspection confirms one Windows acceptance job, strict tag validation before source download, environment-variable tag transport, and no direct `github.ref_name` interpolation in source-download URLs. The branch push after the repair did not reproduce the immediate release-workflow validation failure seen on intermediate commits.
+- Preceding head `6f0c12b` passed Linux and native Windows paired-updater validation, including full tests, vet, updater smoke, crash matrix and published RC.2 → RC.4 install/rollback [run 48774871939](https://github.com/ZelleoO/RouteWeaver/actions/runs/48774871939). Native Windows logs confirm ACL tests, symlink ancestor rejection and actual junction rejection all executed and passed.
+- Exact-head validation for `6058551` is running [run 48775289422](https://github.com/ZelleoO/RouteWeaver/actions/runs/48775289422): Linux PASS; native Windows full suite in progress.
+
+
+## Exact-head CI and 3x-ui regression checkpoint — 2026-12-11
+
+Code head at this checkpoint: `2fab2729bbd477d307bc9cd85c11410b7147c6b946689d354bbe7823da49920b`.
+
+- [x] Added `TestApplyRefusesConcurrentPanelEditAfterBackup`: simulates an administrator changing the panel template after backup creation but before the immediate pre-write recheck. The test verifies that RouteWeaver refuses to write, preserves the administrator's newer configuration, makes zero update API calls, and retains the backup.
+- [x] Exact-head paired updater validation [run 48776995688](https://github.com/ZelleoO/RouteWeaver/actions/runs/48776995688) completed SUCCESS on Linux and native Windows: actionlint, dependency verification, full Go tests, `go vet`, Windows CLI/Helper cross-build, updater smoke, paired install/rollback crash matrix, and published RC.2 → RC.4 Windows amd64 install/rollback acceptance.
+- [x] The new concurrent-panel-edit regression test passed in both Linux and native Windows logs. Windows backup ACL and reparse/junction tests also passed.
+- [x] Exact-head isolated real-panel integration [run 48777003069](https://github.com/ZelleoO/RouteWeaver/actions/runs/48777003069) completed SUCCESS against pinned 3x-ui 3.12.0 + Xray-core 26.11.9. It verified real API write/read-back, guarded apply, active route selection for block/VPN/direct domain and IP cases, UDP/443 and IPv6 route-selection cases, and negative-path rollback restoring the original template/runtime/route baseline.
+- [ ] These hosted tests do not establish external DIRECT/VPN packet delivery, public egress IP, DNS leak resistance, a real QUIC handshake, system-wide DNS interception, user-hardware compatibility, or support for other panel/Xray versions. Those remain explicit release blockers.
+
+PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` and published tags remain untouched. Stable `v1.0.0` remains NOT READY.
+
+
+## GitHub Actions supply-chain pinning — 2026-12-11
+
+- Audited every workflow under `.github/workflows/` on PR #4's feature branch. All external actions previously referenced by mutable version tags were pinned to the exact commit currently referenced by the corresponding upstream version tag; human-readable version comments are retained.
+- Pinned `actions/setup-go@v7.1.0` to `d8cbb8045d7f43706b9177cceb36c1f91a6644d5`; `actions/setup-node@v4.4.0` to `49933ea5288caeca8642d1e84afbd3f7d6820020`; `actions/upload-artifact@v4` to `ea165f8d65b6e75b540449e92b4886f43607fa02`; and `actions/download-artifact@v4` to `d3f86a106a0bac45b974a628896c90dbdf5c8093`. Existing `actions/attest-build-provenance` was already SHA-pinned.
+- The SHAs were read from the official `actions/*` GitHub repositories' tag refs, not guessed. This makes action selection immutable for these workflow references; it does not replace routine upstream review/update of pinned dependencies.
+- Changed workflows: `.github/workflows/antifilter-go-parser-audit.yml`, `paired-updater-integration-ci.yml`, `release.yml`, `test.yml`, `three-x-ui-e2e.yml`, and `update-sources.yml`. `release-smoke.yml` contains no external action references.
+- Exact-head CI is pending; do not treat the workflow-only change as validated until the paired-updater and 3x-ui workflows finish successfully.
+- PR #4 remains Draft/open/unmerged. No changes to `main`, tags, Releases, or production infrastructure.
+
+
+- Added `.github/dependabot.yml` with weekly GitHub Actions dependency checks so immutable action pins receive reviewable update PRs rather than silently drifting. Dependabot configuration itself is not a substitute for reviewing upstream release notes and CI.
+
+
+## GitHub Actions Node.js runtime modernization — 2026-12-11
+
+- Follow-up to the immutable SHA pinning audit found GitHub runner warnings for actions still targeting Node.js 20. The verified pinned actions were advanced to upstream Node.js 24 releases while retaining immutable commit references.
+- `actions/setup-node` → v7.2.0, commit `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`.
+- `actions/upload-artifact` → v7.0.2, commit `cf430e030ddbb5b0abf93d22962f4752f3646cd9`.
+- `actions/download-artifact` → v8.0.2, commit `9000827ccba6bdab643e8b6fd33ac0654aef8333`.
+- Confirmed upstream `action.yml` for all three declares `runs.using: node24`. Reviewed the inputs used by this repository: artifact `name`, `path`, `if-no-files-found`, `retention-days`, and download `merge-multiple` remain available. Existing setup-go was already Node 24.
+- Exact-head CI/E2E validation is pending. No Release or tag was created.
+
+
+## Exact-head CI checkpoint — 2026-12-11 · HEAD `7d957e115ba5e2e1810372aa64319fe5de1a1a201f158de9bfb9f62f1d9d963f`
+
+- [x] Paired updater integration [run 48780374758](https://github.com/ZelleoO/RouteWeaver/actions/runs/48780374758): Linux and native Windows jobs completed SUCCESS on this exact HEAD. Both passed dependency verification, full Go tests and `go vet`; Linux passed the pinned actionlint v1.7.12 workflow lint and Windows CLI/Helper build. Native Windows updater smoke and the full paired-install, paired-rollback and legacy CLI-only rollback crash matrix passed.
+- [x] Published Windows amd64 acceptance in the same Windows job: existing RC.2 and RC.4 archives passed SHA-256 manifest and GitHub attestation verification; production updater installed the exact RC.4 CLI/Helper pair, retained both backups, then rollback restored the exact RC.2 pair and consumed both backups.
+- [x] Pinned 3x-ui 3.12.0 + Xray-core 26.11.9 E2E [run 48780383435](https://github.com/ZelleoO/RouteWeaver/actions/runs/48780383435): disposable real-panel API write/read-back, guarded Apply, Xray hot-apply and 13 live route-selection assertions passed, including UDP/443 and IPv6 cases; negative path restored the original template/runtime/route baseline.
+- [x] The actionlint gate ran against every `.github/workflows/*.yml` file and its pinned archive SHA-256 check passed. The paired-updater logs contain no Node.js 20 deprecation warning after the Node 24 action modernization.
+
+**Evidence boundary:** these hosted tests do not prove external DIRECT/VPN packet delivery, public egress identity, DNS leak resistance, a real QUIC/HTTP3 handshake, system-wide DNS interception, or user-hardware/other-OS compatibility. The tag-triggered Release workflow itself was not executed; no new tag or Release was created.
+
+PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`. `main`, tags, Releases, production feeds and production infrastructure remain untouched. Stable v1.0.0 remains **NOT READY**.

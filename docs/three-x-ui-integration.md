@@ -186,7 +186,7 @@ routeweaver apply-3xui --confirm \
 4. сохраняет единственное известное системное API-rule и отказывается от применения при любых дополнительных пользовательских/неизвестных routing rules;
 5. проверяет, что каждый `outboundTag` существует;
 6. читает состояние Xray — допускаются только `running` или `stop`;
-7. сохраняет полный исходный template и `outboundTestUrl` в новый backup JSON, не перезаписывая существующий файл. На POSIX файл создаётся с правами `0600`; Windows ACL наследуется от каталога.
+7. сохраняет полный исходный template и `outboundTestUrl` в новый backup JSON, не перезаписывая существующий файл. На POSIX файл создаётся с правами `0600`; на Windows RouteWeaver проверяет DACL фактически созданного файла через его открытый handle и отказывает, если доступ разрешён кому-либо кроме владельца файла, пользователя процесса, `SYSTEM` и `BUILTIN\\Administrators`. Владелец должен быть пользователем процесса либо включённой группой Administrators; владелец или пользователь процесса должен иметь право чтения. `Chmod(0600)` сам по себе не считается защитой Windows.
 
 После этого адаптер:
 - повторно читает панель перед записью, чтобы обнаружить изменения администратора после создания backup;
@@ -195,6 +195,18 @@ routeweaver apply-3xui --confirm \
 - проверяет, что Xray сохранил исходное состояние `running`/ `stop`;
 - при ошибке API, неопределённом результате, несовпадении read-back или плохом runtime state пытается вернуть исходный template;
 - подтверждает rollback только после повторного чтения исходного template и проверки runtime state.
+
+**Windows backup directory preparation:** Windows does not enforce POSIX mode `0600`. RouteWeaver requires the backup directory DACL to have inheritance disabled and validates that it grants access only to the file owner, current process user, LocalSystem and BUILTIN Administrators. It also inspects the actual backup file DACL and refuses creation if any allow ACE grants access to another principal. Prepare a dedicated directory with protected inheritance before running `apply-3xui`:
+
+```powershell
+$BackupDir = "$env:ProgramData\RouteWeaver\backups"
+New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+$UserSid = ([System.Security.Principal.WindowsIdentity]::GetCurrent()).User.Value
+icacls $BackupDir /inheritance:r
+icacls $BackupDir /grant:r "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-544:(OI)(CI)(F)" "*$($UserSid):(OI)(CI)(F)"
+```
+
+If the directory DACL is not protected from inheritance, or if it grants access for `Everyone`, `Authenticated Users`, `Users` or another principal, backup creation intentionally fails before the panel write. Do not weaken this check or put the backup in a shared temporary directory.
 
 **Ограничения и риски:**
 - 3x-ui API не предоставляет compare-and-swap, поэтому гонку с параллельным сохранением настроек другим администратором полностью исключить нельзя. Повторное чтение сужает это окно, но не закрывает его.
@@ -287,7 +299,7 @@ routeweaver route-test-3xui https://panel.example.com/<panel-path> ip 203.0.113.
 
 **Run #19 — success**
 
-Workflow [3x-ui isolated E2E](https://github.com/ZelleoO/RouteWeaver/actions/runs/48316224916) собрал настоящий 3x-ui 3.12.0 из закреплённого commit 03f9c1da16edaa772e1687cc0e76859e6a373a80, запустил его с отдельной SQLite БД, временным TLS-сертификатом и API token, затем применил RouteWeaver preview к disposable panel. Xray-core 26.11.9 был загружен с проверкой SHA-256.
+Workflow [3x-ui isolated E2E](https://github.com/ZelleoO/RouteWeaver/actions/runs/48316224916) собрал настоящий 3x-ui 3.12.0 из закреплённого commit `03f9c1da16edaa772e1687cc0e76859e6a373a80`, запустил его с отдельной SQLite БД, временным TLS-сертификатом и API token, затем применил RouteWeaver preview к disposable panel. Xray-core 26.11.9 был загружен с проверкой SHA-256. Workflow запускается на push в `release/v1.0.0-prep` и на PR, направленные в `main` или `release/v1.0.0-prep`; поэтому release-prep интеграционные PR получают real-panel E2E до принятия.
 
 Подтверждено на реальной панели:
 - чтение Xray template через фактический controller response envelope (внешний obj — JSON string, внутренний xraySetting — JSON RawMessage);

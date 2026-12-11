@@ -28,7 +28,13 @@ if "--noproxy" not in args or args[args.index("--noproxy") + 1] != "*":
     raise SystemExit("curl must bypass environment proxies for datapath acceptance")
 
 if os.environ.get("FAKE_VPN_URL") and os.environ["FAKE_VPN_URL"] in args:
+    if "--ipv4" not in args or "--ipv6" in args:
+        raise SystemExit("IPv4 VPN outage probe must explicitly force IPv4")
     raise SystemExit(int(os.environ.get("FAKE_VPN_EXIT", "7")))
+if os.environ.get("FAKE_VPN_IPV6_URL") and os.environ["FAKE_VPN_IPV6_URL"] in args:
+    if "--ipv6" not in args or "--ipv4" in args:
+        raise SystemExit("IPv6 VPN outage probe must explicitly force IPv6")
+    raise SystemExit(int(os.environ.get("FAKE_VPN_IPV6_EXIT", "7")))
 if "--http3-only" in args or "--doh-url" in args or "https://api.ipify.org" in args:
     if "--ipv4" not in args:
         raise SystemExit("IPv4 acceptance probe must explicitly force IPv4")
@@ -167,6 +173,30 @@ class NetworkAcceptanceTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("PASS: Force-VPN destination connection failed", result.stdout)
+
+    def test_accepts_ipv6_vpn_outage_connection_refused_or_timeout(self):
+        for exit_code in (7, 28):
+            with self.subTest(exit_code=exit_code):
+                result = self.run_script(
+                    VPN_OUTAGE_PROBE_URL_IPV6="https://force-vpn-v6.example.net/health",
+                    VPN_OUTAGE_TIMEOUT_SECONDS="10",
+                    FAKE_VPN_IPV6_URL="https://force-vpn-v6.example.net/health",
+                    FAKE_VPN_IPV6_EXIT=exit_code,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("PASS: Force-VPN destination connection failed over IPv6", result.stdout)
+
+    def test_rejects_ipv6_vpn_outage_probe_that_still_connects(self):
+        result = self.run_script(
+            VPN_OUTAGE_PROBE_URL_IPV6="https://force-vpn-v6.example.net/health",
+            FAKE_VPN_IPV6_URL="https://force-vpn-v6.example.net/health",
+            FAKE_VPN_IPV6_EXIT="0",
+        )
+        self.assert_rejected(result, "Force-VPN destination remained reachable over IPv6")
+
+    def test_rejects_non_https_ipv6_vpn_outage_probe(self):
+        result = self.run_script(VPN_OUTAGE_PROBE_URL_IPV6="http://force-vpn-v6.example.net/health")
+        self.assert_rejected(result, "VPN_OUTAGE_PROBE_URL for IPv6 must use HTTPS")
 
     def test_rejects_vpn_outage_probe_that_still_connects(self):
         result = self.run_script(

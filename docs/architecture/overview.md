@@ -26,7 +26,7 @@ RouteWeaver управляет routing policy и жизненным циклом
 - не привязан к конкретной географии, именам серверов или названиям outbound;
 - не хранит VPN credentials, UUID или секреты подключений в policy/source registry;
 - не должен самостоятельно придумывать или скачивать GeoIP/GeoSite из неизвестных источников;
-- не заменяет DNS-сервер и пока не генерирует полный DNS-блок Xray;
+- не является DNS-сервером и не перехватывает автоматически DNS-запросы приложений; optional Xray DNS policy/config generation поддерживает UDP/TCP/DoH для встроенного resolver с явным outbound routing и fail-closed fallback; DoT и routed DoQ не входят в v1, а 3x-ui отклоняет DNS-enabled fragments до реализации безопасного сохранения panel DNS state;
 - не считает доступность JSON feed доказательством права на публичную перепубликацию данных.
 
 Администратор задаёт реальные outbound tags в policy и существующей Xray-конфигурации. В v1 поддерживается один DIRECT и один VPN outbound; мульти-VPN остаётся будущим расширением.
@@ -90,9 +90,9 @@ CI включает Go tests/build/vet, проверки workflow, провер�
 ## Текущие ограничения продукта
 
 - В репозитории нет допущенного рабочего config/sources.yaml; ежедневное обновление данных намеренно пропускает сборку без него.
-- CLI self-update не реализован.
+- CLI self-update реализован для Linux/macOS и Windows через paired CLI/Helper updater v2; обязательная проверка GitHub provenance и SHA-256, парный rollback и crash recovery покрыты CI. Опубликованный Windows amd64 цикл RC.2 → RC.4 прошёл на чистом GitHub-hosted runner; независимый review, пользовательское Windows-железо и остальные OS/architectures остаются открытыми.
 - Реальный routing-data Release ещё не опубликован; downloader проверен на синтетических bundles.
-- Полный DNS-блок Xray не генерируется.
+- Генерируется базовый optional Xray DNS block для UDP/TCP/DoH; системный DNS interception, DoT и routed DoQ не заявляются.
 - Для обычного Xray реализован ограниченный guarded activation на Linux/systemd; полная production deployment matrix и проверки на других ОС/init systems не завершены.
 - 3x-ui apply остаётся экспериментальным и проверен на одной закреплённой версии.
 - Стабильный v1.0.0 нельзя выпускать до выполнения обязательных критериев docs/release-readiness.md.
@@ -104,4 +104,4 @@ CI включает Go tests/build/vet, проверки workflow, провер�
 
 ## CLI self-update
 
-Модуль `internal/updater` реализует проверенный self-update для Linux/macOS: получает latest stable release metadata, скачивает platform tar.gz и SHA256SUMS с allowlisted GitHub hosts, проверяет asset sizes и digest, извлекает только ожидаемый бинарный файл без распаковки архива на диск, атомарно заменяет executable и сохраняет `<executable>.previous`. Повторное обновление блокируется, пока backup не использован или перемещён. `rollback-self-update` атомарно восстанавливает backup. Windows пока намеренно отклоняется: для безопасной замены запущенного .exe нужен отдельный helper process. SHA256SUMS из того же Release не является криптографической подписью издателя.
+Модуль `internal/updater` реализует self-update для Linux/macOS и Windows. Updater проверяет размер и SHA-256 архива, затем обязательную GitHub build provenance attestation для точного release asset; verifier связывает digest, repository, tag/ref, source commit, release workflow, certificate identity и SLSA claims. При отсутствии или несовпадении provenance установка завершается fail-closed до изменения установленного бинарного файла или backup; checksum-only fallback отсутствует. На Windows CLI извлекает CLI и Helper из одного проверенного архива и запускает staged Helper как отдельный worker. Protocol-v2 journal, paired backups, durable rollback manifest, recovery и `rollback-self-update` обеспечивают согласованное обновление/восстановление пары. Manifest фиксирует SHA-256 предыдущего и установленного CLI/Helper; missing, corrupted or mismatched backup fails closed. Для старого protocol-v2 CLI staged v2 helper создаёт manifest только из валидированного `prepared` journal. Опубликованный Windows amd64 цикл RC.2 → RC.4 прошёл на чистом GitHub-hosted runner; Linux/macOS lifecycle CI не заменяет отдельную published-archive acceptance на этих платформах. Обычный self-update выбирает последний стабильный Release; prerelease используется только в acceptance harness.

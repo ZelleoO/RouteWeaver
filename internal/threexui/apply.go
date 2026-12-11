@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -91,7 +92,15 @@ func ApplyWithRouteAssertions(ctx context.Context, client *Client, desired Templ
 			return result, fmt.Errorf("update outcome is uncertain and panel state cannot be read; backup retained at %s: %w", absoluteBackup, readErr)
 		}
 		if observed == "original" {
-			return result, fmt.Errorf("3x-ui did not confirm the update; original config remains stored; backup retained at %s: %w", absoluteBackup, err)
+			if healthErr := waitForRuntimeState(ctx, client, initialState); healthErr != nil {
+				return result, rollback(ctx, client, before, initialState, absoluteBackup, "3x-ui update API failed before the template changed and Xray runtime health is not restored", baseline)
+			}
+			if len(baseline) > 0 {
+				if routeErr := VerifyRouteBaseline(ctx, client, baseline); routeErr != nil {
+					return result, rollback(ctx, client, before, initialState, absoluteBackup, "3x-ui update API failed before the template changed and the active route baseline changed: "+routeErr.Error(), baseline)
+				}
+			}
+			return result, fmt.Errorf("3x-ui did not confirm the update; original config remains stored and runtime/route state verified; backup retained at %s: %w", absoluteBackup, err)
 		}
 		// Even if the target template is visible, a failed API response may
 		// mean the panel could not restart/reconcile Xray. Prefer restoring
@@ -132,14 +141,16 @@ func writeBackup(path string, backup Backup) (string, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil { return "", errors.New("cannot resolve backup path") }
 	parent := filepath.Dir(absolute)
-	info, err := os.Lstat(parent)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return "", errors.New("backup parent must be an existing real directory")
+	if err := validateBackupDirectoryChain(parent); err != nil {
+		return "", fmt.Errorf("backup parent must be an existing real directory: %w", err)
+	}
+	if err := validateBackupDirectoryACL(parent); err != nil {
+		return "", fmt.Errorf("backup parent directory must have a protected owner/SYSTEM/Administrators DACL: %w", err)
 	}
 	data, err := json.MarshalIndent(backup, "", "  ")
 	if err != nil { return "", errors.New("cannot encode Xray backup") }
 	data = append(data, '\n')
-	file, err := os.OpenFile(absolute, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := os.OpenFile(absolute, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil { return "", fmt.Errorf("create backup without overwriting existing files: %w", err) }
 	complete := false
 	defer func() {
@@ -149,9 +160,59 @@ func writeBackup(path string, backup Backup) (string, error) {
 	if err := file.Chmod(0o600); err != nil { return "", errors.New("cannot restrict backup file permissions") }
 	if _, err := file.Write(data); err != nil { return "", errors.New("cannot write Xray backup") }
 	if err := file.Sync(); err != nil { return "", errors.New("cannot sync Xray backup") }
+	if err := validateBackupFileACL(file); err != nil {
+		return "", fmt.Errorf("backup ACL must restrict access to its owner, SYSTEM and Administrators: %w", err)
+	}
 	if err := file.Close(); err != nil { return "", errors.New("cannot close Xray backup") }
 	complete = true
 	return absolute, nil
+}
+
+
+// validateBackupDirectoryChain rejects symlink path components throughout the
+// backup directory ancestry, not only the final parent. Lstat on the final
+// parent alone follows symlinks in intermediate components.
+func validateBackupDirectoryChain(path string) error {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return errors.New("cannot resolve backup parent")
+	}
+	volume := filepath.VolumeName(absolute)
+	root := volume + string(os.PathSeparator)
+	if volume == "" {
+		root = string(os.PathSeparator)
+	}
+	current := filepath.Clean(root)
+	check := func(candidate string) error {
+		info, statErr := os.Lstat(candidate)
+		if statErr != nil {
+			return statErr
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("path component is not a real directory: %s", candidate)
+		}
+		if err := rejectBackupReparsePoint(candidate); err != nil {
+			return fmt.Errorf("path component is a reparse point: %s: %w", candidate, err)
+		}
+		return nil
+	}
+	if err := check(current); err != nil {
+		return err
+	}
+	relative, err := filepath.Rel(current, absolute)
+	if err != nil {
+		return err
+	}
+	for _, component := range strings.Split(relative, string(os.PathSeparator)) {
+		if component == "" || component == "." {
+			continue
+		}
+		current = filepath.Join(current, component)
+		if err := check(current); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func sameTemplate(a, b Template) bool {

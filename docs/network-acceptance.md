@@ -35,16 +35,18 @@ EXPECTED_QUIC_EGRESS_IPV4=203.0.113.10 \
 
 Скрипт нужно запускать отдельно для DIRECT и VPN профилей, меняя ожидаемые адреса и активную policy.
 
-Для проверки fail-closed при отказе VPN можно дополнительно задать `VPN_OUTAGE_PROBE_URL` — URL, который заведомо доступен напрямую, но в активной RouteWeaver policy принудительно направляется через VPN. Отключи VPN outbound (не DIRECT), оставив остальную сеть рабочей, и запусти скрипт:
+Для проверки fail-closed при отказе VPN можно задать `VPN_OUTAGE_PROBE_URL` — URL, заведомо доступный напрямую, но принудительно направленный policy через VPN. Эта проба всегда использует IPv4 (`curl --ipv4`). Если в datapath включён IPv6, дополнительно задай `VPN_OUTAGE_PROBE_URL_IPV6`; эта проба принудительно использует `curl --ipv6`. Так успешный IPv6 путь не сможет скрыть DIRECT fallback по IPv4 и наоборот. Для каждого семейства используй endpoint, заранее проверенный как доступный напрямую. Отключи VPN outbound (не DIRECT), оставив остальную сеть рабочей, и запусти скрипт:
 
 ```bash
-EXPECTED_EGRESS_IPV4=<DIRECT_IPV4> \\
-VPN_OUTAGE_PROBE_URL=https://known-reachable-force-vpn.example/health \\
-VPN_OUTAGE_TIMEOUT_SECONDS=10 \\
+EXPECTED_EGRESS_IPV4=<DIRECT_IPV4> \
+VPN_OUTAGE_PROBE_URL=https://known-reachable-force-vpn.example/health \
+VPN_OUTAGE_TIMEOUT_SECONDS=10 \
 ./scripts/network_acceptance.sh
 ```
 
-Скрипт требует HTTPS для `VPN_OUTAGE_PROBE_URL` и ожидает именно connection refused/unreachable (curl exit 7) или timeout (exit 28). Успешный HTTP-запрос (в том числе HTTP 4xx/5xx) означает, что destination остался доступен, и проверка падает. DNS, TLS и прочие ошибки считаются inconclusive и также завершают проверку ошибкой. Используй endpoint, который предварительно проверен как доступный по DIRECT; иначе сетевой отказ endpoint-а может дать ложноположительный результат. Это ручная проверка: скрипт не отключает VPN сам и не меняет конфигурацию Xray. Для DNS source check используется специальный TXT endpoint; см. Cloudflare debug endpoint docs и VPNalyzer DNS-leak test example:
+Для dual-stack дополнительно задай `VPN_OUTAGE_PROBE_URL_IPV6=https://known-reachable-force-vpn-v6.example/health`; эта проверка принудительно использует `curl --ipv6`.
+
+Скрипт требует HTTPS для обоих outage URL и ожидает именно connection refused/unreachable (curl exit 7) или timeout (exit 28) отдельно для каждой включённой адресной семьи. Успешный HTTP-запрос (в том числе HTTP 4xx/5xx) означает, что destination остался доступен, и проверка падает. DNS, TLS и прочие ошибки считаются inconclusive и также завершают проверку ошибкой. Используй endpoint, который предварительно проверен как доступный по DIRECT; иначе сетевой отказ endpoint-а может дать ложноположительный результат. Это ручная проверка: скрипт не отключает VPN сам и не меняет конфигурацию Xray. Для DNS source check используется специальный TXT endpoint; см. Cloudflare debug endpoint docs и VPNalyzer DNS-leak test example:
 - https://developers.cloudflare.com/dns/troubleshooting/dns-debug-endpoints/
 - https://www.ndss-symposium.org/wp-content/uploads/F285-VPNalyzer-Slides.pdf#page=46
 Для HTTP/3-only curl см. https://curl.se/docs/http3.html.
@@ -54,9 +56,11 @@ VPN_OUTAGE_TIMEOUT_SECONDS=10 \\
 | Проверка | Успех |
 |---|---|
 | HTTPS IPv4 | совпадает с ожидаемым DIRECT/VPN IP |
-| DNS UDP/TCP source IP | оба запроса совпадают с ожидаемым DNS egress IP, не ISP IP |\n| DoH | запрос через cloudflare-dns.com/dns-query завершается, egress совпадает с ожидаемым IP |
+| DNS UDP/TCP source IP | оба запроса совпадают с ожидаемым DNS egress IP, не ISP IP |
+| DoH | запрос через cloudflare-dns.com/dns-query завершается, egress совпадает с ожидаемым IP |
 | QUIC | curl сообщает HTTP/3 (version 3), ответ содержит ожидаемый egress IP |
 | IPv6 (если включён) | совпадает с ожидаемым IPv6 egress |
+| VPN outage fail-closed | IPv4 и optional IPv6 независимо завершаются connection refused/unreachable (7) или timeout (28) при выключенном VPN |
 | VPN outage | трафик VPN policy завершается ошибкой; не появляется DIRECT fallback |
 
 Важно: curl --socks5-hostname предназначен для TCP proxying и не является доказательством QUIC через UDP. Для QUIC запускай тест через Xray TUN/transparent routing или другой проверенный UDP-capable datapath. Локальные route assertions и UDP/443 tests не заменяют реальный QUIC handshake.

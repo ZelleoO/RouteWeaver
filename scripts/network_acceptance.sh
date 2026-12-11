@@ -84,38 +84,58 @@ if [[ -n "${EXPECTED_EGRESS_IPV6:-}" ]]; then
   [[ "$ip6" == "$EXPECTED_EGRESS_IPV6" ]] || { echo "FAIL: IPv6 egress mismatch" >&2; exit 1; }
 fi
 
-if [[ -n "${VPN_OUTAGE_PROBE_URL:-}" ]]; then
-  if [[ "$VPN_OUTAGE_PROBE_URL" != https://* ]]; then
-    echo "FAIL: VPN_OUTAGE_PROBE_URL must use HTTPS" >&2
+run_vpn_outage_probe() {
+  local url="$1"
+  local family="$2"
+  local label="$3"
+  local timeout_seconds="$4"
+  local -a family_args=()
+  case "$family" in
+    ipv4) family_args=(--ipv4) ;;
+    ipv6) family_args=(--ipv6) ;;
+    *) echo "FAIL: unsupported VPN outage address family: $family" >&2; exit 2 ;;
+  esac
+  if [[ "$url" != https://* ]]; then
+    echo "FAIL: VPN_OUTAGE_PROBE_URL for $label must use HTTPS" >&2
     exit 2
   fi
   echo
-  echo "== VPN outage fail-closed probe =="
+  echo "== VPN outage fail-closed probe ($label) =="
+  # Explicitly test each address family so a working IPv6 path cannot hide
+  # an IPv4 DIRECT fallback (or vice versa).
+  set +e
+  curl --noproxy "*" "${family_args[@]}" --silent --show-error --output /dev/null --connect-timeout "$timeout_seconds" --max-time "$timeout_seconds" "$url"
+  local probe_status=$?
+  set -e
+  case "$probe_status" in
+    0)
+      echo "FAIL: Force-VPN destination remained reachable over $label while VPN outbound was unavailable" >&2
+      exit 1
+      ;;
+    7|28)
+      echo "PASS: Force-VPN destination connection failed over $label while VPN outbound was unavailable (curl exit $probe_status)"
+      ;;
+    *)
+      echo "FAIL: VPN outage $label probe was inconclusive (curl exit $probe_status); expected connection refused/unreachable or timeout" >&2
+      exit 1
+      ;;
+  esac
+}
+
+if [[ -n "${VPN_OUTAGE_PROBE_URL:-}" || -n "${VPN_OUTAGE_PROBE_URL_IPV6:-}" ]]; then
   timeout_seconds="${VPN_OUTAGE_TIMEOUT_SECONDS:-10}"
   if [[ ! "$timeout_seconds" =~ ^[1-9][0-9]?$ ]] || (( timeout_seconds > 60 )); then
     echo "FAIL: VPN_OUTAGE_TIMEOUT_SECONDS must be an integer from 1 to 60" >&2
     exit 2
   fi
-  # Run only while the configured VPN outbound is intentionally unavailable.
-  # The URL must be a known-reachable destination that the active policy forces
-  # through VPN; any successful HTTP response indicates an unsafe DIRECT fallback.
-  set +e
-  curl --noproxy "*" --silent --show-error --output /dev/null --connect-timeout "$timeout_seconds" --max-time "$timeout_seconds" "$VPN_OUTAGE_PROBE_URL"
-  probe_status=$?
-  set -e
-  case "$probe_status" in
-    0)
-      echo "FAIL: Force-VPN destination remained reachable while VPN outbound was unavailable" >&2
-      exit 1
-      ;;
-    7|28)
-      echo "PASS: Force-VPN destination connection failed while VPN outbound was unavailable (curl exit $probe_status)"
-      ;;
-    *)
-      echo "FAIL: VPN outage probe was inconclusive (curl exit $probe_status); expected connection refused/unreachable or timeout" >&2
-      exit 1
-      ;;
-  esac
+  # VPN_OUTAGE_PROBE_URL is the IPv4 test; IPv6 is opt-in because not every
+  # deployment has a working IPv6 datapath.
+  if [[ -n "${VPN_OUTAGE_PROBE_URL:-}" ]]; then
+    run_vpn_outage_probe "$VPN_OUTAGE_PROBE_URL" ipv4 "IPv4" "$timeout_seconds"
+  fi
+  if [[ -n "${VPN_OUTAGE_PROBE_URL_IPV6:-}" ]]; then
+    run_vpn_outage_probe "$VPN_OUTAGE_PROBE_URL_IPV6" ipv6 "IPv6" "$timeout_seconds"
+  fi
 fi
 
 if [[ -n "${EXPECTED_DNS_EGRESS_IPV6:-}" ]]; then

@@ -268,7 +268,7 @@ func validSLSAPredicate(expected expectedProvenance) map[string]any {
 			},
 		},
 		"runDetails": map[string]any{
-			"builder": map[string]any{"id": githubRunnerBuilderID},
+			"builder": map[string]any{"id": expected.repositoryURL + "/" + expected.workflowPath + "@" + expected.sourceRef},
 			"metadata": map[string]any{"invocationId": expected.repositoryURL + "/actions/runs/12345/attempts/1"},
 		},
 	}
@@ -421,5 +421,48 @@ func TestIsPublicBundleAddressRejectsNonGlobalDNSResults(t *testing.T) {
 	}
 	if net.ParseIP("1.1.1.1") == nil {
 		t.Fatal("test setup failure")
+	}
+}
+
+
+func TestResolveGitHubTagCommitSupportsSHA1AndSHA256ObjectIDs(t *testing.T) {
+	for _, size := range []int{40, 64} {
+		t.Run(fmt.Sprintf("%d_hex_characters", size), func(t *testing.T) {
+			sha := strings.Repeat("a", size)
+			client := &http.Client{Transport: provenanceTestRoundTripper(func(request *http.Request) (*http.Response, error) {
+				if request.URL.String() != apiBase+"/repos/owner/repo/commits/v1.2.3-rc.1" {
+					return nil, fmt.Errorf("unexpected GitHub API URL: %s", request.URL)
+				}
+				body, _ := json.Marshal(githubCommitResponse{SHA: sha})
+				return provenanceTestResponse(request, body), nil
+			})}
+			got, err := resolveGitHubTagCommit(context.Background(), client, "owner/repo", "v1.2.3-rc.1")
+			if err != nil {
+				t.Fatalf("valid Git object ID was rejected: %v", err)
+			}
+			if got != sha {
+				t.Fatalf("resolved commit = %q, want %q", got, sha)
+			}
+		})
+	}
+}
+
+func TestResolveGitHubTagCommitRejectsMalformedObjectIDs(t *testing.T) {
+	for _, sha := range []string{
+		strings.Repeat("a", 39),
+		strings.Repeat("a", 41),
+		strings.Repeat("a", 63),
+		strings.Repeat("a", 65),
+		strings.Repeat("g", 64),
+	} {
+		t.Run(fmt.Sprintf("length_%d", len(sha)), func(t *testing.T) {
+			client := &http.Client{Transport: provenanceTestRoundTripper(func(request *http.Request) (*http.Response, error) {
+				body, _ := json.Marshal(githubCommitResponse{SHA: sha})
+				return provenanceTestResponse(request, body), nil
+			})}
+			if _, err := resolveGitHubTagCommit(context.Background(), client, "owner/repo", "v1.2.3-rc.1"); err == nil {
+				t.Fatalf("malformed Git object ID was accepted: %q", sha)
+			}
+		})
 	}
 }
