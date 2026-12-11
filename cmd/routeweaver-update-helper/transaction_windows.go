@@ -60,6 +60,15 @@ func runTransactionV2(args []string) (retErr error) {
 	if err != nil {
 		return err
 	}
+	// The journal itself is an untrusted on-disk input. Validate its parent
+	// chain before opening it; validating the directory only after decoding
+	// would already have followed a potentially redirected path.
+	if filepath.Base(journalPath) != "routeweaver.exe.update-transaction.json" {
+		return errors.New("unexpected transaction journal filename")
+	}
+	if err := validateTransactionDirectory(filepath.Dir(journalPath)); err != nil {
+		return fmt.Errorf("validate journal directory before reading: %w", err)
+	}
 	resultPath, err := filepath.Abs(args[3])
 	if err != nil {
 		return err
