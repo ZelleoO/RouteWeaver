@@ -36,7 +36,7 @@ jobs:
           tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
           /tmp/actionlint .github/workflows/*.yml
 
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -68,7 +68,7 @@ jobs:
           Expand-Archive -Path source.zip -DestinationPath source
           $root = Get-ChildItem source -Directory | Select-Object -First 1
           Copy-Item (Join-Path $root.FullName "*") . -Recurse -Force
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.4"
           cache: true
@@ -121,7 +121,7 @@ jobs:
           ./scripts/test_windows_published_updater.ps1 -Repository $env:GITHUB_REPOSITORY -OldVersion "v1.0.0-rc.2" -TargetVersion "v1.0.0-rc.4" -OldArchive "previous/routeweaver-v1.0.0-rc.2-windows-amd64.zip" -TargetArchive "current/routeweaver-v1.0.0-rc.4-windows-amd64.zip" -HarnessPath "$env:TEMP/routeweaver-updater-acceptance.exe"
       - name: Upload published updater failure diagnostics
         if: failure() && steps.published_acceptance.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-published-updater-diagnostics-${{ github.run_id }}
           path: ${{ env.ROUTEWEAVER_ACCEPTANCE_WORKSPACE }}
