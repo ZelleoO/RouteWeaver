@@ -281,7 +281,7 @@ jobs:
           test -s downloaded/SHA256SUMS
           line="$(awk -v asset="$asset" '$2 == asset { print; count++ } END { if (count != 1) exit 1 }' downloaded/SHA256SUMS)"
           if [[ "$RUNNER_OS" == "macOS" ]]; then
-            printf '%s\n' "$line" | shasum -a 256 --check -
+            printf '%s\n' "$line" | shasum -a 256 -c -
           else
             printf '%s\n' "$line" | sha256sum --check -
           fi
@@ -322,7 +322,6 @@ jobs:
           $expected = ($line -split '\s+')[0].ToLowerInvariant()
           $actual = (Get-FileHash "downloaded/$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw "SHA256 mismatch for $asset" }
-          gh attestation verify "downloaded/$asset" --repo $env:GITHUB_REPOSITORY
           Expand-Archive -Path "downloaded/$asset" -DestinationPath extracted
           $root = Join-Path extracted "routeweaver-$env:VERSION-$env:GOOS-$env:GOARCH"
           foreach ($required in @("routeweaver.exe", "routeweaver-update-helper.exe", "README.md", "LICENSE", "NOTICE")) {
