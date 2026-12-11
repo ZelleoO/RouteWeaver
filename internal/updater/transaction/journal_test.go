@@ -126,6 +126,40 @@ func TestJournalAllowsFirstInstallWithoutExistingHelperOnly(t *testing.T) {
 	}
 }
 
+func TestJournalAllowsRollbackToLegacyInstallationWithoutHelper(t *testing.T) {
+	j := validJournal(t)
+	j.Action = ActionRollback
+	j.Phase = PhaseRollbackPrepared
+	j.SHA256.HelperNew = strings.Repeat("0", 64)
+	j.SHA256.HelperPrevious = strings.Repeat("4", 64)
+	j.SHA256.HelperWorker = j.SHA256.HelperPrevious
+	if err := j.Validate(); err != nil {
+		t.Fatalf("valid legacy rollback journal rejected: %v", err)
+	}
+	j.Phase = PhaseFailedPairDurable
+	j.PendingOperation = "remove_helper"
+	if err := j.Validate(); err != nil {
+		t.Fatalf("durable helper removal intent rejected: %v", err)
+	}
+	j.Phase = PhaseHelperRestored
+	j.PendingOperation = ""
+	if err := j.Validate(); err != nil {
+		t.Fatalf("post-removal rollback phase rejected: %v", err)
+	}
+}
+
+func TestJournalRejectsHelperRemovalIntentOutsideFailedPairPhase(t *testing.T) {
+	j := validJournal(t)
+	j.Action = ActionRollback
+	j.Phase = PhaseRollbackPrepared
+	j.SHA256.HelperNew, j.SHA256.HelperPrevious = j.SHA256.HelperPrevious, j.SHA256.HelperNew
+	j.SHA256.HelperWorker = j.SHA256.HelperPrevious
+	j.PendingOperation = "remove_helper"
+	if err := j.Validate(); err == nil {
+		t.Fatal("remove_helper outside failed_pair_durable must be rejected")
+	}
+}
+
 func TestDecodeJournalRejectsTruncatedAndPartiallyWrittenDocuments(t *testing.T) {
 	j := validJournal(t)
 	data, err := EncodeJournal(j)

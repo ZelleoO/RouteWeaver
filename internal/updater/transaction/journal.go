@@ -110,6 +110,10 @@ func (j Journal) Validate() error {
 		if j.Action != ActionRollback || j.Phase != PhaseFailedPairDurable {
 			return errors.New("restore_helper is invalid for this action/phase")
 		}
+	case "remove_helper":
+		if j.Action != ActionRollback || j.Phase != PhaseFailedPairDurable {
+			return errors.New("remove_helper is invalid for this action/phase")
+		}
 	case "restore_cli":
 		if j.Action != ActionRollback || j.Phase != PhaseHelperRestored {
 			return errors.New("restore_cli is invalid for this action/phase")
@@ -133,6 +137,9 @@ func (j Journal) Validate() error {
 	}
 	if j.SHA256.HelperPrevious == strings.Repeat("0", 64) && j.Action != ActionInstall {
 		return errors.New("a missing previous helper is permitted only for an install transaction")
+	}
+	if j.Action == ActionInstall && j.SHA256.HelperNew == strings.Repeat("0", 64) {
+		return errors.New("install transaction requires a helper payload")
 	}
 	if j.Action == ActionInstall && j.SHA256.HelperWorker != j.SHA256.HelperNew {
 		return errors.New("install worker digest must match the verified helper payload digest")

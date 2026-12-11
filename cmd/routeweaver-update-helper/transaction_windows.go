@@ -265,8 +265,25 @@ func validateTransactionFiles(j transaction.Journal, journalPath string) error {
 		}
 	} else if !os.IsNotExist(statErr) {
 		return statErr
-	} else if j.Action != transaction.ActionInstall || j.SHA256.HelperPrevious != strings.Repeat("0", 64) {
+	} else if j.Action == transaction.ActionInstall && j.SHA256.HelperPrevious != strings.Repeat("0", 64) {
 		return errors.New("installed helper is missing but the journal does not authorize first-time helper installation")
+	} else if j.Action == transaction.ActionRollback {
+		absentHelperRollback := j.SHA256.HelperNew == strings.Repeat("0", 64) &&
+			((j.Phase == transaction.PhaseFailedPairDurable && j.PendingOperation == "remove_helper") ||
+				j.Phase == transaction.PhaseHelperRestored ||
+				j.Phase == transaction.PhaseCLIRestored ||
+				j.Phase == transaction.PhaseRollbackCommitted)
+		if !absentHelperRollback {
+			return errors.New("installed helper is missing outside a journaled legacy rollback removal")
+		}
+	}
+	if j.Action == transaction.ActionRollback && j.SHA256.HelperNew == strings.Repeat("0", 64) &&
+		(j.Phase == transaction.PhaseHelperRestored || j.Phase == transaction.PhaseCLIRestored || j.Phase == transaction.PhaseRollbackCommitted) {
+		if _, err := os.Lstat(j.Paths.HelperTarget); err == nil {
+			return errors.New("helper target must remain absent after legacy rollback removal")
+		} else if !os.IsNotExist(err) {
+			return err
+		}
 	}
 	if err := verifyDigest(self, j.SHA256.HelperWorker); err != nil {
 		return fmt.Errorf("transaction worker does not match the journal's verified helper image: %w", err)
@@ -514,7 +531,28 @@ func executeRollbackTransaction(j *transaction.Journal, journalPath string) erro
 		}
 	}
 	if j.Phase == transaction.PhaseFailedPairDurable {
-		if !digestMatches(j.Paths.HelperTarget, j.SHA256.HelperNew) {
+		if j.SHA256.HelperNew == strings.Repeat("0", 64) {
+			if _, statErr := os.Lstat(j.Paths.HelperTarget); statErr == nil {
+				if err := verifyDigest(j.Paths.HelperTarget, j.SHA256.HelperPrevious); err != nil {
+					return fmt.Errorf("helper target is not the verified current image before legacy rollback: %w", err)
+				}
+				if j.PendingOperation == "" {
+					j.PendingOperation = "remove_helper"
+					if err := writeTransactionJournal(journalPath, *j); err != nil {
+						return err
+					}
+				}
+				if err := removeVerifiedTransactionFile(j.Paths.HelperTarget, j.SHA256.HelperPrevious, "current helper before legacy rollback", false); err != nil {
+					return fmt.Errorf("remove helper for legacy rollback: %w", err)
+				}
+			} else if os.IsNotExist(statErr) {
+				if j.PendingOperation != "remove_helper" {
+					return errors.New("helper disappeared before a durable legacy rollback removal intent")
+				}
+			} else {
+				return statErr
+			}
+		} else if !digestMatches(j.Paths.HelperTarget, j.SHA256.HelperNew) {
 			if err := verifyDigest(j.Paths.HelperTarget, j.SHA256.HelperPrevious); err != nil {
 				return fmt.Errorf("helper target is neither current nor rollback image: %w", err)
 			}
@@ -582,6 +620,14 @@ func verifyCommittedTransaction(j transaction.Journal) error {
 func verifyCommittedPair(j transaction.Journal, cliDigest, helperDigest string) error {
 	if err := verifyDigest(j.Paths.CLITarget, cliDigest); err != nil {
 		return fmt.Errorf("verify installed CLI: %w", err)
+	}
+	if helperDigest == strings.Repeat("0", 64) {
+		if _, err := os.Lstat(j.Paths.HelperTarget); err == nil {
+			return errors.New("installed helper must be absent in the committed legacy installation")
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		return nil
 	}
 	if err := verifyDigest(j.Paths.HelperTarget, helperDigest); err != nil {
 		return fmt.Errorf("verify installed helper: %w", err)

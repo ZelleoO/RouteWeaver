@@ -536,6 +536,76 @@ func TestRollbackRecoveryMatrixIsIdempotentAcrossDurablePhases(t *testing.T) {
 	}
 }
 
+func legacyRollbackFixture(t *testing.T, phase transaction.Phase, pending string, helperPresent bool) (transaction.Journal, string) {
+	t.Helper()
+	j, journalPath := transactionFixture(t, transaction.ActionRollback, phase)
+	j.SHA256.CLINew, j.SHA256.CLIPrevious = j.SHA256.CLIPrevious, j.SHA256.CLINew
+	j.SHA256.HelperNew = strings.Repeat("0", 64)
+	j.SHA256.HelperPrevious = digestTestBytes([]byte("new-helper"))
+	j.SHA256.HelperWorker = j.SHA256.HelperPrevious
+	j.PendingOperation = pending
+	writeTransactionFixtureFile(t, j.Paths.CLITarget, []byte("new-cli"))
+	writeTransactionFixtureFile(t, j.Paths.CLIFailed, []byte("new-cli"))
+	writeTransactionFixtureFile(t, j.Paths.HelperFailed, []byte("new-helper"))
+	writeTransactionFixtureFile(t, j.Paths.CLIStage, []byte("old-cli"))
+	if helperPresent {
+		writeTransactionFixtureFile(t, j.Paths.HelperTarget, []byte("new-helper"))
+	}
+	if err := writeTransactionJournal(journalPath, j); err != nil {
+		t.Fatalf("write legacy rollback journal: %v", err)
+	}
+	return j, journalPath
+}
+
+func TestRollbackRestoresLegacyCLIOnlyInstallation(t *testing.T) {
+	j, journalPath := legacyRollbackFixture(t, transaction.PhaseFailedPairDurable, "", true)
+	if err := executeRollbackTransaction(&j, journalPath); err != nil {
+		t.Fatalf("rollback to legacy CLI-only installation: %v", err)
+	}
+	if j.Phase != transaction.PhaseRollbackCommitted {
+		t.Fatalf("phase = %q, want rollback committed", j.Phase)
+	}
+	if err := verifyCommittedTransaction(j); err != nil {
+		t.Fatalf("verify restored legacy installation: %v", err)
+	}
+	if data, err := os.ReadFile(j.Paths.CLITarget); err != nil || string(data) != "old-cli" {
+		t.Fatalf("restored CLI = %q, err=%v", data, err)
+	}
+	if _, err := os.Lstat(j.Paths.HelperTarget); !os.IsNotExist(err) {
+		t.Fatalf("helper target should be absent after rollback, err=%v", err)
+	}
+	if err := verifyDigest(j.Paths.HelperFailed, digestTestBytes([]byte("new-helper"))); err != nil {
+		t.Fatalf("current helper recovery snapshot was not preserved: %v", err)
+	}
+	if err := executeRollbackTransaction(&j, journalPath); err != nil {
+		t.Fatalf("repeat committed legacy rollback: %v", err)
+	}
+}
+
+func TestRollbackRecoversAfterLegacyHelperRemovalBeforePhaseAdvance(t *testing.T) {
+	j, journalPath := legacyRollbackFixture(t, transaction.PhaseFailedPairDurable, "remove_helper", false)
+	if err := executeRollbackTransaction(&j, journalPath); err != nil {
+		t.Fatalf("recover legacy rollback after helper removal: %v", err)
+	}
+	if j.Phase != transaction.PhaseRollbackCommitted {
+		t.Fatalf("phase = %q, want rollback committed", j.Phase)
+	}
+	if err := verifyCommittedTransaction(j); err != nil {
+		t.Fatalf("verify recovered legacy installation: %v", err)
+	}
+}
+
+func TestRollbackRefusesUnexpectedHelperDuringLegacyRemoval(t *testing.T) {
+	j, journalPath := legacyRollbackFixture(t, transaction.PhaseFailedPairDurable, "", true)
+	writeTransactionFixtureFile(t, j.Paths.HelperTarget, []byte("unexpected-helper"))
+	if err := executeRollbackTransaction(&j, journalPath); err == nil {
+		t.Fatal("expected unexpected helper digest to be rejected")
+	}
+	if data, err := os.ReadFile(j.Paths.HelperTarget); err != nil || string(data) != "unexpected-helper" {
+		t.Fatalf("unexpected helper was modified: data=%q err=%v", data, err)
+	}
+}
+
 func TestWriteTransactionJournalRepeatedReplacementKeepsOneValidJournal(t *testing.T) {
 	j, journalPath := transactionFixture(t, transaction.ActionInstall, transaction.PhasePrepared)
 	if err := writeTransactionJournal(journalPath, j); err != nil {

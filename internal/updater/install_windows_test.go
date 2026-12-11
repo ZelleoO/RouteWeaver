@@ -134,7 +134,7 @@ func TestWindowsReadyMarkerRequiresCompleteMarker(t *testing.T) {
 }
 
 
-func TestScheduleWindowsRollbackExplainsMissingPreviousHelper(t *testing.T) {
+func TestScheduleWindowsRollbackRequiresCurrentHelperWorker(t *testing.T) {
 	dir := t.TempDir()
 	executable := filepath.Join(dir, "routeweaver.exe")
 	if err := os.WriteFile(executable, []byte("current-cli"), 0o600); err != nil {
@@ -148,7 +148,7 @@ func TestScheduleWindowsRollbackExplainsMissingPreviousHelper(t *testing.T) {
 	if err == nil {
 		t.Fatal("rollback without a previous helper must be rejected")
 	}
-	if !strings.Contains(err.Error(), "pre-helper installation") {
-		t.Fatalf("error should explain the unsupported migration rollback case, got: %v", err)
+	if !strings.Contains(err.Error(), "current helper rollback worker") {
+		t.Fatalf("error should explain that a current helper is required as the rollback worker, got: %v", err)
 	}
 }

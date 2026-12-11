@@ -59,13 +59,13 @@ func scheduleWindowsRollback(executablePath string) error {
 	if err != nil {
 		return fmt.Errorf("inspect previous CLI backup: %w", err)
 	}
-	if _, err := os.Lstat(helperBackupPath); os.IsNotExist(err) {
-		return fmt.Errorf("rollback to a pre-helper installation is not supported: no previous helper backup exists")
-	} else if err != nil {
-		return fmt.Errorf("inspect previous helper backup: %w", err)
-	}
-	helperBackup, err := readVerifiedBackup(helperBackupPath)
-	if err != nil {
+	var helperBackup []byte
+	if _, err := os.Lstat(helperBackupPath); err == nil {
+		helperBackup, err = readVerifiedBackup(helperBackupPath)
+		if err != nil {
+			return fmt.Errorf("inspect previous helper backup: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("inspect previous helper backup: %w", err)
 	}
 	currentHelperPath := filepath.Join(filepath.Dir(absolute), windowsHelperName)
@@ -131,8 +131,14 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 	} else if action != transaction.ActionInstall || !os.IsNotExist(err) {
 		return fmt.Errorf("validate current helper: %w", err)
 	}
-	if len(cliReplacement) == 0 || len(cliReplacement) > maxExtractedBinarySize || len(helperReplacement) == 0 || len(helperReplacement) > maxExtractedBinarySize || len(helperWorker) == 0 || len(helperWorker) > maxExtractedBinarySize {
-		return fmt.Errorf("replacement CLI and helper must both have valid sizes")
+	if len(cliReplacement) == 0 || len(cliReplacement) > maxExtractedBinarySize || len(helperWorker) == 0 || len(helperWorker) > maxExtractedBinarySize {
+		return fmt.Errorf("replacement CLI and helper worker must both have valid sizes")
+	}
+	if len(helperReplacement) == 0 && action != transaction.ActionRollback {
+		return fmt.Errorf("only rollback may restore an installation without an update helper")
+	}
+	if len(helperReplacement) > maxExtractedBinarySize {
+		return fmt.Errorf("replacement helper exceeds the maximum executable size")
 	}
 	journalPath := absolute + windowsJournalSuffix
 	if _, err := os.Lstat(journalPath); err == nil {
@@ -194,6 +200,9 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 	}
 	cliNewDigest := digestBytes(cliReplacement)
 	helperNewDigest := digestBytes(helperReplacement)
+	if len(helperReplacement) == 0 {
+		helperNewDigest = strings.Repeat("0", 64)
+	}
 	journal := transaction.Journal{
 		SchemaVersion:   transaction.JournalSchemaVersion,
 		ProtocolVersion: transaction.JournalProtocolVersion,
@@ -220,9 +229,17 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 		data []byte
 	}{
 		{paths.CLIStage, cliReplacement},
-		{paths.HelperStage, helperReplacement},
-		{paths.HelperWorkerStage, helperWorker},
 	}
+	if len(helperReplacement) > 0 {
+		staged = append(staged, struct {
+			path string
+			data []byte
+		}{paths.HelperStage, helperReplacement})
+	}
+	staged = append(staged, struct {
+		path string
+		data []byte
+	}{paths.HelperWorkerStage, helperWorker})
 	for _, item := range staged {
 		if err := writeWindowsExclusive(item.path, item.data); err != nil {
 			cleanupWindowsStages(staged)
