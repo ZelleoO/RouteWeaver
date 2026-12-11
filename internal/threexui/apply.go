@@ -185,6 +185,9 @@ func validateBackupDirectoryChain(path string) error {
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("path component is not a real directory: %s", candidate)
 		}
+		if err := rejectBackupReparsePoint(candidate); err != nil {
+			return fmt.Errorf("path component is a reparse point: %s: %w", candidate, err)
+		}
 		return nil
 	}
 	if err := check(current); err != nil {
