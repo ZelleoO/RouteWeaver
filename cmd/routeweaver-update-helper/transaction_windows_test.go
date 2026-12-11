@@ -368,6 +368,39 @@ func TestTransactionLockRejectsConcurrentHelperAndReleases(t *testing.T) {
 	third.release()
 }
 
+func TestCleanupRetainsRecoveryWorkerWhenJournalRemovalFails(t *testing.T) {
+	j, journalPath := transactionFixture(t, transaction.ActionInstall, transaction.PhaseCommitted)
+	writeTransactionFixtureFile(t, j.Paths.CLITarget, []byte("new-cli"))
+	writeTransactionFixtureFile(t, j.Paths.HelperTarget, []byte("new-helper"))
+	writeTransactionFixtureFile(t, j.Paths.CLIStage, []byte("new-cli"))
+	writeTransactionFixtureFile(t, j.Paths.HelperStage, []byte("new-helper"))
+	writeTransactionFixtureFile(t, j.Paths.HelperWorkerStage, []byte("new-helper"))
+	writeTransactionFixtureFile(t, j.Paths.HelperSelfCopy, []byte("new-helper"))
+	if err := writeTransactionJournal(journalPath, j); err != nil {
+		t.Fatal(err)
+	}
+
+	originalRemove, originalSchedule := removeTransactionFile, scheduleTransactionFileDeletion
+	t.Cleanup(func() { removeTransactionFile, scheduleTransactionFileDeletion = originalRemove, originalSchedule })
+	removeTransactionFile = func(path string) error {
+		if path == journalPath {
+			return syscall.ERROR_ACCESS_DENIED
+		}
+		return originalRemove(path)
+	}
+	scheduleTransactionFileDeletion = func(string) error { return syscall.ERROR_ACCESS_DENIED }
+
+	if err := cleanupCommittedTransaction(j, journalPath); err == nil {
+		t.Fatal("cleanup must report a journal deletion failure")
+	}
+	if _, err := os.Lstat(journalPath); err != nil {
+		t.Fatalf("committed journal must remain available for retry: %v", err)
+	}
+	if err := verifyDigest(j.Paths.HelperWorkerStage, j.SHA256.HelperWorker); err != nil {
+		t.Fatalf("verified recovery worker must remain while the journal exists: %v", err)
+	}
+}
+
 func TestCleanupKeepsJournalWhenTemporaryFileCannotBeRemovedOrScheduled(t *testing.T) {
 	j, journalPath := transactionFixture(t, transaction.ActionInstall, transaction.PhaseCommitted)
 	writeTransactionFixtureFile(t, j.Paths.CLITarget, []byte("new-cli"))
