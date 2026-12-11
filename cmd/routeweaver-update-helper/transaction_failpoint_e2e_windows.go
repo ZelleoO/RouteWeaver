@@ -19,3 +19,16 @@ func afterTransactionJournalWrite(j transaction.Journal) {
 		os.Exit(86)
 	}
 }
+
+// afterTransactionHelperRemoval terminates the E2E helper after the verified
+// current helper has been removed but before the durable phase advances.
+func afterTransactionHelperRemoval(j transaction.Journal) {
+	phaseKey := string(j.Phase)
+	if j.PendingOperation != "" {
+		phaseKey += ":" + j.PendingOperation
+	}
+	phaseKey += ":removed"
+	if os.Getenv("ROUTEWEAVER_TEST_CRASH_PHASE") == phaseKey {
+		os.Exit(87)
+	}
+}

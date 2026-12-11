@@ -545,6 +545,7 @@ func executeRollbackTransaction(j *transaction.Journal, journalPath string) erro
 				if err := removeVerifiedTransactionFile(j.Paths.HelperTarget, j.SHA256.HelperPrevious, "current helper before legacy rollback", false); err != nil {
 					return fmt.Errorf("remove helper for legacy rollback: %w", err)
 				}
+				afterTransactionHelperRemoval(*j)
 			} else if os.IsNotExist(statErr) {
 				if j.PendingOperation != "remove_helper" {
 					return errors.New("helper disappeared before a durable legacy rollback removal intent")
