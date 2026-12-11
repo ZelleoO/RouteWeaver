@@ -148,6 +148,18 @@ func TestJournalAllowsRollbackToLegacyInstallationWithoutHelper(t *testing.T) {
 	}
 }
 
+func TestLegacyRollbackRejectsHelperRestoreIntent(t *testing.T) {
+	j := validJournal(t)
+	j.Action = ActionRollback
+	j.Phase = PhaseFailedPairDurable
+	j.SHA256.HelperNew = strings.Repeat("0", 64)
+	j.SHA256.HelperWorker = j.SHA256.HelperPrevious
+	j.PendingOperation = "restore_helper"
+	if err := j.Validate(); err == nil {
+		t.Fatal("legacy rollback must not accept a restore_helper intent")
+	}
+}
+
 func TestJournalRejectsHelperRemovalIntentOutsideFailedPairPhase(t *testing.T) {
 	j := validJournal(t)
 	j.Action = ActionRollback
