@@ -38,13 +38,13 @@
 - [ ] Подготовить рабочий production config/sources.yaml только из допущенных источников.
 - [ ] Провести полный production end-to-end routing-data цикл на разрешённых feeds: сборка, manifest, checksums, публикация реального GitHub Release, скачивание конечным CLI, повторное обновление и failure/LKG recovery. Synthetic lifecycle test уже проходит, но не заменяет production Release.
 - [ ] Проверить негативные сценарии обновления: недоступный источник, пустой/повреждённый список, превышение quality thresholds, конфликт и сохранение LKG.
-- [ ] Подготовить и проверить тестовый prerelease CLI: реальные опубликованные архивы, SHA256SUMS и запуск на целевых ОС. Добавлен post-publish workflow `.github/workflows/release-smoke.yml`: он проверяет шесть нативных platform archives, checksum, GitHub provenance attestation и запуск CLI; результат появится только после публикации prerelease.
-- [ ] Проверить clean install и обновление/rollback на реальных опубликованных prerelease archives и чистых Linux/macOS/Windows системах.
+- [x] Проверить реальные опубликованные Windows amd64 prerelease archives RC.2 → RC.4: exact SHA256SUMS, GitHub build provenance attestations, production paired install, backup retention и rollback прошли на clean GitHub-hosted Windows runner. Release workflow `.github/workflows/release.yml` также содержит native и post-publish smoke для шести platform targets; полный post-publish matrix на всех ОС/архитектурах ещё требует отдельного запуска.
+- [ ] Проверить clean install и опубликованный update/rollback на Linux/macOS, а также user-hardware Windows 10/11 и Windows arm64. Windows amd64 published RC.2 → RC.4 update/rollback уже PASS.
 - [x] Реализовать отдельный Windows self-update helper и проверить production updater.Install/updater.Rollback lifecycle на реально запущенном executable.
 - [x] Release workflow публикует GitHub build provenance attestations для архивов и SHA256SUMS и проверяет их перед публикацией; SemVer tags с prerelease suffix автоматически публикуются как GitHub Pre-release.
 - [x] Реализовать самостоятельную проверку GitHub build provenance в CLI updater: exact archive SHA-256, GitHub-specific TUF trust root, RFC 3161 signed timestamp, exact GitHub OIDC workflow identity, SLSA v1 repository/ref/commit/builder/run claims; missing or invalid provenance fails closed.
 - [x] Завершить CI acceptance для GitHub TUF integration test и получить зелёные Linux/Windows/macOS/3x-ui jobs на одном commit. Подтверждено на HEAD `3268827` (push Go Test run 48505062102 + 3x-ui E2E run 48505073322).
-- [ ] Выполнить полный self-update acceptance на будущем явно разрешённом RouteWeaver prerelease Release с реальной tag-specific attestation; не создавать tag/Release только ради теста.
+- [x] Выполнить self-update acceptance на существующих опубликованных RouteWeaver prerelease RC.2/RC.4 с реальной tag-specific attestation (Windows amd64). Не создавать дополнительные теги/релизы только ради теста.
 - [ ] Закрыть production-интеграцию Xray/3x-ui: расширить deployment matrix, проверить реальные DIRECT/VPN egress, DNS, DNS leaks и QUIC; сохранить безопасный отказ при несовместимых unmanaged rules.
 - [x] Реализовать ограниченный Xray DNS policy/config generation: UDP/TCP/DoH upstream, inboundTag routing через DIRECT/VPN, явный guard существующего DNS block и fail-closed system-DNS fallback. DoT не поддерживается Xray-core 26.11.9, DoQ local mode обходит routing; оба режима исключены из v1. 3x-ui preview fail-closed для DNS-enabled fragments.
 - [ ] Проверить доступность публичных DNS upstream, DNS leaks, реальный QUIC handshake и внешнее поведение IPOnDemand. DoQ intentionally unsupported in routed DNS policy.
@@ -64,8 +64,8 @@
 - В репозитории нет допущенного рабочего config/sources.yaml; scheduled data workflow безопасно пропускает сборку без него.
 - Реальный routing-data Release ещё не опубликован. Publisher/downloader прошли воспроизводимый synthetic lifecycle, включая repeat update и LKG recovery, но production bundle на разрешённых feeds ещё не проверен.
 - Windows self-update поддерживается через helper; helper должен находиться рядом с CLI. Старые установки без helper требуют однократного ручного обновления полным каталогом. Linux, Windows и macOS updater lifecycle E2E прошли на PR head d6dfa7c.
-- Реальные опубликованные prerelease CLI archives и clean-machine install/update/rollback ещё не проверены. Post-publish smoke workflow создан, но ещё не запускался: в репозитории пока нет prerelease CLI Release.
-- SHA256SUMS по-прежнему загружается с того же GitHub Release и сам по себе не является подписью издателя. Updater дополнительно проверяет отдельную GitHub build provenance attestation для фактически скачанного архива; реальный RouteWeaver prerelease ещё не опубликован и не проверен.
+- Опубликованные prerelease archives и tag-specific attestations реально проверены для Windows amd64 RC.2 → RC.4, включая production install и rollback. Clean install, user-hardware Windows 10/11, Linux/macOS lifecycle и остальные архитектуры остаются открытыми.
+- SHA256SUMS по-прежнему загружается с того же GitHub Release и сам по себе не является подписью издателя. Updater дополнительно проверяет отдельную GitHub build provenance attestation для фактически скачанного архива; RC.2/RC.4 tag-specific provenance проверена в Windows amd64 acceptance.
 - RouteWeaver генерирует optional Xray DNS block для UDP/TCP/DoH и маршрутизирует встроенный Xray DNS resolver через выбранный outbound. DoT не поддерживается закреплённым Xray-core, DoQ local mode обходит routing; оба исключены из v1. Это не перехватывает автоматически все DNS-запросы приложений. 3x-ui preview/apply отклоняет DNS-enabled fragments, чтобы не потерять DNS настройки молча.
 - Обычный Xray guarded activation ограничен Linux/systemd. Не закрыты другие init systems/OS, отдельные service user/group сценарии, backup systemd unit и Xray binary, а также полные DNS/QUIC/egress проверки.
 - 3x-ui apply остаётся экспериментальным: E2E подтверждён только на 3x-ui 3.12.0 + Xray-core 26.11.9. API не предоставляет compare-and-swap; неизвестные/unmanaged rules нельзя автоматически удалять или переписывать.
@@ -84,7 +84,7 @@
 
 ### Новая автоматизация
 
-- Добавлен pre-publish `native-smoke` job в `.github/workflows/release.yml`: публикация CLI Release теперь зависит от успешного нативного запуска архивов на всех шести целях (Linux/Windows/macOS, amd64/arm64). Windows дополнительно проверяет helper executable. Отдельный `.github/workflows/release-smoke.yml` после публикации повторно скачивает публичные assets, сверяет SHA-256 и GitHub build provenance attestation, распаковывает архив и запускает CLI.
+- Добавлены pre-publish `native-smoke` и post-publish smoke jobs в `.github/workflows/release.yml`: они проверяют шесть целей Linux/Windows/macOS amd64/arm64, checksum, GitHub build provenance и запуск CLI; Windows дополнительно проверяет helper executable.
 - Обновлена `docs/release-install.md` с описанием post-publish smoke.
 - `scripts/network_acceptance.sh` дополнен опциональной VPN outage fail-closed проверкой. Она принимает только HTTPS probe URL и считает ожидаемыми только connection refused/unreachable (curl 7) или timeout (curl 28); DNS/TLS/прочие ошибки считаются inconclusive. Инструкция обновлена.
 
@@ -311,6 +311,18 @@ Stable v1.0.0 remains **NOT READY**. No tag, CLI Release, production routing-dat
 - [ ] Independent security review, user-hardware Windows 10/11 acceptance, other OS/architectures, licensed production feeds, real routing-data Release lifecycle and external DIRECT/VPN/DNS/QUIC acceptance remain open.
 
 PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` remains unchanged. Stable `v1.0.0` is NOT READY.
+
+
+## Latest updater security and acceptance checkpoint — 2026-12-11
+
+- [x] Published Windows amd64 RC.2 → RC.4 install and rollback passed with exact SHA256SUMS and GitHub attestation verification. CI run [48763934291](https://github.com/ZelleoO/RouteWeaver/actions/runs/48763934291) passed Linux and native Windows suites, vet, updater smoke, paired/legacy crash matrix and the real published-archive acceptance.
+- [x] Pinned 3x-ui 3.12.0 + Xray-core 26.11.9 live routing E2E passed on the same head in [run 48763942161](https://github.com/ZelleoO/RouteWeaver/actions/runs/48763942161).
+- [x] Follow-up Windows acceptance polling was changed to hash CLI/Helper through handles opened with `FileShare.ReadWrite | FileShare.Delete`, without launching the CLI during replacement. This removed a test-induced image-lock race.
+- [x] Rollback and recovery now validate the full installation-directory ancestor chain before reading journals, manifests, backups or helper files. Helper itself validates the journal parent before opening the journal.
+- [x] Committed cleanup retains `HelperWorkerStage` until the committed journal has been removed. If journal deletion is denied, the verified recovery executable remains available; if the process stops after journal removal, any remaining worker is only an orphaned temporary file.
+- Current code head: `86a7b5a8a7373aecfb4f44d6ff7657aa0e7ff5a5303085f75b7ae3659a99ba5f`. Linux tests, vet and Windows cross-build passed on this head; native Windows suite and current 3x-ui E2E are still running.
+- PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` and published tags are unchanged.
+- Remaining blockers: independent security review; user-hardware Windows 10/11; clean install and update/rollback on Linux/macOS and Windows arm64; licensed production feeds and real routing-data Release lifecycle; external DIRECT/VPN egress, DNS leak, QUIC/HTTP3 and outage acceptance; wider deployment matrix. Stable v1.0.0 remains NOT READY.
 
 ## Post-lock installation-path revalidation — 2026-12-11
 
