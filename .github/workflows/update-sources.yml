@@ -130,7 +130,7 @@ jobs:
             -f "body=Automated source update detected ${{ steps.update.outputs.unresolved }} unresolved conflict(s). Review the report at $report_path. No routing data release was published; the previous successful release remains current."
       - name: Upload build and conflict report
         if: always() && steps.update.outputs.skipped != 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: routeweaver-update-${{ github.run_id }}-${{ github.run_attempt }}
           # Raw upstream snapshots are retained only in the runner workspace.
