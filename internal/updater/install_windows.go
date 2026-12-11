@@ -22,12 +22,13 @@ import (
 )
 
 const (
-	windowsHelperName           = "routeweaver-update-helper.exe"
+	windowsHelperName             = "routeweaver-update-helper.exe"
 	windowsRollbackManifestSuffix = ".manifest.json"
-	windowsJournalSuffix        = ".update-transaction.json"
-	windowsResultSuffix         = ".update-result.json"
-	windowsReadySuffix          = ".update-ready"
-	windowsLockExclusive        = 0x2
+	windowsJournalSuffix           = ".update-transaction.json"
+	windowsResultSuffix            = ".update-result.json"
+	windowsReadySuffix             = ".update-ready"
+	windowsLaunchLockSuffix        = ".update-launch-lock"
+	windowsLockExclusive           = 0x2
 	windowsLockFailImmediately  = 0x1
 	windowsMoveFileWriteThrough = 0x8
 )
@@ -199,9 +200,6 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 	}
 	resultPath := absolute + windowsResultSuffix
 	readyPath := absolute + windowsReadySuffix
-	if err := removePriorResult(resultPath); err != nil {
-		return err
-	}
 	if err := requireAbsent(readyPath); err != nil {
 		return fmt.Errorf("update readiness marker: %w", err)
 	}
@@ -341,9 +339,6 @@ func resumeWindowsTransaction(executablePath, journalPath string) error {
 	if active {
 		return fmt.Errorf("a Windows update transaction is already active; wait for the helper to finish and retry")
 	}
-	if err := removePriorResult(executablePath + windowsResultSuffix); err != nil {
-		return err
-	}
 	worker := journal.Paths.HelperWorkerStage
 	if err := validateWindowsExecutable(worker); err != nil || hashWindowsFileMatches(worker, journal.SHA256.HelperWorker) != nil {
 		worker = journal.Paths.HelperSelfCopy
@@ -402,7 +397,71 @@ func windowsTransactionActive(lockPath string) (bool, error) {
 	return false, nil
 }
 
+type windowsLaunchLock struct {
+	file       *os.File
+	overlapped syscall.Overlapped
+}
+
+// acquireWindowsLaunchLock serializes the short CLI-side launch handshake.
+// The helper owns the separate transaction lock after it starts. Keeping this
+// lock until readiness/result is observed prevents a second CLI from deleting
+// or replacing the first launch's shared marker/result files.
+func acquireWindowsLaunchLock(path string) (*windowsLaunchLock, error) {
+	if _, err := os.Lstat(path); err == nil {
+		if err := rejectWindowsReparsePoint(path); err != nil {
+			return nil, err
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := rejectWindowsReparsePoint(path); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	lock := &windowsLaunchLock{file: file}
+	r1, _, callErr := updaterLockFileExProc.Call(file.Fd(), windowsLockExclusive|windowsLockFailImmediately, 0, 1, 0, uintptr(unsafe.Pointer(&lock.overlapped)))
+	if r1 == 0 {
+		_ = file.Close()
+		if callErr != syscall.Errno(0) {
+			return nil, callErr
+		}
+		return nil, fmt.Errorf("another updater is already launching")
+	}
+	return lock, nil
+}
+
+func (l *windowsLaunchLock) release() {
+	if l == nil || l.file == nil {
+		return
+	}
+	_, _, _ = updaterUnlockFileExProc.Call(l.file.Fd(), 0, 1, 0, uintptr(unsafe.Pointer(&l.overlapped)))
+	_ = l.file.Close()
+	l.file = nil
+}
+
 func launchWindowsTransaction(worker string, action transaction.Action, executablePath, journalPath, resultPath, readyPath string) error {
+	launchLock, err := acquireWindowsLaunchLock(executablePath + windowsLaunchLockSuffix)
+	if err != nil {
+		return fmt.Errorf("another RouteWeaver updater is preparing or launching: %w", err)
+	}
+	defer launchLock.release()
+
+	// Recheck after serializing CLI launchers. A helper may have acquired its
+	// transaction lock between the earlier preflight check and this handshake.
+	active, err := windowsTransactionActive(executablePath + ".update-lock")
+	if err != nil {
+		return fmt.Errorf("inspect active transaction after launch serialization: %w", err)
+	}
+	if active {
+		return fmt.Errorf("a Windows update transaction is already active; wait for the helper to finish and retry")
+	}
+	if err := removePriorResult(resultPath); err != nil {
+		return err
+	}
 	if err := validateWindowsExecutable(worker); err != nil {
 		return fmt.Errorf("validate staged helper worker: %w", err)
 	}
