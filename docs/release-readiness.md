@@ -387,3 +387,15 @@ PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`; `main` and 
 - `actions/download-artifact` → v8.0.2, commit `9000827ccba6bdab643e8b6fd33ac0654aef8333`.
 - Confirmed upstream `action.yml` for all three declares `runs.using: node24`. Reviewed the inputs used by this repository: artifact `name`, `path`, `if-no-files-found`, `retention-days`, and download `merge-multiple` remain available. Existing setup-go was already Node 24.
 - Exact-head CI/E2E validation is pending. No Release or tag was created.
+
+
+## Exact-head CI checkpoint — 2026-12-11 · HEAD `7d957e115ba5e2e1810372aa64319fe5de1a1a201f158de9bfb9f62f1d9d963f`
+
+- [x] Paired updater integration [run 48780374758](https://github.com/ZelleoO/RouteWeaver/actions/runs/48780374758): Linux and native Windows jobs completed SUCCESS on this exact HEAD. Both passed dependency verification, full Go tests and `go vet`; Linux passed the pinned actionlint v1.7.12 workflow lint and Windows CLI/Helper build. Native Windows updater smoke and the full paired-install, paired-rollback and legacy CLI-only rollback crash matrix passed.
+- [x] Published Windows amd64 acceptance in the same Windows job: existing RC.2 and RC.4 archives passed SHA-256 manifest and GitHub attestation verification; production updater installed the exact RC.4 CLI/Helper pair, retained both backups, then rollback restored the exact RC.2 pair and consumed both backups.
+- [x] Pinned 3x-ui 3.12.0 + Xray-core 26.11.9 E2E [run 48780383435](https://github.com/ZelleoO/RouteWeaver/actions/runs/48780383435): disposable real-panel API write/read-back, guarded Apply, Xray hot-apply and 13 live route-selection assertions passed, including UDP/443 and IPv6 cases; negative path restored the original template/runtime/route baseline.
+- [x] The actionlint gate ran against every `.github/workflows/*.yml` file and its pinned archive SHA-256 check passed. The paired-updater logs contain no Node.js 20 deprecation warning after the Node 24 action modernization.
+
+**Evidence boundary:** these hosted tests do not prove external DIRECT/VPN packet delivery, public egress identity, DNS leak resistance, a real QUIC/HTTP3 handshake, system-wide DNS interception, or user-hardware/other-OS compatibility. The tag-triggered Release workflow itself was not executed; no new tag or Release was created.
+
+PR #4 remains Draft/open/unmerged and targets `release/v1.0.0-prep`. `main`, tags, Releases, production feeds and production infrastructure remain untouched. Stable v1.0.0 remains **NOT READY**.
