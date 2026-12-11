@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -140,9 +141,8 @@ func writeBackup(path string, backup Backup) (string, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil { return "", errors.New("cannot resolve backup path") }
 	parent := filepath.Dir(absolute)
-	info, err := os.Lstat(parent)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return "", errors.New("backup parent must be an existing real directory")
+	if err := validateBackupDirectoryChain(parent); err != nil {
+		return "", fmt.Errorf("backup parent must be an existing real directory: %w", err)
 	}
 	data, err := json.MarshalIndent(backup, "", "  ")
 	if err != nil { return "", errors.New("cannot encode Xray backup") }
@@ -160,6 +160,50 @@ func writeBackup(path string, backup Backup) (string, error) {
 	if err := file.Close(); err != nil { return "", errors.New("cannot close Xray backup") }
 	complete = true
 	return absolute, nil
+}
+
+
+// validateBackupDirectoryChain rejects symlinks/reparse-style path components
+// throughout the backup directory ancestry, not only the final parent. Lstat
+// on the final parent alone follows symlinks in intermediate components.
+func validateBackupDirectoryChain(path string) error {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return errors.New("cannot resolve backup parent")
+	}
+	volume := filepath.VolumeName(absolute)
+	root := volume + string(os.PathSeparator)
+	if volume == "" {
+		root = string(os.PathSeparator)
+	}
+	current := filepath.Clean(root)
+	check := func(candidate string) error {
+		info, statErr := os.Lstat(candidate)
+		if statErr != nil {
+			return statErr
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("path component is not a real directory: %s", candidate)
+		}
+		return nil
+	}
+	if err := check(current); err != nil {
+		return err
+	}
+	relative, err := filepath.Rel(current, absolute)
+	if err != nil {
+		return err
+	}
+	for _, component := range strings.Split(relative, string(os.PathSeparator)) {
+		if component == "" || component == "." {
+			continue
+		}
+		current = filepath.Join(current, component)
+		if err := check(current); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func sameTemplate(a, b Template) bool {
