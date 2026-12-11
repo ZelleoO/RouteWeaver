@@ -370,7 +370,9 @@ jobs:
           $newAsset = "routeweaver-$env:VERSION-windows-amd64.zip"
           New-Item -ItemType Directory -Path previous,current -Force | Out-Null
           gh release download $previous.tagName --repo $env:GITHUB_REPOSITORY --pattern $oldAsset --pattern SHA256SUMS --dir previous
+          if ($LASTEXITCODE -ne 0) { throw "Could not download previous prerelease assets" }
           gh release download $env:VERSION --repo $env:GITHUB_REPOSITORY --pattern $newAsset --pattern SHA256SUMS --dir current
+          if ($LASTEXITCODE -ne 0) { throw "Could not download current prerelease assets" }
           foreach ($item in @(@{Directory="previous"; Asset=$oldAsset}, @{Directory="current"; Asset=$newAsset})) {
             $manifest = Get-Content (Join-Path $item.Directory "SHA256SUMS")
             $line = @($manifest | Where-Object { $_ -match "^[a-fA-F0-9]{64}  $([regex]::Escape($item.Asset))$" })
@@ -379,6 +381,7 @@ jobs:
             $actual = (Get-FileHash (Join-Path $item.Directory $item.Asset) -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -ne $expected) { throw "SHA256 mismatch for $($item.Asset)" }
             gh attestation verify (Join-Path $item.Directory $item.Asset) --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) { throw "Attestation verification failed for $($item.Asset)" }
           }
       - name: Build acceptance harness
         run: go build -trimpath -o routeweaver-updater-acceptance.exe ./cmd/routeweaver-updater-acceptance

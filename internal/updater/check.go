@@ -106,22 +106,22 @@ func checkRelease(ctx context.Context, repository, currentVersion, goos, goarch,
 	request.Header.Set("User-Agent", "RouteWeaver-Updater/1.0")
 	response, err := client.Do(request)
 	if err != nil {
-		return Result{}, fmt.Errorf("request latest RouteWeaver release: %w", err)
+		return Result{}, fmt.Errorf("request RouteWeaver release: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return Result{}, fmt.Errorf("GitHub latest release API returned %s", response.Status)
+		return Result{}, fmt.Errorf("GitHub release API returned %s", response.Status)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxReleaseResponse+1))
 	if err != nil {
-		return Result{}, fmt.Errorf("read latest release response: %w", err)
+		return Result{}, fmt.Errorf("read release response: %w", err)
 	}
 	if len(data) > maxReleaseResponse {
-		return Result{}, fmt.Errorf("latest release response exceeds size limit")
+		return Result{}, fmt.Errorf("release response exceeds size limit")
 	}
 	var release Release
 	if err := json.Unmarshal(data, &release); err != nil {
-		return Result{}, fmt.Errorf("decode latest release response: %w", err)
+		return Result{}, fmt.Errorf("decode release response: %w", err)
 	}
 	if release.Draft || release.Prerelease != expectedPrerelease {
 		return Result{}, fmt.Errorf("GitHub release endpoint returned a draft or a release with an unexpected prerelease status")
@@ -131,7 +131,7 @@ func checkRelease(ctx context.Context, repository, currentVersion, goos, goarch,
 	}
 	latest, err := parseVersion(release.TagName)
 	if err != nil {
-		return Result{}, fmt.Errorf("latest release tag %q is not a supported semantic version: %w", release.TagName, err)
+		return Result{}, fmt.Errorf("release tag %q is not a supported semantic version: %w", release.TagName, err)
 	}
 	assetName := fmt.Sprintf("routeweaver-%s-%s-%s.%s", release.TagName, goos, goarch, ext)
 	var archive, checksums *Asset
@@ -145,7 +145,7 @@ func checkRelease(ctx context.Context, repository, currentVersion, goos, goarch,
 		}
 	}
 	if archive == nil || checksums == nil {
-		return Result{}, fmt.Errorf("latest release has no release archive for %s/%s or no SHA256SUMS asset", goos, goarch)
+		return Result{}, fmt.Errorf("selected release has no release archive for %s/%s or no SHA256SUMS asset", goos, goarch)
 	}
 	archiveURL, err := validateAssetURL(repository, release.TagName, *archive)
 	if err != nil {

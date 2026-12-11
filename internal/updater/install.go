@@ -42,8 +42,8 @@ func InstallRelease(ctx context.Context, repository, releaseTag, currentVersion,
 }
 
 // InstallWithVerifier is the deterministic integration seam used by updater
-// lifecycle tests. Production callers must use Install, which always verifies
-// GitHub Sigstore provenance before extracting or replacing the executable.
+// lifecycle tests. Production callers use Install for the stable channel or
+// InstallRelease for an explicitly selected prerelease; both verify provenance.
 func InstallWithVerifier(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client, verifier ProvenanceVerifier) error {
 	return installWithCheck(ctx, repository, currentVersion, executablePath, goos, goarch, client,
 		func(ctx context.Context, repository, currentVersion, goos, goarch string, client *http.Client) (Result, error) {
