@@ -116,7 +116,7 @@ func Build(inputs []SourceData) (Result, error) {
 		info := SourceInfo{
 			SourceID: input.SourceID, Category: input.Category, Format: input.Format,
 			URL: input.URL, UpdatedAt: input.UpdatedAt, RawSHA256: input.RawSHA256,
-			LicenseName: input.LicenseName, LicenseURL: input.LicenseURL, LocalUseAllowed: input.LocalUseAllowed, LocalUseEvidence: input.LocalUseEvidence, LicenseEvidence: input.LicenseEvidence, Attribution: input.Attribution,
+			LicenseName: input.LicenseName, LicenseURL: input.LicenseURL, LocalUseAllowed: input.LocalUseAllowed || input.RedistributionAllowed, LocalUseEvidence: input.LocalUseEvidence, LicenseEvidence: input.LicenseEvidence, Attribution: input.Attribution,
 			AttributionRequired: input.AttributionRequired, RedistributionAllowed: input.RedistributionAllowed,
 			CommercialUseAllowed: input.CommercialUseAllowed, ShareAlike: input.ShareAlike,
 			Manual: input.Manual, DomainCount: len(input.Parsed.Domains), PrefixCount: len(input.Parsed.Prefixes),
