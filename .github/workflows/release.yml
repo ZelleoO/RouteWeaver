@@ -35,20 +35,6 @@ jobs:
             goarch: arm64
             archive: tar.gz
     steps:
-      # Download via REST because this repository uses SHA-256 Git objects.
-      - name: Download tagged source
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl --fail --silent --show-error --location \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.ref_name }}" \
-            --output source.zip
-          mkdir source
-          unzip -q source.zip -d source
-          root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-          cp -a "$root"/. .
       - name: Validate release tag
         env:
           VERSION: ${{ github.ref_name }}
@@ -57,6 +43,21 @@ jobs:
             echo "Invalid release tag: $VERSION"
             exit 1
           fi
+      # Download via REST because this repository uses SHA-256 Git objects.
+      - name: Download tagged source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/zipball/$VERSION" \
+            --output source.zip
+          mkdir source
+          unzip -q source.zip -d source
+          root="$(find source -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cp -a "$root"/. .
       - name: Set up Go
         uses: actions/setup-go@v7.1.0
         with:
@@ -345,9 +346,58 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
         run: |
+          if ($env:VERSION -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?
+          Invoke-WebRequest -Headers $headers -Uri $url -OutFile source.zip
+          Expand-Archive -Path source.zip -DestinationPath source
+          $root = Get-ChildItem source -Directory | Select-Object -First 1
+          Copy-Item (Join-Path $root.FullName "*") . -Recurse -Force
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: true
+      - name: Select previous published prerelease and download both Windows archives
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          $releases = gh release list --repo $env:GITHUB_REPOSITORY --limit 50 --json tagName,isPrerelease,publishedAt | ConvertFrom-Json
+          $previous = $releases | Where-Object { $_.isPrerelease -and $_.tagName -ne $env:VERSION } | Sort-Object publishedAt -Descending | Select-Object -First 1
+          if (-not $previous) { throw "No previous published prerelease is available for clean-machine update acceptance" }
+          "PREVIOUS_VERSION=$($previous.tagName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $oldAsset = "routeweaver-$($previous.tagName)-windows-amd64.zip"
+          $newAsset = "routeweaver-$env:VERSION-windows-amd64.zip"
+          New-Item -ItemType Directory -Path previous,current -Force | Out-Null
+          gh release download $previous.tagName --repo $env:GITHUB_REPOSITORY --pattern $oldAsset --pattern SHA256SUMS --dir previous
+          if ($LASTEXITCODE -ne 0) { throw "Could not download previous prerelease assets" }
+          gh release download $env:VERSION --repo $env:GITHUB_REPOSITORY --pattern $newAsset --pattern SHA256SUMS --dir current
+          if ($LASTEXITCODE -ne 0) { throw "Could not download current prerelease assets" }
+          foreach ($item in @(@{Directory="previous"; Asset=$oldAsset}, @{Directory="current"; Asset=$newAsset})) {
+            $manifest = Get-Content (Join-Path $item.Directory "SHA256SUMS")
+            $line = @($manifest | Where-Object { $_ -match "^[a-fA-F0-9]{64}  $([regex]::Escape($item.Asset))$" })
+            if ($line.Count -ne 1) { throw "SHA256SUMS must contain exactly one entry for $($item.Asset)" }
+            $expected = ($line[0] -split "\s+")[0].ToLowerInvariant()
+            $actual = (Get-FileHash (Join-Path $item.Directory $item.Asset) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected) { throw "SHA256 mismatch for $($item.Asset)" }
+            gh attestation verify (Join-Path $item.Directory $item.Asset) --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) { throw "Attestation verification failed for $($item.Asset)" }
+          }
+      - name: Build acceptance harness
+        run: go build -trimpath -o routeweaver-updater-acceptance.exe ./cmd/routeweaver-updater-acceptance
+      - name: Run real published Windows install and rollback
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          $oldAsset = "previous/routeweaver-$env:PREVIOUS_VERSION-windows-amd64.zip"
+          $newAsset = "current/routeweaver-$env:VERSION-windows-amd64.zip"
+          ./scripts/test_windows_published_updater.ps1 -Repository $env:GITHUB_REPOSITORY -OldVersion $env:PREVIOUS_VERSION -TargetVersion $env:VERSION -OldArchive $oldAsset -TargetArchive $newAsset -HarnessPath "./routeweaver-updater-acceptance.exe"
+) { throw "Invalid release tag: $env:VERSION" }
           $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" }
-          $url = "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.ref_name }}"
+          $url = "https://api.github.com/repos/${{ github.repository }}/zipball/$env:VERSION"
           Invoke-WebRequest -Headers $headers -Uri $url -OutFile source.zip
           Expand-Archive -Path source.zip -DestinationPath source
           $root = Get-ChildItem source -Directory | Select-Object -First 1
