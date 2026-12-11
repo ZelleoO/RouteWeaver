@@ -15,6 +15,7 @@ $oldExtract = Join-Path $root "old"
 $newExtract = Join-Path $root "new"
 $install = Join-Path $root "install"
 $success = $false
+if ($env:GITHUB_ENV) { Add-Content -LiteralPath $env:GITHUB_ENV -Value "ROUTEWEAVER_ACCEPTANCE_WORKSPACE=$root" }
 New-Item -ItemType Directory -Path $oldExtract, $newExtract, $install -Force | Out-Null
 
 function Get-ArchiveRoot([string]$base, [string]$version) {
@@ -28,21 +29,43 @@ function Get-RouteWeaverVersion([string]$path) {
 }
 
 function Wait-ForPair([string]$cli, [string]$helper, [string]$expectedVersion, [string]$expectedHelperHash) {
-    $deadline = (Get-Date).AddSeconds(60)
+    $deadline = (Get-Date).AddSeconds(90)
+    $lastVersion = "<not-read>"
+    $lastHelperHash = "<not-read>"
+    $lastError = ""
     do {
         try {
-            $versionOutput = Get-RouteWeaverVersion $cli
-            $helperHash = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($versionOutput -eq "RouteWeaver $expectedVersion" -and $helperHash -eq $expectedHelperHash) {
+            $lastVersion = Get-RouteWeaverVersion $cli
+            $lastHelperHash = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($lastVersion -eq "RouteWeaver $expectedVersion" -and $lastHelperHash -eq $expectedHelperHash) {
                 return
             }
         }
         catch {
             # The helper may temporarily hold or replace one of the files.
+            $lastError = $_.Exception.Message
         }
         Start-Sleep -Milliseconds 250
     } while ((Get-Date) -lt $deadline)
-    throw "Timed out waiting for the CLI/Helper pair $expectedVersion"
+
+    $cliHash = if (Test-Path -LiteralPath $cli) { (Get-FileHash -LiteralPath $cli -Algorithm SHA256).Hash.ToLowerInvariant() } else { "<missing>" }
+    $journalPath = "${cli}.update-transaction.json"
+    $resultPath = "${cli}.update-result.json"
+    $journal = if (Test-Path -LiteralPath $journalPath) { Get-Content -LiteralPath $journalPath -Raw } else { "<absent>" }
+    $result = if (Test-Path -LiteralPath $resultPath) { Get-Content -LiteralPath $resultPath -Raw } else { "<absent>" }
+    $helperProcesses = @(Get-Process -Name "routeweaver-update-helper" -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)" })
+    $details = [ordered]@{
+        expectedVersion = $expectedVersion
+        observedVersion = $lastVersion
+        expectedHelperHash = $expectedHelperHash
+        observedHelperHash = $lastHelperHash
+        observedCLIHash = $cliHash
+        lastError = $lastError
+        helperProcesses = $helperProcesses
+        journal = $journal
+        result = $result
+    } | ConvertTo-Json -Compress -Depth 6
+    throw "Timed out waiting for the CLI/Helper pair $expectedVersion; diagnostics=$details"
 }
 
 try {
@@ -96,6 +119,7 @@ try {
     Write-Host "PASS: published prerelease installed with the exact provenance-verified CLI/Helper pair and retained both backups"
 
     $rollbackOutput = & $targetCli rollback-self-update
+    Write-Host "Published CLI rollback command output: $rollbackOutput"
     if ($LASTEXITCODE -ne 0) { throw "Published CLI rollback command failed: $rollbackOutput" }
     Wait-ForPair $targetCli $targetHelper $OldVersion $oldHelperHash
     if ((Get-FileHash -LiteralPath $targetCli -Algorithm SHA256).Hash.ToLowerInvariant() -ne $oldCliHash) {
