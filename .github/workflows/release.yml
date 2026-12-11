@@ -226,3 +226,109 @@ jobs:
             args+=(--prerelease)
           fi
           gh release create "$VERSION" dist/* "${args[@]}"
+
+  post-publish-smoke:
+    name: Published ${{ matrix.goos }}-${{ matrix.goarch }} release smoke
+    needs: publish
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      attestations: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            runner: ubuntu-latest
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            runner: ubuntu-24.04-arm
+            archive: tar.gz
+          - goos: windows
+            goarch: amd64
+            runner: windows-latest
+            archive: zip
+          - goos: windows
+            goarch: arm64
+            runner: windows-11-arm
+            archive: zip
+          - goos: darwin
+            goarch: amd64
+            runner: macos-26-intel
+            archive: tar.gz
+          - goos: darwin
+            goarch: arm64
+            runner: macos-26
+            archive: tar.gz
+    steps:
+      - name: Download published archive and checksum manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ARCHIVE: ${{ matrix.archive }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="routeweaver-${VERSION}-${GOOS}-${GOARCH}.${ARCHIVE}"
+          mkdir -p downloaded
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --pattern SHA256SUMS --dir downloaded
+          test -s "downloaded/$asset"
+          test -s downloaded/SHA256SUMS
+          line="$(awk -v asset="$asset" '$2 == asset { print; count++ } END { if (count != 1) exit 1 }' downloaded/SHA256SUMS)"
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            printf '%s\n' "$line" | shasum -a 256 --check -
+          else
+            printf '%s\n' "$line" | sha256sum --check -
+          fi
+          gh attestation verify "downloaded/$asset" --repo "$GITHUB_REPOSITORY"
+      - name: Extract and execute published Unix CLI
+        if: runner.os != 'Windows'
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ARCHIVE: ${{ matrix.archive }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="routeweaver-${VERSION}-${GOOS}-${GOARCH}"
+          mkdir extracted
+          tar -xzf "downloaded/${name}.${ARCHIVE}" -C extracted
+          root="extracted/$name"
+          test -x "$root/routeweaver"
+          test -s "$root/README.md"
+          test -s "$root/LICENSE"
+          test -s "$root/NOTICE"
+          output="$("$root/routeweaver" version)"
+          test "$output" = "RouteWeaver $VERSION"
+          printf '%s\n' "$output"
+      - name: Extract and execute published Windows CLI
+        if: runner.os == 'Windows'
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ARCHIVE: ${{ matrix.archive }}
+        shell: pwsh
+        run: |
+          $asset = "routeweaver-$env:VERSION-$env:GOOS-$env:GOARCH.$env:ARCHIVE"
+          $line = Get-Content downloaded/SHA256SUMS | Where-Object { $_ -match "^[a-fA-F0-9]{64}  $([regex]::Escape($asset))$" }
+          if (@($line).Count -ne 1) { throw "SHA256SUMS must contain exactly one entry for $asset" }
+          $expected = ($line -split '\s+')[0].ToLowerInvariant()
+          $actual = (Get-FileHash "downloaded/$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "SHA256 mismatch for $asset" }
+          gh attestation verify "downloaded/$asset" --repo $env:GITHUB_REPOSITORY
+          Expand-Archive -Path "downloaded/$asset" -DestinationPath extracted
+          $root = Join-Path extracted "routeweaver-$env:VERSION-$env:GOOS-$env:GOARCH"
+          foreach ($required in @("routeweaver.exe", "routeweaver-update-helper.exe", "README.md", "LICENSE", "NOTICE")) {
+            if (-not (Test-Path (Join-Path $root $required))) { throw "Missing $required in published Windows archive" }
+          }
+          $output = & (Join-Path $root "routeweaver.exe") version
+          if ($LASTEXITCODE -ne 0 -or $output -ne "RouteWeaver $env:VERSION") { throw "Published CLI version smoke test failed: $output" }
+          Write-Output $output
+
