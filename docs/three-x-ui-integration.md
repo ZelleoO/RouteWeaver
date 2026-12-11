@@ -196,7 +196,7 @@ routeweaver apply-3xui --confirm \
 - при ошибке API, неопределённом результате, несовпадении read-back или плохом runtime state пытается вернуть исходный template;
 - подтверждает rollback только после повторного чтения исходного template и проверки runtime state.
 
-**Windows backup directory preparation:** Windows does not enforce POSIX mode `0600`. RouteWeaver inspects the actual backup file DACL and refuses to create the backup if any allow ACE grants access outside the file owner, LocalSystem and BUILTIN Administrators. Prepare a dedicated directory with protected inheritance before running `apply-3xui`:
+**Windows backup directory preparation:** Windows does not enforce POSIX mode `0600`. RouteWeaver requires the backup directory DACL to have inheritance disabled and validates that it grants access only to the file owner, current process user, LocalSystem and BUILTIN Administrators. It also inspects the actual backup file DACL and refuses creation if any allow ACE grants access to another principal. Prepare a dedicated directory with protected inheritance before running `apply-3xui`:
 
 ```powershell
 $BackupDir = "$env:ProgramData\RouteWeaver\backups"
@@ -206,7 +206,7 @@ icacls $BackupDir /inheritance:r
 icacls $BackupDir /grant:r "*S-1-5-18:(OI)(CI)(F)" "*S-1-5-32-544:(OI)(CI)(F)" "*$($UserSid):(OI)(CI)(F)"
 ```
 
-If the directory inherits access for `Everyone`, `Authenticated Users`, `Users` or another principal, backup creation intentionally fails before the panel write. Do not weaken this check or put the backup in a shared temporary directory.
+If the directory DACL is not protected from inheritance, or if it grants access for `Everyone`, `Authenticated Users`, `Users` or another principal, backup creation intentionally fails before the panel write. Do not weaken this check or put the backup in a shared temporary directory.
 
 **Ограничения и риски:**
 - 3x-ui API не предоставляет compare-and-swap, поэтому гонку с параллельным сохранением настроек другим администратором полностью исключить нельзя. Повторное чтение сужает это окно, но не закрывает его.
