@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/ZelleoO/RouteWeaver/internal/updater/transaction"
@@ -37,6 +38,8 @@ var (
 	scheduleTransactionFileDeletion = scheduleDeleteAfterReboot
 	writeJournalTemporaryFile       = writeExclusiveFile
 	replaceTransactionJournalFile   = moveFileReplaceWriteThrough
+	replaceTransactionBinaryFile    = moveFileReplaceWriteThrough
+	waitBeforeBinaryReplaceRetry    = time.Sleep
 )
 
 type transactionLock struct {
@@ -797,6 +800,14 @@ func ensureBackup(source, destination, expectedDigest string) error {
 	return verifyDigest(destination, expectedDigest)
 }
 
+const (
+	binaryReplaceAttempts = 20
+	binaryReplaceRetryDelay = 250 * time.Millisecond
+)
+
+// replaceVerified retries only transient Windows image/file-lock failures.
+// Security and path validation are repeated on every attempt; a changed target
+// or staged payload fails closed rather than being overwritten.
 func replaceVerified(source, target, expected string) error {
 	if err := validateRegularFile(source, false); err != nil {
 		return err
@@ -804,20 +815,78 @@ func replaceVerified(source, target, expected string) error {
 	if err := verifyDigest(source, expected); err != nil {
 		return err
 	}
+
+	targetExists := false
+	targetDigest := ""
 	if _, statErr := os.Lstat(target); statErr == nil {
+		targetExists = true
 		if err := rejectReparsePoint(target); err != nil {
 			return err
+		}
+		if err := validateRegularFile(target, false); err != nil {
+			return err
+		}
+		targetDigest, statErr = hashFile(target)
+		if statErr != nil {
+			return fmt.Errorf("hash existing replacement target: %w", statErr)
 		}
 	} else if !os.IsNotExist(statErr) {
 		return statErr
 	}
-	if err := moveFileReplaceWriteThrough(source, target); err != nil {
-		return err
+
+	var replaceErr error
+	for attempt := 0; attempt < binaryReplaceAttempts; attempt++ {
+		if err := validateRegularFile(source, false); err != nil {
+			return fmt.Errorf("revalidate staged replacement on attempt %d: %w", attempt+1, err)
+		}
+		if err := verifyDigest(source, expected); err != nil {
+			return fmt.Errorf("reverify staged replacement on attempt %d: %w", attempt+1, err)
+		}
+		if targetExists {
+			if err := verifyDigest(target, targetDigest); err != nil {
+				if digestMatches(target, expected) {
+					return nil
+				}
+				return fmt.Errorf("replacement target changed during retry: %w", err)
+			}
+		} else if _, err := os.Lstat(target); err == nil {
+			if digestMatches(target, expected) {
+				return nil
+			}
+			return errors.New("replacement target appeared during retry")
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+
+		replaceErr = replaceTransactionBinaryFile(source, target)
+		if replaceErr == nil {
+			break
+		}
+		if !isTransientBinaryReplaceError(replaceErr) || attempt == binaryReplaceAttempts-1 {
+			return replaceErr
+		}
+		// MoveFileExW can transiently return sharing/access errors while
+		// Windows security software or another permitted reader closes an
+		// image handle. Keep the durable transaction journal intact and retry.
+		waitBeforeBinaryReplaceRetry(binaryReplaceRetryDelay)
+	}
+	if replaceErr != nil {
+		return replaceErr
 	}
 	if err := validateRegularFile(target, false); err != nil {
 		return err
 	}
 	return verifyDigest(target, expected)
+}
+
+func isTransientBinaryReplaceError(err error) bool {
+	errno, ok := err.(syscall.Errno)
+	if !ok {
+		return false
+	}
+	return errno == syscall.ERROR_ACCESS_DENIED ||
+		errno == syscall.ERROR_SHARING_VIOLATION ||
+		errno == syscall.ERROR_LOCK_VIOLATION
 }
 
 func verifyDigest(path, expected string) error {
