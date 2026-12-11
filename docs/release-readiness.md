@@ -344,3 +344,10 @@ The Windows helper now revalidates the complete installation directory chain aft
 - Internal audit found direct interpolation of the user-controlled release tag (`github.ref_name`) into shell and PowerShell source in the tag-triggered release workflow.
 - Fixed in commit `c265ed8`: the tag is validated against the strict semantic-version pattern before tagged-source download; shell and PowerShell consume the tag through the `VERSION` environment variable rather than inline source interpolation. The Windows clean-machine acceptance source-download step applies the same validation.
 - This closes the identified command-substitution vector in the source-download commands. Exact-head Linux/native Windows validation is pending. No new tag, Release, or production action was performed.
+
+## Release workflow repair and verification — 2026-12-11
+
+- Follow-up review caught a malformed duplicate in the Windows published-updater acceptance job introduced while applying the release-tag injection fix. The acceptance job was reconstructed as one complete block in commit `6058551`; no test tag or Release was created.
+- Current workflow inspection confirms one Windows acceptance job, strict tag validation before source download, environment-variable tag transport, and no direct `github.ref_name` interpolation in source-download URLs. The branch push after the repair did not reproduce the immediate release-workflow validation failure seen on intermediate commits.
+- Preceding head `6f0c12b` passed Linux and native Windows paired-updater validation, including full tests, vet, updater smoke, crash matrix and published RC.2 → RC.4 install/rollback [run 48774871939](https://github.com/ZelleoO/RouteWeaver/actions/runs/48774871939). Native Windows logs confirm ACL tests, symlink ancestor rejection and actual junction rejection all executed and passed.
+- Exact-head validation for `6058551` is running [run 48775289422](https://github.com/ZelleoO/RouteWeaver/actions/runs/48775289422): Linux PASS; native Windows full suite in progress.
