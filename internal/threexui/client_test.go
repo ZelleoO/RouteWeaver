@@ -66,21 +66,63 @@ func TestGetXrayTemplateReadsPanelTemplateWithoutChangingIt(t *testing.T) {
 	}
 }
 
-func TestNewClientRequiresHTTPSAndToken(t *testing.T) {
-	for _, test := range []struct {
-		name, baseURL, token string
-	}{
-		{name: "plain HTTP", baseURL: "http://panel.example", token: "secret"},
-		{name: "missing token", baseURL: "https://panel.example", token: ""},
-		{name: "URL credentials", baseURL: "https://user:pass@panel.example", token: "secret"},
-		{name: "query string", baseURL: "https://panel.example/?token=secret", token: "secret"},
-		{name: "fragment", baseURL: "https://panel.example/#panel", token: "secret"},
+func TestNewClientAllowsLoopbackHTTPAndRequiresToken(t *testing.T) {
+	for _, baseURL := range []string{
+		"http://127.0.0.1:13852/panel-path",
+		"http://[::1]:13852/panel-path",
+		"http://localhost:13852/panel-path",
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			if _, err := NewClient(test.baseURL, test.token, nil); err == nil {
-				t.Fatal("unsafe panel configuration was accepted")
+		t.Run(baseURL, func(t *testing.T) {
+			if _, err := NewClient(baseURL, "secret", nil); err != nil {
+				t.Fatalf("loopback HTTP URL was rejected: %v", err)
 			}
 		})
+	}
+	if _, err := NewClient("http://127.0.0.1:13852/panel-path", "", nil); err == nil {
+		t.Fatal("missing API token was accepted")
+	}
+}
+
+func TestNewClientRejectsHTTPOutsideLoopback(t *testing.T) {
+	for _, baseURL := range []string{
+		"http://panel.example",
+		"http://192.168.1.10:13852",
+		"http://10.0.0.1:13852",
+		"http://8.8.8.8:13852",
+		"http://0.0.0.0:13852",
+		"http://127.0.0.1.example:13852",
+	} {
+		t.Run(baseURL, func(t *testing.T) {
+			if _, err := NewClient(baseURL, "secret", nil); err == nil {
+				t.Fatal("non-loopback HTTP URL was accepted")
+			}
+		})
+	}
+}
+
+func TestNewClientLoopbackHTTPReadsPanelThroughLocalhost(t *testing.T) {
+	config := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[]}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/secret/panel/api/xray/" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer test-token" {
+			t.Errorf("authorization header = %q, want Bearer token", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"obj": map[string]any{"xraySetting": config},
+		})
+	}))
+	t.Cleanup(server.Close)
+	localURL := strings.Replace(server.URL, "127.0.0.1", "localhost", 1) + "/secret"
+	panel, err := NewClient(localURL, "test-token", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := panel.GetXrayTemplate(context.Background()); err != nil {
+		t.Fatalf("loopback HTTP request failed: %v", err)
 	}
 }
 

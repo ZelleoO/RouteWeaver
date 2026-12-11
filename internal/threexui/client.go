@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path"
 	"strings"
@@ -52,22 +54,71 @@ type xrayConfigShape struct {
 	} `json:"routing"`
 }
 
-// NewClient requires HTTPS and a non-empty Bearer token. A custom HTTP client
-// may be supplied for tests or enterprise trust stores; redirects are always
-// disabled so credentials cannot be forwarded to another origin.
+// isLoopbackHTTPHost reports whether an HTTP panel URL names an explicitly
+// local endpoint. Hostnames other than localhost are never accepted for HTTP.
+func isLoopbackHTTPHost(host string) bool {
+	if address, err := netip.ParseAddr(host); err == nil {
+		return address.IsLoopback()
+	}
+	return strings.EqualFold(host, "localhost")
+}
+
+// loopbackHTTPDialContext pins localhost to a resolved loopback IP and never
+// uses an HTTP proxy. This prevents a modified hosts file or DNS response from
+// turning the HTTP exception into a remote cleartext connection.
+func loopbackHTTPDialContext(host string) func(context.Context, string, string) (net.Conn, error) {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		_, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, errors.New("3x-ui loopback HTTP dial target is invalid")
+		}
+		var addresses []netip.Addr
+		if parsed, parseErr := netip.ParseAddr(host); parseErr == nil {
+			addresses = []netip.Addr{parsed}
+		} else {
+			resolved, resolveErr := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+			if resolveErr != nil {
+				return nil, errors.New("3x-ui localhost resolution failed")
+			}
+			addresses = resolved
+		}
+		for _, candidate := range addresses {
+			if !candidate.IsLoopback() {
+				continue
+			}
+			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(candidate.String(), port))
+			if dialErr == nil {
+				return conn, nil
+			}
+		}
+		return nil, errors.New("3x-ui HTTP connections are restricted to loopback addresses")
+	}
+}
+
+// NewClient requires HTTPS for remote panel URLs. Plain HTTP is permitted only
+// for loopback addresses (localhost, 127.0.0.1, or ::1); localhost is pinned
+// to a resolved loopback IP and HTTP proxy use is disabled. A custom HTTP
+// client may be supplied for tests or enterprise trust stores; redirects are
+// always disabled so credentials cannot be forwarded to another origin.
 func NewClient(baseURL, token string, httpClient *http.Client) (*Client, error) {
 	if strings.TrimSpace(token) == "" {
 		return nil, errors.New("3x-ui API token is required")
 	}
 	parsed, err := url.Parse(strings.TrimSpace(baseURL))
-	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" ||
+	if err != nil {
+		return nil, errors.New("3x-ui base URL is invalid")
+	}
+	if parsed == nil || parsed.Hostname() == "" ||
+		(parsed.Scheme != "https" && !(parsed.Scheme == "http" && isLoopbackHTTPHost(parsed.Hostname()))) ||
 		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return nil, errors.New("3x-ui base URL must be HTTPS without credentials, query, or fragment")
+		return nil, errors.New("3x-ui base URL must use HTTPS except for loopback HTTP, without credentials, query, or fragment")
 	}
 	if parsed.Opaque != "" {
 		return nil, errors.New("3x-ui base URL must be hierarchical")
 	}
 	parsed.Path = strings.TrimRight(parsed.Path, "/")
+	loopbackHTTP := parsed.Scheme == "http"
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 15 * time.Second}
 	} else {
@@ -87,6 +138,17 @@ func NewClient(baseURL, token string, httpClient *http.Client) (*Client, error) 
 			clone.Transport = transport
 		}
 		httpClient = &clone
+	}
+	if loopbackHTTP {
+		var transport *http.Transport
+		if httpClient.Transport == nil {
+			transport = http.DefaultTransport.(*http.Transport).Clone()
+		} else {
+			transport = httpClient.Transport.(*http.Transport).Clone()
+		}
+		transport.Proxy = nil
+		transport.DialContext = loopbackHTTPDialContext(parsed.Hostname())
+		httpClient.Transport = transport
 	}
 	httpClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse

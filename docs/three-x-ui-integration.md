@@ -32,7 +32,7 @@ API docs и реализация должны быть повторно пров
 4. **Outbound validation.** Проверить, что outbound tags, на которые ссылаются generated rules, существуют в актуальном panel template.
 5. **Preview first.** По умолчанию выполнять read-only plan/diff. Live write требует отдельного явного флага/подтверждения.
 6. **Backup before write.** Сохранить исходный полный template в локальный backup до отправки изменений. Файл содержит чувствительные данные и должен создаваться с ограниченными правами, исключаться из Git и никогда не отправляться в логи.
-7. **TLS required.** Bearer token передаётся только по HTTPS с проверкой сертификата. Не поддерживать отключение проверки TLS в production adapter.
+7. **TLS / loopback boundary.** Для любого удалённого адреса Bearer token передаётся только по HTTPS с проверкой сертификата. HTTP разрешён исключительно для `localhost`, `127.0.0.1` и `::1`; для `localhost` соединение принудительно устанавливается только на разрешённый loopback IP, а HTTP proxy отключён. HTTP к LAN/private/public IP, wildcard или другим DNS-именам запрещён. Проверку TLS для HTTPS отключать нельзя.
 8. **No credentials in args/logs.** Token считывается из переменной окружения или защищённого файла; никогда не передаётся как CLI positional argument и не печатается.
 9. **Bounded HTTP.** Таймауты, лимит response body, запрет redirect на другой origin, только HTTP methods/paths из allowlist.
 10. **Verify after apply.** После write повторно прочитать конфигурацию, сравнить её с ожидаемым результатом, проверить состояние Xray через доступный panel status endpoint и подтвердить runtime readiness.
@@ -40,7 +40,7 @@ API docs и реализация должны быть повторно пров
 
 ## Предлагаемый workflow
 
-1. Проверить base URL, HTTPS, API token и версию 3x-ui.
+1. Проверить base URL (HTTPS для удалённого адреса либо HTTP только для loopback), API token и версию 3x-ui.
 2. Получить текущий template через `POST /panel/api/xray/`.
 3. Проверить envelope, разобрать `obj.xraySetting`, сохранить точную копию для backup.
 4. Загрузить проверенный RouteWeaver bundle и сформировать generated routing fragment.
@@ -89,11 +89,11 @@ API docs и реализация должны быть повторно пров
 
 ```bash
 export ROUTEWEAVER_3XUI_TOKEN='...'
-routeweaver inspect-3xui https://panel.example.com/<panel-path>
+routeweaver inspect-3xui https://panel.example.com/<panel-path>\n# Для панели, слушающей только loopback на этом же сервере:\nrouteweaver inspect-3xui http://127.0.0.1:13852/<panel-path>
 ```
 
 Команда:
-- требует HTTPS и Bearer token из переменной окружения `ROUTEWEAVER_3XUI_TOKEN`;
+- требует HTTPS для удалённых адресов; HTTP разрешает только для loopback (`localhost`, `127.0.0.1`, `::1`) и использует Bearer token из переменной окружения `ROUTEWEAVER_3XUI_TOKEN`;
 - обращается только к `POST /panel/api/xray/` для чтения текущего template;
 - запрещает HTTP redirects, ограничивает ответ 4 MiB и имеет сетевой timeout;
 - проверяет API envelope, JSON template, outbound tags и структуру routing;
@@ -223,7 +223,7 @@ routeweaver apply-3xui --confirm \
 
 ```bash
 export ROUTEWEAVER_3XUI_TOKEN='...'
-routeweaver diagnose-3xui https://panel.example.com/<panel-path>
+routeweaver diagnose-3xui https://panel.example.com/<panel-path>\n# Для локальной панели на том же сервере:\nrouteweaver diagnose-3xui http://127.0.0.1:13852/<panel-path>
 ```
 
 Команда получает текущий template через read-only API и выводит все обнаруженные блокеры за один проход. Проверяются:
