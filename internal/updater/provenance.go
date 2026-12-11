@@ -132,7 +132,7 @@ func verifyReleaseProvenance(ctx context.Context, client *http.Client, repositor
 	if err != nil {
 		return fmt.Errorf("configure expected GitHub release workflow identity: %w", err)
 	}
-	verifier, err := verify.NewVerifier(trustedMaterial, verify.WithSignedTimestamps(1))
+	verifier, err := verify.NewVerifier(trustedMaterial, verify.WithSignedCertificateTimestamps(1), verify.WithTransparencyLog(1), verify.WithObserverTimestamps(1))
 	if err != nil {
 		return fmt.Errorf("initialize Sigstore bundle verifier: %w", err)
 	}
