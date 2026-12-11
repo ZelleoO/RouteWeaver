@@ -55,9 +55,10 @@ type ReleaseAsset struct {
 }
 
 type manifest struct {
-	SchemaVersion string `json:"schema_version"`
-	CanPublish    bool   `json:"can_publish"`
-	BundleSHA256  string `json:"bundle_sha256"`
+	SchemaVersion  string `json:"schema_version"`
+	CanPublish     bool   `json:"can_publish"`
+	CanRedistribute bool   `json:"can_redistribute"`
+	BundleSHA256   string `json:"bundle_sha256"`
 	GeoSiteSHA256 string `json:"geosite_sha256"`
 	GeoIPSHA256   string `json:"geoip_sha256"`
 }
@@ -163,7 +164,7 @@ func downloadLatest(ctx context.Context, repository, root string, client *http.C
 	if err := json.Unmarshal(downloaded["manifest.json"], &meta); err != nil {
 		return Result{}, fmt.Errorf("decode routing-data manifest: %w", err)
 	}
-	if meta.SchemaVersion != "1.0" || !meta.CanPublish || len(meta.BundleSHA256) != 64 {
+	if meta.SchemaVersion != "1.0" || !meta.CanPublish || !meta.CanRedistribute || len(meta.BundleSHA256) != 64 {
 		return Result{}, fmt.Errorf("routing-data manifest is invalid or not publishable")
 	}
 	if _, err := hex.DecodeString(meta.BundleSHA256); err != nil {
