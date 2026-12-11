@@ -153,7 +153,8 @@ Before rollback, the CLI verifies both previous backups against the manifest and
 
 ### Durability and locking requirements
 
-- Acquire an installation-scoped exclusive lock before inspecting or creating a transaction. A second updater must refuse while a journal/lock indicates an active transaction.
+- Acquire an installation-scoped exclusive helper lock before mutating transaction state. The CLI must also hold a separate installation-scoped launch lock while clearing/observing the shared readiness marker and result file. A second CLI must fail fast while the first launch handshake is active; after acquiring the launch lock, it must recheck the helper transaction lock before touching shared handshake files.
+- Keep the launch-lock file as a persistent zero-length coordination file; Windows byte-range lock ownership is released when the CLI closes its handle. Do not delete the file, because deleting/recreating a lock path can split concurrent processes across different file objects.
 - Create journal and stage files with exclusive creation, restrictive permissions, and reparse-point checks before and after opening. Flush file contents before advancing the phase.
 - Journal replacement must be atomic on Windows using a same-directory temporary file and a write-through replacement primitive; do not assume directory `fsync` semantics from Unix apply on Windows.
 - Re-open and validate the journal after each replacement. A truncated, oversized, malformed, or replaced journal is a recovery error, not an empty transaction.
