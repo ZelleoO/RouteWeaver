@@ -263,3 +263,43 @@ CI [48726561812](https://github.com/ZelleoO/RouteWeaver/actions/runs/48726561812
 - The Windows log confirms failed CLI/helper snapshots are retained and disposable artifacts are cleaned, including the deferred-delete fallback for the running helper self-copy.
 
 This closes the CI/process-matrix gate for the tested integration snapshot. It does not replace a real clean-machine Windows install/update/rollback test against a published RouteWeaver prerelease and tag-specific provenance. PR #4 remains draft/open/unmerged; `main` is unchanged. No Release/tag, production feed activation, deployment, or public data publication was performed.
+
+## Acceptance audit checkpoint — 2026-12-11
+
+### Windows Paired Updater
+
+- Paired CLI/helper updater v2 is implemented on PR [#4](https://github.com/ZelleoO/RouteWeaver/pull/4), branch `feature/paired-updater-v2-integration`, targeting this release-prep branch.
+- Tested pre-hardening heads `018510f9...` and docs head `5f2a39ea...` passed native Windows and Linux CI runs [48726561812](https://github.com/ZelleoO/RouteWeaver/actions/runs/48726561812) and [48727022327](https://github.com/ZelleoO/RouteWeaver/actions/runs/48727022327).
+- A code review found the CLI checked only the final install directory for reparse points before writing staging files, while the helper checked the full ancestor chain. The CLI now checks every path component before staging and has Windows tests for ancestor junction/symlink rejection and ordinary nested paths. Validation for code head `6af0c89e...` and documentation head `b2410481...` is running; do not mark this fix accepted until both CI runs complete.
+- This is an internal technical review, not an independent maintainer/security review. PR #4 remains Draft/open/unmerged.
+- Real clean-machine Windows install/update/rollback against an actual RouteWeaver prerelease and tag-specific provenance remains OPEN. No prerelease has been created.
+
+### Source and category audit
+
+- No production source registry exists. All third-party feeds remain disabled.
+- Snyfer's CC BY 4.0 feed-data grant and signed envelope are verified, but the candidate is currently mapped to `blocked-domains` (VPN action). Its threat/risk semantics require a BLOCK action. Do not activate until the project owner approves the category mapping and the validator/tests are aligned.
+- Antifilter's live feed parser passes bounded malformed-entry checks, but 8 single-label and 7 PSL-boundary indicators keep it REVIEW REQUIRED and disabled.
+- Other source rights/provenance remain insufficient or incompatible as detailed in `docs/source-audit.md`.
+
+### Routing-data Release lifecycle
+
+- Synthetic publisher → downloader → repeat update → corrupt update/LKG recovery passed in PR #1 CI [48541084888](https://github.com/ZelleoO/RouteWeaver/actions/runs/48541084888). Publisher behavior uses a fake GitHub CLI; builder/downloader use production code and deterministic fixtures.
+- This is reproducible synthetic lifecycle evidence, not a real GitHub routing-data Release built from approved production feeds.
+- Production lifecycle remains blocked until feed rights and source-category decisions are resolved.
+
+### Xray, DNS, IPv6 and QUIC
+
+- Xray-core 26.11.9 local runtime harness passed BLOCK/PRIVATE/Force VPN/Force Direct/geoblock/default routing, IPv4/IPv6 rules, UDP/443 outbound selection, DNS UDP/TCP/DoH and TLS SNI/HTTP Host sniffing in CI run [48541084888](https://github.com/ZelleoO/RouteWeaver/actions/runs/48541084888).
+- These are local fixtures and outbound-selection assertions. They do not prove external VPN egress, DNS-leak absence, IPv6 egress through a real tunnel, or a successful QUIC/HTTP3 handshake.
+- `scripts/network_acceptance.sh` and fixture tests are present. The script has not been run against controlled real DIRECT/VPN endpoints; this remains an external acceptance gate.
+
+### Xray deployment and 3x-ui
+
+- Linux/systemd guarded activation with backup, health checks, traffic probes and recovery is implemented, but has not been accepted on a production server.
+- Disposable real-panel E2E [48541084894](https://github.com/ZelleoO/RouteWeaver/actions/runs/48541084894) passed against pinned 3x-ui 3.12.0 + Xray-core 26.11.9: API write/read-back, Xray hot-apply, 13 route assertions and negative rollback restoration.
+- The panel/Xray fixture uses synthetic outbounds; `routeTest` verifies outbound selection, not real internet egress or live VPN tunnel delivery. The version/OS matrix and production API concurrency constraints remain open. Keep 3x-ui apply experimental.
+
+### Release decision
+
+Stable v1.0.0 remains **NOT READY**. No tag, CLI Release, production routing-data Release, source activation, PR merge or deployment was performed. The open gates above must be closed with evidence, not inferred from green fixture CI.
+

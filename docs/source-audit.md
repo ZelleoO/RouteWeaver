@@ -536,3 +536,35 @@ Added `sources.ValidateSourceStateTrust` and call it from both ingestion/fallbac
 Validation on code HEAD `3c3bfa5c6e46f2a02fe5c61fe799456f7a0d4bce75f03ce83018ca534f8fa059`: push Go Test [48515439706](https://github.com/ZelleoO/RouteWeaver/actions/runs/48515439706) SUCCESS; PR Go Test [48515450132](https://github.com/ZelleoO/RouteWeaver/actions/runs/48515450132) SUCCESS; PR pinned 3x-ui E2E [48515449440](https://github.com/ZelleoO/RouteWeaver/actions/runs/48515449440) SUCCESS; push pinned 3x-ui E2E [48515440132](https://github.com/ZelleoO/RouteWeaver/actions/runs/48515440132) SUCCESS. Tests cover trust-mode/key/type mismatch, signed-to-unsigned direct ingestion and fallback, runtime rollback-protection enforcement, and state-write rollback invariants.
 
 All native archive targets tested in this run passed: Linux amd64/arm64, Windows amd64/arm64 and macOS Intel amd64. Windows tests/CLI, macOS updater lifecycle, Xray-core 26.11.9 validation and prepare-xray integration passed. Native Apple Silicon macOS remains unverified because no ARM64 runner was available.
+
+---
+
+## Category/action review — Snyfer risk feed (2026-12-11)
+
+The accepted routing contract is action-specific:
+
+- `blocked` → BLOCK (protected/highest-priority denial).
+- `blocked-domains`, `blocked-ipv4`, `blocked-ipv6` → VPN outbound (geoblock/routing around region-specific restrictions).
+- `private` → DIRECT.
+- `force-vpn` and `force-direct` → their explicitly selected outbound.
+
+The disabled `snyfer-risk-domains` candidate is a threat/risk feed, not an RKN blocklist or foreign-geoblock feed. Its current `blocked-domains` assignment would therefore route flagged risky destinations through VPN instead of blocking them. **Do not enable it with the current category.**
+
+The candidate's feed-data license evidence is stronger than most other reviewed candidates: upstream README explicitly states CC BY 4.0 for data/documentation and commercial reuse with attribution, license link and modification notice; the live signed envelope was verified by the pinned Ed25519 key. The 2026-12-10 live audit contained 20,005 unique domains and no parser rejects, but the envelope supplies only one global `builtAt`, not per-domain observation times. Upstream inclusion is automatic (trust score below 40, regulatory warning, positive blacklist detection or dangerous verdict), manual approval is absent, inactive entries are not automatically removed, and the maintainer warns of false positives.
+
+**Unresolved policy decision:** the current docs describe `blocked` primarily as a local administrative override, and the Snyfer signature validator currently requires `blocked-domains`. Before any activation, the project owner must decide whether vetted external threat feeds may populate the protected `blocked` action, or whether a distinct explicit BLOCK-feed category is required. Any implementation must preserve provenance and test precedence; do not silently repurpose the VPN geoblock category. The candidate remains disabled and no feed bytes are published.
+
+### Other production-source dispositions
+
+| Candidate | Rights / technical review | v1 disposition |
+|---|---|---|
+| RussiaFancyLists (blacklist + geoblock) | Repository MIT does not grant rights to each upstream dataset; aggregate provenance includes third-party sources | Disabled; obtain rights for all upstream components |
+| Re:filter community | Repository MIT, but feed-specific redistribution rights not established | Disabled |
+| Antifilter.Download domains | Public statement permits copying and derived routing tables; third-party public Release mirroring remains unclear. Live parser audit: 1,904,724 input, 1,901,686 unique, 1,169 duplicates, 1,869 rejected; 8 single-label and 7 PSL-boundary indicators require review | Disabled; REVIEW REQUIRED |
+| Snyfer Blocklist | CC BY 4.0 feed-data statement and signed envelope verified; quality/freshness and BLOCK-vs-VPN category decision remain open | Disabled |
+| Yuix-Networks OONI aggregation | CC BY-NC-SA 4.0 is incompatible with v1 commercial reuse/no-share-alike requirement | Excluded from v1 |
+| ruarxive/russia-blocked | Opposite direction (sites accessible in Russia but unavailable abroad); upstream ShareAlike rights also need reconciliation | Excluded from v1 |
+| blockedin.org API | No verified operator, data license, redistribution permission or complete provenance | Unapproved candidate only |
+| Aggregated IP feeds | Shared CDN/hosting ranges and mixed-purpose provenance create false-positive and collateral-routing risk | Disabled pending per-feed review |
+
+No production `config/sources.yaml` exists. No external feed has been activated or included in a routing-data Release.
