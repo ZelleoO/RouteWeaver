@@ -48,17 +48,6 @@ func validateBackupFileACL(file *os.File) error {
 	if tokenUser == nil || tokenUser.User.Sid == nil {
 		return errors.New("current process user SID is unavailable")
 	}
-	if !owner.Equals(tokenUser.User.Sid) {
-		return errors.New("backup file owner is not the current process user")
-	}
-	dacl, _, err := sd.DACL()
-	if err != nil {
-		return fmt.Errorf("backup DACL is unavailable: %w", err)
-	}
-	if dacl == nil {
-		return errors.New("backup has a null DACL and is accessible to everyone")
-	}
-
 	systemSID, err := windows.StringToSid("S-1-5-18")
 	if err != nil {
 		return fmt.Errorf("resolve LocalSystem SID: %w", err)
@@ -66,6 +55,23 @@ func validateBackupFileACL(file *os.File) error {
 	adminSID, err := windows.StringToSid("S-1-5-32-544")
 	if err != nil {
 		return fmt.Errorf("resolve built-in Administrators SID: %w", err)
+	}
+	if !owner.Equals(tokenUser.User.Sid) {
+		groups, groupErr := windows.GetCurrentProcessToken().GetTokenGroups()
+		if groupErr != nil {
+			return fmt.Errorf("read current process groups for backup owner validation: %w", groupErr)
+		}
+		adminOwnerAllowed := owner.Equals(adminSID) && tokenHasEnabledGroup(groups, adminSID)
+		if !adminOwnerAllowed {
+			return fmt.Errorf("backup owner SID %s is neither the process user %s nor the enabled Administrators group", owner.String(), tokenUser.User.Sid.String())
+		}
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return fmt.Errorf("backup DACL is unavailable: %w", err)
+	}
+	if dacl == nil {
+		return errors.New("backup has a null DACL and is accessible to everyone")
 	}
 
 	ownerCanRead := false
@@ -109,4 +115,20 @@ func validateBackupFileACL(file *os.File) error {
 		return errors.New("backup DACL does not explicitly grant the file owner read access")
 	}
 	return nil
+}
+
+
+func tokenHasEnabledGroup(groups *windows.Tokengroups, target *windows.SID) bool {
+	if groups == nil || target == nil {
+		return false
+	}
+	for _, group := range groups.AllGroups() {
+		if group.Sid != nil &&
+			group.Sid.Equals(target) &&
+			group.Attributes&windows.SE_GROUP_ENABLED != 0 &&
+			group.Attributes&windows.SE_GROUP_USE_FOR_DENY_ONLY == 0 {
+			return true
+		}
+	}
+	return false
 }
