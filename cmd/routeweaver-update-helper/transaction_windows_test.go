@@ -250,6 +250,30 @@ func TestValidateTransactionDirectoryAcceptsOrdinaryDirectory(t *testing.T) {
 	}
 }
 
+func TestRunTransactionV2ValidatesJournalDirectoryBeforeReading(t *testing.T) {
+	root := t.TempDir()
+	realParent := filepath.Join(root, "real-parent")
+	if err := os.Mkdir(realParent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	installDir := filepath.Join(realParent, "install")
+	if err := os.Mkdir(installDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "linked-parent")
+	if err := os.Symlink(realParent, link); err != nil {
+		t.Skipf("creating a Windows directory symlink requires privileges or Developer Mode: %v", err)
+	}
+
+	journal := filepath.Join(link, "install", "routeweaver.exe.update-transaction.json")
+	result := filepath.Join(link, "install", "routeweaver.exe.update-result.json")
+	ready := filepath.Join(link, "install", "routeweaver.exe.update-ready")
+	err := runTransactionV2([]string{"install", "1", journal, result, ready})
+	if err == nil || !strings.Contains(err.Error(), "validate journal directory before reading") {
+		t.Fatalf("helper must validate journal directory before opening the journal, got: %v", err)
+	}
+}
+
 func TestValidateTransactionDirectoryRejectsReparsePoint(t *testing.T) {
 	target := t.TempDir()
 	link := filepath.Join(t.TempDir(), "linked-install")
