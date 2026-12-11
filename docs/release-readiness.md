@@ -2,6 +2,15 @@
 
 Этот документ отделяет готовность исходного кода от готовности публичного продукта и данных маршрутизации. Успешный CI подтверждает только конкретные проверенные сценарии и не означает, что RouteWeaver готов автоматически управлять любым production Xray.
 
+## Current exact-head checkpoint — 2026-12-11 · PR #4 HEAD `80b7f6c`
+
+- [Paired updater integration run 48773466120](https://github.com/ZelleoO/RouteWeaver/actions/runs/48773466120): Linux and Windows jobs SUCCESS. Includes full Go tests, vet, updater smoke, paired/legacy crash matrix, SHA-256 + GitHub attestations, and published RC.2 → RC.4 Windows amd64 install + rollback with exact pair restoration and backup cleanup.
+- [3x-ui isolated E2E run 48773473578](https://github.com/ZelleoO/RouteWeaver/actions/runs/48773473578): SUCCESS on this exact head; pinned 3x-ui 3.12.0 + Xray-core 26.11.9, disposable panel, guarded Apply and active Xray route assertions.
+- Windows backup confidentiality: parent directory DACL must be protected from inheritance; actual file DACL is independently validated. Native negative tests reject unprotected child directories, broad parent ACEs and direct Everyone read ACEs.
+- PR #4 remains Draft/open/unmerged; `main` unchanged. No new tags/releases or production deployment.
+
+**Readiness estimate (conservative):** engineering v1 — 77%; public stable readiness — 59%. The small increase reflects confirmed Windows published updater acceptance and native Windows backup DACL enforcement. Production feeds/licensing, real routing-data Release, real DIRECT/VPN egress/DNS/QUIC, multi-OS/architecture acceptance and independent review remain open; this is not a stable-release approval.
+
 ## Уже подтверждено
 
 - [x] Публичный репозиторий и лицензия Apache-2.0.
@@ -39,6 +48,7 @@
 - [ ] Провести полный production end-to-end routing-data цикл на разрешённых feeds: сборка, manifest, checksums, публикация реального GitHub Release, скачивание конечным CLI, повторное обновление и failure/LKG recovery. Synthetic lifecycle test уже проходит, но не заменяет production Release.
 - [ ] Проверить негативные сценарии обновления: недоступный источник, пустой/повреждённый список, превышение quality thresholds, конфликт и сохранение LKG.
 - [x] Проверить реальные опубликованные Windows amd64 prerelease archives RC.2 → RC.4: exact SHA256SUMS, GitHub build provenance attestations, production paired install, backup retention и rollback прошли на clean GitHub-hosted Windows runner. Release workflow `.github/workflows/release.yml` также содержит native и post-publish smoke для шести platform targets; полный post-publish matrix на всех ОС/архитектурах ещё требует отдельного запуска.
+- [x] Windows 3x-ui backup confidentiality: native validation of the protected parent-directory DACL and actual backup-file DACL; broad parent/file ACEs and unprotected inherited child directories fail closed. Exact-head Windows tests and updater acceptance passed in [run 48773466120](https://github.com/ZelleoO/RouteWeaver/actions/runs/48773466120).
 - [ ] Проверить clean install и опубликованный update/rollback на Linux/macOS, а также user-hardware Windows 10/11 и Windows arm64. Windows amd64 published RC.2 → RC.4 update/rollback уже PASS.
 - [x] Реализовать отдельный Windows self-update helper и проверить production updater.Install/updater.Rollback lifecycle на реально запущенном executable.
 - [x] Release workflow публикует GitHub build provenance attestations для архивов и SHA256SUMS и проверяет их перед публикацией; SemVer tags с prerelease suffix автоматически публикуются как GitHub Pre-release.
