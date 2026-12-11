@@ -21,6 +21,21 @@ func (fn roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error)
 	return fn(request)
 }
 
+func TestDownloadLatestRejectsLocalOnlyManifest(t *testing.T) {
+	assets := makeTestAssets(t)
+	var meta map[string]any
+	if err := json.Unmarshal(assets["manifest.json"], &meta); err != nil { t.Fatal(err) }
+	meta["can_redistribute"] = false
+	manifestBytes, err := json.Marshal(meta)
+	if err != nil { t.Fatal(err) }
+	assets["manifest.json"] = manifestBytes
+	apiBody := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", assets)
+	_, err = downloadLatest(context.Background(), "acme/RouteWeaver", t.TempDir(), testClient(apiBody, assets))
+	if err == nil || !strings.Contains(err.Error(), "not publishable") {
+		t.Fatalf("local-only public release should be rejected before installation, got: %v", err)
+	}
+}
+
 func TestDownloadLatestFindsRoutingDataReleaseBeyondFirstPage(t *testing.T) {
 	assets := makeTestAssets(t)
 	firstPage := make([]Release, 100)
