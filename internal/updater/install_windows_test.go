@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/ZelleoO/RouteWeaver/internal/updater/transaction"
 )
 
 func TestWindowsTransactionActiveDetectsHeldInstallationLock(t *testing.T) {
@@ -133,6 +135,27 @@ func TestWindowsReadyMarkerRequiresCompleteMarker(t *testing.T) {
 	}
 }
 
+
+func TestWindowsLegacyHelperAbsenceMarkerIsBoundToPreviousCLIDigest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "routeweaver-update-helper.exe.previous.absent")
+	digest := digestBytes([]byte("previous-cli"))
+	if err := os.WriteFile(path, transaction.LegacyHelperAbsenceMarker(digest), 0o600); err != nil { t.Fatal(err) }
+	if err := validateWindowsLegacyHelperAbsenceMarker(path, digest); err != nil { t.Fatalf("valid marker rejected: %v", err) }
+	if err := validateWindowsLegacyHelperAbsenceMarker(path, digestBytes([]byte("different-cli"))); err == nil { t.Fatal("marker must be bound to exact previous CLI backup") }
+	if err := os.WriteFile(path, []byte("unknown"), 0o600); err != nil { t.Fatal(err) }
+	if err := validateWindowsLegacyHelperAbsenceMarker(path, digest); err == nil { t.Fatal("malformed marker must be rejected") }
+}
+
+func TestScheduleWindowsRollbackRejectsMissingHelperBackupWithoutMarker(t *testing.T) {
+	dir := t.TempDir()
+	executable := filepath.Join(dir, "routeweaver.exe")
+	if err := os.WriteFile(executable, []byte("current-cli"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(executable+".previous", []byte("previous-cli"), 0o600); err != nil { t.Fatal(err) }
+	err := scheduleWindowsRollback(executable)
+	if err == nil || !strings.Contains(err.Error(), "no valid CLI-only rollback marker") {
+		t.Fatalf("missing helper backup without explicit marker must fail closed, got %v", err)
+	}
+}
 
 func TestScheduleWindowsRollbackRequiresCurrentHelperWorker(t *testing.T) {
 	dir := t.TempDir()

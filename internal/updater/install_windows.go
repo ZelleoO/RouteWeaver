@@ -22,7 +22,8 @@ import (
 )
 
 const (
-	windowsHelperName           = "routeweaver-update-helper.exe"
+	windowsHelperName                = "routeweaver-update-helper.exe"
+	windowsLegacyHelperAbsentSuffix = ".absent"
 	windowsJournalSuffix        = ".update-transaction.json"
 	windowsResultSuffix         = ".update-result.json"
 	windowsReadySuffix          = ".update-ready"
@@ -60,14 +61,18 @@ func scheduleWindowsRollback(executablePath string) error {
 		return fmt.Errorf("inspect previous CLI backup: %w", err)
 	}
 	var helperBackup []byte
+	markerPath := helperBackupPath + windowsLegacyHelperAbsentSuffix
 	if _, err := os.Lstat(helperBackupPath); err == nil {
 		helperBackup, err = readVerifiedBackup(helperBackupPath)
-		if err != nil {
-			return fmt.Errorf("inspect previous helper backup: %w", err)
+		if err != nil { return fmt.Errorf("inspect previous helper backup: %w", err) }
+		if _, markerErr := os.Lstat(markerPath); markerErr == nil {
+			return fmt.Errorf("both previous helper backup and CLI-only rollback marker exist; refusing ambiguous rollback")
+		} else if !os.IsNotExist(markerErr) { return fmt.Errorf("inspect CLI-only rollback marker: %w", markerErr) }
+	} else if os.IsNotExist(err) {
+		if markerErr := validateWindowsLegacyHelperAbsenceMarker(markerPath, digestBytes(cliBackup)); markerErr != nil {
+			return fmt.Errorf("previous helper backup is missing and no valid CLI-only rollback marker exists: %w", markerErr)
 		}
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("inspect previous helper backup: %w", err)
-	}
+	} else { return fmt.Errorf("inspect previous helper backup: %w", err) }
 	currentHelperPath := filepath.Join(filepath.Dir(absolute), windowsHelperName)
 	currentHelper, err := readVerifiedBackup(currentHelperPath)
 	if err != nil {
@@ -77,6 +82,18 @@ func scheduleWindowsRollback(executablePath string) error {
 	// staged path. The previous helper may predate protocol v2 and must never
 	// be launched as the rollback worker.
 	return scheduleWindowsReplacement(transaction.ActionRollback, absolute, cliBackup, helperBackup, currentHelper)
+}
+
+func validateWindowsLegacyHelperAbsenceMarker(path, cliDigest string) error {
+	info, err := os.Lstat(path)
+	if err != nil { return err }
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 1 || info.Size() > 256 {
+		return fmt.Errorf("CLI-only rollback marker must be a small regular non-symlink file")
+	}
+	if err := rejectWindowsReparsePoint(path); err != nil { return err }
+	data, err := os.ReadFile(path)
+	if err != nil { return err }
+	return transaction.ValidateLegacyHelperAbsenceMarker(data, cliDigest)
 }
 
 func verifyWindowsHelperProtocolV2(path string) error {
@@ -156,12 +173,16 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 
 	cliBackup := absolute + ".previous"
 	helperBackup := helperTarget + ".previous"
+	legacyHelperAbsentMarker := helperBackup + windowsLegacyHelperAbsentSuffix
 	if action == transaction.ActionInstall {
 		if err := requireAbsent(cliBackup); err != nil {
 			return fmt.Errorf("previous CLI backup: %w", err)
 		}
 		if err := requireAbsent(helperBackup); err != nil {
 			return fmt.Errorf("previous helper backup: %w", err)
+		}
+		if err := requireAbsent(legacyHelperAbsentMarker); err != nil {
+			return fmt.Errorf("previous CLI-only rollback marker: %w", err)
 		}
 	} else if action != transaction.ActionRollback {
 		return fmt.Errorf("unsupported Windows update action %q", action)
@@ -246,6 +267,14 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 			return fmt.Errorf("stage verified %s: %w", filepath.Base(item.path), err)
 		}
 	}
+	markerCreated := false
+	if action == transaction.ActionInstall && helperCurrentDigest == strings.Repeat("0", 64) {
+		if err := writeWindowsExclusive(legacyHelperAbsentMarker, transaction.LegacyHelperAbsenceMarker(cliCurrentDigest)); err != nil {
+			cleanupWindowsStages(staged)
+			return fmt.Errorf("record CLI-only rollback state: %w", err)
+		}
+		markerCreated = true
+	}
 	if action == transaction.ActionRollback {
 		if err := hashWindowsFileMatches(paths.HelperWorkerStage, journal.SHA256.HelperWorker); err != nil {
 			cleanupWindowsStages(staged)
@@ -259,6 +288,7 @@ func scheduleWindowsReplacement(action transaction.Action, executablePath string
 	if err := createWindowsJournalExclusive(journalPath, id, data, journal); err != nil {
 		if _, statErr := os.Lstat(journalPath); os.IsNotExist(statErr) {
 			cleanupWindowsStages(staged)
+			if markerCreated { _ = os.Remove(legacyHelperAbsentMarker) }
 		}
 		return fmt.Errorf("create transaction journal: %w", err)
 	}

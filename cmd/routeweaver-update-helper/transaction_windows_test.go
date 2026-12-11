@@ -557,6 +557,15 @@ func legacyRollbackFixture(t *testing.T, phase transaction.Phase, pending string
 	return j, journalPath
 }
 
+func TestValidateLegacyHelperAbsenceMarkerRequiresExactPreviousCLIDigest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "routeweaver-update-helper.exe.previous.absent")
+	digest := digestTestBytes([]byte("old-cli"))
+	if err := validateLegacyHelperAbsenceMarker(path, digest, true); err == nil { t.Fatal("missing required marker must be rejected") }
+	if err := os.WriteFile(path, transaction.LegacyHelperAbsenceMarker(digest), 0o600); err != nil { t.Fatal(err) }
+	if err := validateLegacyHelperAbsenceMarker(path, digest, true); err != nil { t.Fatalf("valid marker rejected: %v", err) }
+	if err := validateLegacyHelperAbsenceMarker(path, digestTestBytes([]byte("other-cli")), true); err == nil { t.Fatal("marker bound to another CLI image must be rejected") }
+}
+
 func TestRollbackRestoresLegacyCLIOnlyInstallation(t *testing.T) {
 	j, journalPath := legacyRollbackFixture(t, transaction.PhaseFailedPairDurable, "", true)
 	if err := executeRollbackTransaction(&j, journalPath); err != nil {

@@ -30,6 +30,15 @@ func validJournal(t *testing.T) Journal {
 	}
 }
 
+func TestLegacyHelperAbsenceMarkerIsExactAndBoundToPreviousCLI(t *testing.T) {
+	previous := strings.Repeat("a", 64)
+	marker := LegacyHelperAbsenceMarker(previous)
+	if err := ValidateLegacyHelperAbsenceMarker(marker, previous); err != nil { t.Fatalf("valid marker rejected: %v", err) }
+	if err := ValidateLegacyHelperAbsenceMarker(marker, strings.Repeat("b", 64)); err == nil { t.Fatal("marker for a different CLI image must be rejected") }
+	if err := ValidateLegacyHelperAbsenceMarker(append(marker, []byte("extra")...), previous); err == nil { t.Fatal("marker with trailing data must be rejected") }
+	if err := ValidateLegacyHelperAbsenceMarker(marker, strings.Repeat("0", 64)); err == nil { t.Fatal("zero CLI digest must be rejected") }
+}
+
 func TestJournalValidatesAndAdvancesOnlySequentially(t *testing.T) {
 	j := validJournal(t)
 	if err := j.Validate(); err != nil {

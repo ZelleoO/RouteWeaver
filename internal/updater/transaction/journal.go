@@ -25,6 +25,23 @@ var (
 	digestPattern        = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
+// LegacyHelperAbsenceMarker records that the previous installation was
+// intentionally CLI-only. It is bound to the exact previous CLI backup so a
+// missing helper backup cannot silently be mistaken for a legacy installation.
+func LegacyHelperAbsenceMarker(previousCLIDigest string) []byte {
+	return []byte("routeweaver-helper-absent-v1\\ncli_previous_sha256=" + previousCLIDigest + "\\n")
+}
+
+func ValidateLegacyHelperAbsenceMarker(data []byte, previousCLIDigest string) error {
+	if !digestPattern.MatchString(previousCLIDigest) || previousCLIDigest == strings.Repeat("0", 64) {
+		return errors.New("legacy helper-absence marker requires a non-zero previous CLI digest")
+	}
+	if !bytes.Equal(data, LegacyHelperAbsenceMarker(previousCLIDigest)) {
+		return errors.New("legacy helper-absence marker does not match the previous CLI digest")
+	}
+	return nil
+}
+
 type Action string
 
 type Phase string
