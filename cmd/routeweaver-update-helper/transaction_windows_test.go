@@ -764,3 +764,73 @@ func TestWriteTransactionJournalTemporaryWriteFailurePreservesPreviousJournal(t 
 		t.Fatalf("temporary write failure changed authoritative phase to %s", got.Phase)
 	}
 }
+
+
+func TestReplaceVerifiedRetriesTransientWindowsFileLocks(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "staged.exe")
+	target := filepath.Join(dir, "installed.exe")
+	if err := os.WriteFile(source, []byte("new-image"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(target, []byte("old-image"), 0o600); err != nil { t.Fatal(err) }
+
+	originalReplace, originalWait := replaceTransactionBinaryFile, waitBeforeBinaryReplaceRetry
+	t.Cleanup(func() {
+		replaceTransactionBinaryFile = originalReplace
+		waitBeforeBinaryReplaceRetry = originalWait
+	})
+	attempts := 0
+	replaceTransactionBinaryFile = func(from, to string) error {
+		attempts++
+		if attempts <= 2 { return syscall.ERROR_SHARING_VIOLATION }
+		return moveFileReplaceWriteThrough(from, to)
+	}
+	waitBeforeBinaryReplaceRetry = func(time.Duration) {}
+
+	if err := replaceVerified(source, target, digestBytes([]byte("new-image"))); err != nil {
+		t.Fatalf("replaceVerified should recover from transient file locks: %v", err)
+	}
+	if attempts != 3 { t.Fatalf("replacement attempts = %d, want 3", attempts) }
+	if err := verifyDigest(target, digestBytes([]byte("new-image"))); err != nil {
+		t.Fatalf("replacement target does not contain the verified image: %v", err)
+	}
+	if _, err := os.Lstat(source); !os.IsNotExist(err) {
+		t.Fatalf("staged source should be moved after success: %v", err)
+	}
+}
+
+func TestReplaceVerifiedFailsClosedAfterPersistentAccessDenied(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "staged.exe")
+	target := filepath.Join(dir, "installed.exe")
+	if err := os.WriteFile(source, []byte("new-image"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(target, []byte("old-image"), 0o600); err != nil { t.Fatal(err) }
+
+	originalReplace, originalWait := replaceTransactionBinaryFile, waitBeforeBinaryReplaceRetry
+	t.Cleanup(func() {
+		replaceTransactionBinaryFile = originalReplace
+		waitBeforeBinaryReplaceRetry = originalWait
+	})
+	attempts := 0
+	replaceTransactionBinaryFile = func(string, string) error {
+		attempts++
+		return syscall.ERROR_ACCESS_DENIED
+	}
+	waitBeforeBinaryReplaceRetry = func(time.Duration) {}
+
+	err := replaceVerified(source, target, digestBytes([]byte("new-image")))
+	if err == nil { t.Fatal("persistent access denied must fail closed") }
+	if attempts != binaryReplaceAttempts {
+		t.Fatalf("replacement attempts = %d, want %d", attempts, binaryReplaceAttempts)
+	}
+	if err := verifyDigest(target, digestBytes([]byte("old-image"))); err != nil {
+		t.Fatalf("failed replacement must preserve original target: %v", err)
+	}
+	if err := verifyDigest(source, digestBytes([]byte("new-image"))); err != nil {
+		t.Fatalf("failed replacement must preserve staged recovery image: %v", err)
+	}
+}
+
+func digestBytes(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
