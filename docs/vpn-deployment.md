@@ -102,9 +102,10 @@ export ROUTEWEAVER_3XUI_TOKEN='(load securely; do not paste into shell history)'
 routeweaver plan-3xui https://PANEL-HOST/PANEL-PATH /var/lib/routeweaver /root/routeweaver-preview.json
 routeweaver validate-3xui-preview /var/lib/routeweaver /root/routeweaver-preview.json /usr/local/bin/xray
 
-# Выполнять на RU ENTRY. Путь должен совпадать с asset directory процесса 3x-ui.
-# Предпочтительно задать явный путь, если systemd использует XRAY_LOCATION_ASSET:
-export XRAY_LOCATION_ASSET="/usr/local/share/xray"
+# Выполнять на RU ENTRY. Сначала определить фактический asset directory из окружения systemd 3x-ui.
+# Не копировать примерный путь: значение должно совпадать с каталогом, который использует панель.
+# Если требуется явно передать его RouteWeaver, раскомментировать и заменить путь:
+# export XRAY_LOCATION_ASSET="/actual/path/to/3x-ui/xray-assets"
 ```
 
 Preview содержит полный Xray config и потенциально чувствительные данные. Хранить в каталоге с ограниченными правами, не прикладывать к PR/issues/logs.
