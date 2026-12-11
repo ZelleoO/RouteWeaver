@@ -253,3 +253,69 @@ func TestWriteBackupRejectsSymlinkedAncestor(t *testing.T) {
 		t.Fatalf("backup was created through symlinked ancestor, stat err=%v", err)
 	}
 }
+
+
+func TestApplyRefusesConcurrentPanelEditAfterBackup(t *testing.T) {
+	original := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}}`
+	concurrent := `{"outbounds":[{"tag":"direct"},{"tag":"other"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}}`
+	desired := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"direct","domain":["domain:example.com"]}]}}`
+
+	current := original
+	templateReads := 0
+	updateCalls := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer apply-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/":
+			templateReads++
+			if templateReads == 2 {
+				// Simulate an administrator saving a new template after the
+				// backup was written but before Apply's pre-write recheck.
+				current = concurrent
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"obj": map[string]any{
+					"xraySetting": json.RawMessage(current),
+					"outboundTestUrl": "https://check.example/",
+				},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/panel/api/server/status":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"obj": map[string]any{"xray": map[string]any{"state": "running"}},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/update":
+			updateCalls++
+			http.Error(w, "unexpected panel write", http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	client, err := NewClient(server.URL, "apply-token", server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	backupPath := newBackupTestPath(t)
+	_, err = Apply(context.Background(), client, Template{RawConfig: []byte(desired)}, backupPath)
+	if err == nil || !strings.Contains(err.Error(), "configuration changed concurrently") {
+		t.Fatalf("expected concurrent-edit refusal, got %v", err)
+	}
+	if current != concurrent {
+		t.Fatal("concurrent administrator configuration was overwritten")
+	}
+	if updateCalls != 0 {
+		t.Fatalf("panel update calls = %d, want 0", updateCalls)
+	}
+	if templateReads != 2 {
+		t.Fatalf("template reads = %d, want initial read and pre-write recheck", templateReads)
+	}
+	if _, err := os.Stat(backupPath); err != nil {
+		t.Fatalf("pre-write backup should be retained for audit: %v", err)
+	}
+}
