@@ -55,9 +55,15 @@ func main() {
 	assetDir := os.Getenv("ROUTEWEAVER_XRAY_ASSET_DIR")
 	if assetDir == "" { fmt.Fprintln(os.Stderr, "ROUTEWEAVER_XRAY_ASSET_DIR is required"); os.Exit(1) }
 	if err := os.MkdirAll(assetDir, 0o755); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
-	if err := os.WriteFile(filepath.Join(assetDir, "geosite.dat"), assets.GeoSite, 0o644); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
-	if err := os.WriteFile(filepath.Join(assetDir, "geoip.dat"), assets.GeoIP, 0o644); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
-	fragment, err := xray.GenerateRouting(policy, data)
+	geoSiteAlias := geodata.ResourceAlias(assets.GeoSite)
+	geoIPAlias := geodata.ResourceAlias(assets.GeoIP)
+	geoSiteName, err := geodata.ResourceFileName("geosite", geoSiteAlias)
+	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+	geoIPName, err := geodata.ResourceFileName("geoip", geoIPAlias)
+	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+	if err := os.WriteFile(filepath.Join(assetDir, geoSiteName), assets.GeoSite, 0o644); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+	if err := os.WriteFile(filepath.Join(assetDir, geoIPName), assets.GeoIP, 0o644); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+	fragment, err := xray.GenerateRoutingWithAliases(policy, data, geoSiteAlias, geoIPAlias)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
