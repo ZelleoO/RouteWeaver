@@ -287,7 +287,7 @@ routeweaver route-test-3xui https://panel.example.com/<panel-path> ip 203.0.113.
 
 **Run #19 — success**
 
-Workflow [3x-ui isolated E2E](https://github.com/ZelleoO/RouteWeaver/actions/runs/48316224916) собрал настоящий 3x-ui 3.12.0 из закреплённого commit 03f9c1da16edaa772e1687cc0e76859e6a373a80, запустил его с отдельной SQLite БД, временным TLS-сертификатом и API token, затем применил RouteWeaver preview к disposable panel. Xray-core 26.11.9 был загружен с проверкой SHA-256.
+Workflow [3x-ui isolated E2E](https://github.com/ZelleoO/RouteWeaver/actions/runs/48316224916) собрал настоящий 3x-ui 3.12.0 из закреплённого commit 03f9c1da16edaa772e1687cc0e76859e6a373a80, запустил его с отдельной SQLite БД, временным TLS-сертификатом и API token, затем применил RouteWeaver preview к disposable panel. Xray-core 26.11.9 был загружен с проверкой SHA-256. Workflow запускается на push в `release/v1.0.0-prep` и на PR, направленных в `main` или `release/v1.0.0-prep`, чтобы release-prep интеграционные PR также получали real-panel E2E.
 
 Подтверждено на реальной панели:
 - чтение Xray template через фактический controller response envelope (внешний obj — JSON string, внутренний xraySetting — JSON RawMessage);

@@ -91,7 +91,15 @@ func ApplyWithRouteAssertions(ctx context.Context, client *Client, desired Templ
 			return result, fmt.Errorf("update outcome is uncertain and panel state cannot be read; backup retained at %s: %w", absoluteBackup, readErr)
 		}
 		if observed == "original" {
-			return result, fmt.Errorf("3x-ui did not confirm the update; original config remains stored; backup retained at %s: %w", absoluteBackup, err)
+			if healthErr := waitForRuntimeState(ctx, client, initialState); healthErr != nil {
+				return result, rollback(ctx, client, before, initialState, absoluteBackup, "3x-ui update API failed before the template changed and Xray runtime health is not restored", baseline)
+			}
+			if len(baseline) > 0 {
+				if routeErr := VerifyRouteBaseline(ctx, client, baseline); routeErr != nil {
+					return result, rollback(ctx, client, before, initialState, absoluteBackup, "3x-ui update API failed before the template changed and the active route baseline changed: "+routeErr.Error(), baseline)
+				}
+			}
+			return result, fmt.Errorf("3x-ui did not confirm the update; original config remains stored and runtime/route state verified; backup retained at %s: %w", absoluteBackup, err)
 		}
 		// Even if the target template is visible, a failed API response may
 		// mean the panel could not restart/reconcile Xray. Prefer restoring

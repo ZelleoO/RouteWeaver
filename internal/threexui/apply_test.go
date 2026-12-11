@@ -136,6 +136,53 @@ func TestApplyRollsBackWhenUpdateResponseIsUncertain(t *testing.T) {
 }
 
 
+func TestApplyRestoresRuntimeWhenUpdateFailsBeforeSavingTemplate(t *testing.T) {
+	original := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}}`
+	desired := `{"outbounds":[{"tag":"direct"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"direct","domain":["domain:failed-before-save.example"]}]}}`
+	current := original
+	runtimeState := "running"
+	updateCalls := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer apply-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "obj": map[string]any{"xraySetting": json.RawMessage(current), "outboundTestUrl": "https://check.example/"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/panel/api/server/status":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "obj": map[string]any{"xray": map[string]any{"state": runtimeState}}})
+		case r.Method == http.MethodPost && r.URL.Path == "/panel/api/xray/update":
+			if err := r.ParseForm(); err != nil { http.Error(w, "bad form", http.StatusBadRequest); return }
+			updateCalls++
+			if updateCalls == 1 {
+				// The panel rejects the write before changing the template, but
+				// leaves Xray unhealthy. Apply must restore/verify runtime state.
+				runtimeState = "error"
+				http.Error(w, "panel restart failed", http.StatusBadGateway)
+				return
+			}
+			current = r.Form.Get("xraySetting")
+			runtimeState = "running"
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	client, err := NewClient(server.URL, "apply-token", server.Client())
+	if err != nil { t.Fatal(err) }
+	backupPath := filepath.Join(t.TempDir(), "backup.json")
+	_, err = Apply(context.Background(), client, Template{RawConfig: []byte(desired)}, backupPath)
+	if err == nil || !strings.Contains(err.Error(), "original template and runtime state verified") {
+		t.Fatalf("expected runtime recovery after a failed pre-save API update, got %v", err)
+	}
+	if current != original { t.Fatal("original template was not preserved") }
+	if runtimeState != "running" { t.Fatalf("runtime state = %q, want running", runtimeState) }
+	if updateCalls != 2 { t.Fatalf("update calls = %d, want initial failed write plus verified restore", updateCalls) }
+	if _, err := os.Stat(backupPath); err != nil { t.Fatalf("backup missing after recovery: %v", err) }
+}
+
 func TestApplyWithRouteAssertionsVerifiesActiveRouter(t *testing.T) {
 	original := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"}]}}`
 	desired := `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"vpn","domain":["domain:vpn.example"]}]}}`
