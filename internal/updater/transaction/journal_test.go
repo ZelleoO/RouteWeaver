@@ -164,6 +164,17 @@ func TestLegacyRollbackRejectsHelperRestoreIntent(t *testing.T) {
 	}
 }
 
+func TestJournalRejectsHelperRemovalIntentForPairedRollback(t *testing.T) {
+	j := validJournal(t)
+	j.Action = ActionRollback
+	j.Phase = PhaseFailedPairDurable
+	j.SHA256.HelperWorker = j.SHA256.HelperPrevious
+	j.PendingOperation = "remove_helper"
+	if err := j.Validate(); err == nil {
+		t.Fatal("remove_helper must be rejected when rollback restores a paired helper")
+	}
+}
+
 func TestJournalRejectsHelperRemovalIntentOutsideFailedPairPhase(t *testing.T) {
 	j := validJournal(t)
 	j.Action = ActionRollback
