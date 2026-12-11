@@ -52,16 +52,28 @@ func main() {
 		fmt.Printf("OK: policy configuration %s is valid.\n", path)
 	case "validate-sources":
 		path := "config/sources.example.yaml"
+		publicationMode := false
 		if len(os.Args) == 3 {
 			path = os.Args[2]
+		} else if len(os.Args) == 4 && os.Args[2] == "--publication" {
+			publicationMode = true
+			path = os.Args[3]
 		} else if len(os.Args) > 3 {
 			usage()
 			os.Exit(2)
 		}
-		if _, err := config.LoadSourceFile(path); err != nil {
+		registry, err := config.LoadSourceFile(path)
+		if err != nil {
 			fail(err)
 		}
-		fmt.Printf("OK: source registry %s is valid.\n", path)
+		if publicationMode {
+			if err := registry.ValidateForPublication(); err != nil {
+				fail(err)
+			}
+			fmt.Printf("OK: source registry %s is valid for public redistribution.\n", path)
+		} else {
+			fmt.Printf("OK: source registry %s is valid for local use.\n", path)
+		}
 	case "fetch-source":
 		if len(os.Args) < 3 || len(os.Args) > 5 {
 			usage()
@@ -621,9 +633,14 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 		if state.Category != source.Category || state.Format != source.Format {
 			return fmt.Errorf("source %q cached state does not match configured category/format; fetch it again", source.ID)
 		}
-		var licenseEvidence *aggregate.LicenseEvidenceInfo
+		var licenseEvidence, localUseEvidence *aggregate.LicenseEvidenceInfo
 		if evidence := source.License.Evidence; evidence != nil {
 			licenseEvidence = &aggregate.LicenseEvidenceInfo{
+				Type: evidence.Type, URL: evidence.URL, Scope: evidence.Scope, ReviewedAt: evidence.ReviewedAt,
+			}
+		}
+		if evidence := source.License.LocalUseEvidence; evidence != nil {
+			localUseEvidence = &aggregate.LicenseEvidenceInfo{
 				Type: evidence.Type, URL: evidence.URL, Scope: evidence.Scope, ReviewedAt: evidence.ReviewedAt,
 			}
 		}
@@ -631,7 +648,8 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 			SourceID: source.ID, Category: source.Category, Format: state.Format,
 			URL: source.URL, UpdatedAt: state.UpdatedAt.UTC().Format(time.RFC3339),
 			RawSHA256: state.RawSHA256, LicenseName: source.License.Name,
-			LicenseURL: source.License.URL, LicenseEvidence: licenseEvidence, Attribution: source.License.Attribution,
+			LicenseURL: source.License.URL, LocalUseAllowed: source.License.LocalUseAllowed,
+			LocalUseEvidence: localUseEvidence, LicenseEvidence: licenseEvidence, Attribution: source.License.Attribution,
 			AttributionRequired: source.License.AttributionRequired,
 			RedistributionAllowed: source.License.RedistributionAllowed,
 			CommercialUseAllowed: source.License.CommercialUseAllowed,
@@ -860,7 +878,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "Usage:")
 	fmt.Fprintln(os.Stderr, "  routeweaver version")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-config [path]")
-	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [path]")
+	fmt.Fprintln(os.Stderr, "  routeweaver validate-sources [--publication] [path]")
 	fmt.Fprintln(os.Stderr, "  routeweaver fetch-source <source-id> [sources.yaml] [data-root]")
 	fmt.Fprintln(os.Stderr, "  routeweaver build [sources.yaml] [data-root] [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver update [sources.yaml] [data-root] [policy.yaml]")
