@@ -240,8 +240,7 @@ func validateTransactionDirectory(path string) error {
 
 func validateTransactionFiles(j transaction.Journal, journalPath string) error {
 	manifestPath := j.Paths.CLIBackup + ".manifest.json"
-	manifestRequired := !(j.Action == transaction.ActionRollback && j.Phase == transaction.PhaseRollbackCommitted)
-	if err := validateRollbackManifestForJournal(manifestPath, j, manifestRequired); err != nil {
+	if err := ensureRollbackManifestForJournal(manifestPath, j); err != nil {
 		return fmt.Errorf("validate durable rollback manifest: %w", err)
 	}
 	self, err := os.Executable()
@@ -331,6 +330,35 @@ func validateTransactionFiles(j transaction.Journal, journalPath string) error {
 		}
 	}
 	return nil
+}
+
+func ensureRollbackManifestForJournal(path string, j transaction.Journal) error {
+	if _, err := os.Lstat(path); os.IsNotExist(err) {
+		// Backward compatibility: a CLI from the preceding paired-updater
+		// release can create a protocol-v2 journal without the manifest. The
+		// staged new helper may derive it from the already-validated journal,
+		// but only before the first destructive operation.
+		if j.Action != transaction.ActionInstall || j.Phase != transaction.PhasePrepared {
+			return errors.New("required rollback manifest is missing outside a new prepared install")
+		}
+		manifest := transaction.RollbackManifest{
+			SchemaVersion: transaction.RollbackManifestSchemaVersion,
+			TransactionID: j.TransactionID,
+			PreviousCLISHA256: j.SHA256.CLIPrevious,
+			PreviousHelperSHA256: j.SHA256.HelperPrevious,
+			InstalledCLISHA256: j.SHA256.CLINew,
+			InstalledHelperSHA256: j.SHA256.HelperNew,
+		}
+		data, err := transaction.EncodeRollbackManifest(manifest)
+		if err != nil { return err }
+		if err := writeExclusiveFile(path, data); err != nil {
+			return fmt.Errorf("create rollback manifest for a legacy CLI handoff: %w", err)
+		}
+	} else if err != nil {
+		return err
+	}
+	required := !(j.Action == transaction.ActionRollback && j.Phase == transaction.PhaseRollbackCommitted)
+	return validateRollbackManifestForJournal(path, j, required)
 }
 
 func validateRollbackManifestForJournal(path string, j transaction.Journal, required bool) error {

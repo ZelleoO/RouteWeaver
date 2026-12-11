@@ -557,7 +557,17 @@ func legacyRollbackFixture(t *testing.T, phase transaction.Phase, pending string
 	return j, journalPath
 }
 
-func TestValidateRollbackManifestForJournalBindsBothPreviousAndInstalledImages(t *testing.T) {
+func TestEnsureRollbackManifestCreatesForLegacyCLIProtocolV2Handoff(t *testing.T) {
+	j, _ := transactionFixture(t, transaction.ActionInstall, transaction.PhasePrepared)
+	path := j.Paths.CLIBackup + ".manifest.json"
+	if err := ensureRollbackManifestForJournal(path, j); err != nil { t.Fatalf("legacy CLI prepared journal should receive a manifest: %v", err) }
+	if err := validateRollbackManifestForJournal(path, j, true); err != nil { t.Fatalf("created manifest does not match journal: %v", err) }
+	j.Phase = transaction.PhaseBackupsDurable
+	if err := os.Remove(path); err != nil { t.Fatal(err) }
+	if err := ensureRollbackManifestForJournal(path, j); err == nil { t.Fatal("missing manifest after the prepared phase must fail closed") }
+}
+
+func TestEnsureRollbackManifestCreatesForLegacyCLIProtocolV2Handoff(t *testing.T) {
 	j, _ := transactionFixture(t, transaction.ActionInstall, transaction.PhasePrepared)
 	manifest := transaction.RollbackManifest{SchemaVersion: transaction.RollbackManifestSchemaVersion, TransactionID: j.TransactionID, PreviousCLISHA256: j.SHA256.CLIPrevious, PreviousHelperSHA256: j.SHA256.HelperPrevious, InstalledCLISHA256: j.SHA256.CLINew, InstalledHelperSHA256: j.SHA256.HelperNew}
 	data, err := transaction.EncodeRollbackManifest(manifest)

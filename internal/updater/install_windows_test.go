@@ -161,6 +161,27 @@ func TestScheduleWindowsRollbackRejectsModifiedPreviousCLIBinary(t *testing.T) {
 	if err := scheduleWindowsRollback(executable); err == nil || !strings.Contains(err.Error(), "does not match its durable rollback manifest") { t.Fatalf("tampered backup must fail closed, got %v", err) }
 }
 
+func TestScheduleWindowsRollbackRejectsModifiedPreviousHelperBinary(t *testing.T) {
+	dir := t.TempDir()
+	executable := filepath.Join(dir, "routeweaver.exe")
+	if err := os.WriteFile(executable, []byte("current-cli"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(executable+".previous", []byte("previous-cli"), 0o600); err != nil { t.Fatal(err) }
+	helperTarget := filepath.Join(dir, windowsHelperName)
+	if err := os.WriteFile(helperTarget, []byte("current-helper"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(helperTarget+".previous", []byte("modified-previous-helper"), 0o600); err != nil { t.Fatal(err) }
+	manifest := transaction.RollbackManifest{
+		SchemaVersion: transaction.RollbackManifestSchemaVersion, TransactionID: strings.Repeat("a", 32),
+		PreviousCLISHA256: digestBytes([]byte("previous-cli")), PreviousHelperSHA256: digestBytes([]byte("expected-previous-helper")),
+		InstalledCLISHA256: digestBytes([]byte("current-cli")), InstalledHelperSHA256: digestBytes([]byte("current-helper")),
+	}
+	data, err := transaction.EncodeRollbackManifest(manifest)
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(executable+".previous"+windowsRollbackManifestSuffix, data, 0o600); err != nil { t.Fatal(err) }
+	if err := scheduleWindowsRollback(executable); err == nil || !strings.Contains(err.Error(), "does not match its durable rollback manifest") {
+		t.Fatalf("tampered helper backup must fail closed, got %v", err)
+	}
+}
+
 func TestScheduleWindowsRollbackRequiresManifest(t *testing.T) {
 	dir := t.TempDir()
 	executable := filepath.Join(dir, "routeweaver.exe")
