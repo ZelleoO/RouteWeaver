@@ -2,7 +2,7 @@ name: 3x-ui isolated E2E
 
 on:
   push:
-    branches: [release/v1.0.0-prep, feature/paired-updater-v2-integration]
+    branches: [release/v1.0.0-prep]
     paths:
       - "cmd/routeweaver/**"
       - "internal/**"
