@@ -418,6 +418,15 @@ func acquireWindowsLaunchLock(path string) (*windowsLaunchLock, error) {
 	if err != nil {
 		return nil, err
 	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		_ = file.Close()
+		return nil, fmt.Errorf("updater launch lock is not a regular file")
+	}
 	if err := rejectWindowsReparsePoint(path); err != nil {
 		_ = file.Close()
 		return nil, err
