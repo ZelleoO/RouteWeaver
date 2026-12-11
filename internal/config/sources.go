@@ -57,6 +57,8 @@ type SourceSignature struct {
 type SourceLicense struct {
 	Name                  string                 `yaml:"name"`
 	URL                   string                 `yaml:"url"`
+	LocalUseAllowed       bool                   `yaml:"local_use_allowed"`
+	LocalUseEvidence      *SourceLicenseEvidence `yaml:"local_use_evidence"`
 	RedistributionAllowed bool                   `yaml:"redistribution_allowed"`
 	CommercialUseAllowed  *bool                  `yaml:"commercial_use_allowed"`
 	ShareAlike            *bool                  `yaml:"share_alike"`
@@ -241,19 +243,38 @@ func (f SourceFile) Validate() error {
 			}
 		}
 		if source.Enabled && !source.License.RedistributionAllowed {
-			return fmt.Errorf("%s: enabled source must explicitly allow redistribution", prefix)
+			if !source.License.LocalUseAllowed {
+				return fmt.Errorf("%s: enabled local-only source must explicitly allow local use", prefix)
+			}
+			evidence := source.License.LocalUseEvidence
+			if evidence == nil {
+				return fmt.Errorf("%s: local_use_allowed requires local_use_evidence", prefix)
+			}
+			if evidence.Type != "explicit-data-license" && evidence.Type != "written-permission" && evidence.Type != "public-domain" && evidence.Type != "government-open-data" {
+				return fmt.Errorf("%s: local_use_evidence.type must identify explicit-data-license, written-permission, public-domain or government-open-data", prefix)
+			}
+			if evidence.Scope != "feed-data-local-use" {
+				return fmt.Errorf("%s: local_use_evidence.scope must be feed-data-local-use", prefix)
+			}
+			evidenceURL, err := url.ParseRequestURI(evidence.URL)
+			if err != nil || evidenceURL.Scheme != "https" || evidenceURL.Hostname() == "" || evidenceURL.User != nil || evidenceURL.Fragment != "" || hasSensitiveURLQuery(evidenceURL) {
+				return fmt.Errorf("%s: local_use_evidence.url must be a valid HTTPS URL without credentials or fragments", prefix)
+			}
+			if _, err := time.Parse("2006-01-02", evidence.ReviewedAt); err != nil {
+				return fmt.Errorf("%s: local_use_evidence.reviewed_at must use YYYY-MM-DD", prefix)
+			}
 		}
-		if source.Enabled && source.License.CommercialUseAllowed == nil {
-			return fmt.Errorf("%s: enabled source must explicitly declare commercial_use_allowed", prefix)
+		if source.Enabled && source.License.RedistributionAllowed && source.License.CommercialUseAllowed == nil {
+			return fmt.Errorf("%s: enabled redistributable source must explicitly declare commercial_use_allowed", prefix)
 		}
-		if source.Enabled && !*source.License.CommercialUseAllowed {
-			return fmt.Errorf("%s: v1 public routing-data sources must allow commercial reuse", prefix)
+		if source.Enabled && source.License.RedistributionAllowed && !*source.License.CommercialUseAllowed {
+			return fmt.Errorf("%s: public routing-data sources must allow commercial reuse", prefix)
 		}
-		if source.Enabled && source.License.ShareAlike == nil {
-			return fmt.Errorf("%s: enabled source must explicitly declare share_alike", prefix)
+		if source.Enabled && source.License.RedistributionAllowed && source.License.ShareAlike == nil {
+			return fmt.Errorf("%s: enabled redistributable source must explicitly declare share_alike", prefix)
 		}
-		if source.Enabled && *source.License.ShareAlike {
-			return fmt.Errorf("%s: v1 public routing-data sources must not impose share-alike obligations", prefix)
+		if source.Enabled && source.License.RedistributionAllowed && *source.License.ShareAlike {
+			return fmt.Errorf("%s: public routing-data sources must not impose share-alike obligations", prefix)
 		}
 		if source.Enabled && source.License.AttributionRequired && strings.TrimSpace(source.License.Attribution) == "" {
 			return fmt.Errorf("%s: enabled source requires an attribution statement", prefix)
