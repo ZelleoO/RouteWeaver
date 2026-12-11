@@ -103,8 +103,17 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Attestation verification failed for $($pair.Asset)" }
           }
       - name: Run real published Windows install and rollback
+        id: published_acceptance
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ./scripts/test_windows_published_updater.ps1 -Repository $env:GITHUB_REPOSITORY -OldVersion "v1.0.0-rc.2" -TargetVersion "v1.0.0-rc.4" -OldArchive "previous/routeweaver-v1.0.0-rc.2-windows-amd64.zip" -TargetArchive "current/routeweaver-v1.0.0-rc.4-windows-amd64.zip" -HarnessPath "$env:TEMP/routeweaver-updater-acceptance.exe"
+      - name: Upload published updater failure diagnostics
+        if: failure() && steps.published_acceptance.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-published-updater-diagnostics-${{ github.run_id }}
+          path: ${{ env.ROUTEWEAVER_ACCEPTANCE_WORKSPACE }}
+          if-no-files-found: ignore
+          retention-days: 7
