@@ -1,6 +1,6 @@
 # Windows update-helper self-update design
 
-Status: engineering design; implementation is not yet complete or accepted.
+Status: implemented on the integration branch and covered by native Windows CI; independent review and clean-machine Windows acceptance remain open. Not production-approved.
 
 ## Problem
 
