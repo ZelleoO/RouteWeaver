@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -23,8 +24,13 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	if err := updater.InstallRelease(ctx, os.Args[1], os.Args[2], os.Args[3], os.Args[4], runtime.GOOS, runtime.GOARCH, nil); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	err := updater.InstallRelease(ctx, os.Args[1], os.Args[2], os.Args[3], os.Args[4], runtime.GOOS, runtime.GOARCH, nil)
+	if !errors.Is(err, updater.ErrUpdateScheduled) {
+		if err == nil {
+			fmt.Fprintln(os.Stderr, "Windows updater returned without scheduling the paired transaction")
+		} else {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		os.Exit(1)
 	}
 	fmt.Printf("Windows update transaction scheduled: %s -> %s\n", os.Args[3], os.Args[2])
