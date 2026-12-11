@@ -144,6 +144,9 @@ func writeBackup(path string, backup Backup) (string, error) {
 	if err := validateBackupDirectoryChain(parent); err != nil {
 		return "", fmt.Errorf("backup parent must be an existing real directory: %w", err)
 	}
+	if err := validateBackupDirectoryACL(parent); err != nil {
+		return "", fmt.Errorf("backup parent directory must have a protected owner/SYSTEM/Administrators DACL: %w", err)
+	}
 	data, err := json.MarshalIndent(backup, "", "  ")
 	if err != nil { return "", errors.New("cannot encode Xray backup") }
 	data = append(data, '\n')
