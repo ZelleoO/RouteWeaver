@@ -46,7 +46,7 @@ func TestEncodeProducesXrayGeoSiteAndGeoIPWireFormat(t *testing.T) {
 	}
 	if !foundDomain { t.Fatal("GeoSite domain entry missing") }
 	ipList := fields(t, got.GeoIP)
-	if len(ipList[1]) != 3 { t.Fatalf("GeoIPList entries = %d, want 3 including the always-present private category", len(ipList[1])) }
+	if len(ipList[1]) != 4 { t.Fatalf("GeoIPList entries = %d, want 4 including PRIVATE and ROUTEWEAVER_PRIVATE categories", len(ipList[1])) }
 	for _, raw := range ipList[1] {
 		entry := fields(t, raw)
 		for _, rawCIDR := range entry[2] {
@@ -73,10 +73,17 @@ func TestEncodeWithPrivateIncludesEffectiveProtectedRanges(t *testing.T) {
 	})
 	if err != nil { t.Fatal(err) }
 	list := fields(t, got.GeoIP)
-	if len(list[1]) != 1 { t.Fatalf("GeoIP entries = %d, want one private entry", len(list[1])) }
-	entry := fields(t, list[1][0])
-	if string(entry[1][0]) != "ROUTEWEAVER_PRIVATE" { t.Fatalf("private code = %q", entry[1][0]) }
-	if len(entry[2]) != 13 { t.Fatalf("private CIDRs = %d, want 13 standard unique prefixes", len(entry[2])) }
+	if len(list[1]) != 2 { t.Fatalf("GeoIP entries = %d, want PRIVATE and ROUTEWEAVER_PRIVATE", len(list[1])) }
+	entries := map[string]map[uint64][][]byte{}
+	for _, raw := range list[1] {
+		entry := fields(t, raw)
+		entries[string(entry[1][0])] = entry
+	}
+	for _, code := range []string{"PRIVATE", "ROUTEWEAVER_PRIVATE"} {
+		entry, ok := entries[code]
+		if !ok { t.Fatalf("GeoIP code %q missing", code) }
+		if len(entry[2]) != 13 { t.Fatalf("%s CIDRs = %d, want 13 standard unique prefixes", code, len(entry[2])) }
+	}
 }
 
 func TestEncodeWithPrivateRejectsInvalidMappedPrefix(t *testing.T) {
