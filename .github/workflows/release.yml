@@ -250,7 +250,7 @@ jobs:
         run: |
           set -euo pipefail
           for asset in dist/*; do
-            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY"
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
           done
 
       - name: Publish release
