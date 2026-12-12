@@ -6,6 +6,7 @@ policy:
     vpn: "vpn" # Replace with the administrator's actual outbound tag.
     block: "block"
   default_action: "direct"
+  private_action: "direct" # Client split-tunnel default; server-side proxy deployments should use BLOCK.
   precedence:
     - category: "blocked"
       action: "block"
