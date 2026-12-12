@@ -37,11 +37,25 @@ if ! dpkg --compare-versions "$gh_version" ge 2.67.0; then
   echo "GitHub CLI >= 2.67.0 is required; found $gh_version" >&2
   exit 1
 fi
-```
-
-Then download the helper for the host architecture, verify its attestation against this exact repository and release workflow, and run it:
-
 ```bash
+set -euo pipefail
+if ! command -v wget >/dev/null 2>&1; then
+  sudo apt-get update
+  sudo apt-get install -y wget
+fi
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+wget -qO "$tmp/githubcli-archive-keyring.gpg" https://cli.github.com/packages/githubcli-archive-keyring.gpg
+echo "6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b  $tmp/githubcli-archive-keyring.gpg" | sha256sum --check
+sudo install -D -m 0644 "$tmp/githubcli-archive-keyring.gpg" /etc/apt/keyrings/githubcli-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
+sudo apt-get update
+sudo apt-get install -y gh
+gh_version="$(gh version | awk 'NR == 1 {print $3}')"
+if ! dpkg --compare-versions "$gh_version" ge 2.67.0; then
+  echo "GitHub CLI >= 2.67.0 is required; found $gh_version" >&2
+  exit 1
+fi
 arch="$(dpkg --print-architecture)"
 case "$arch" in
   amd64|arm64) ;;
@@ -52,7 +66,6 @@ gh release download --repo ZelleoO/RouteWeaver --pattern "$asset" --dir "$tmp"
 gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver --signer-workflow ZelleoO/RouteWeaver/.github/workflows/release.yml
 sudo "$tmp/$asset" bootstrap
 ```
-
 This sequence uses the latest stable GitHub Release, not an RC prerelease. The GitHub CLI verifies the installer artifact's published provenance before it is executed. The installer then independently verifies the selected RouteWeaver CLI archive's checksum and GitHub provenance before installing it. Do not remove either verification step or replace it with a checksum downloaded from the same unverified source.
 
 ## Development check
