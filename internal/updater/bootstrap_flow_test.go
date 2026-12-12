@@ -1,3 +1,7 @@
+//go:build !windows
+
+// The first-install bootstrap is Linux-only and uses Unix directory fsync
+// semantics; keep its filesystem integration tests on Unix runners.
 package updater
 
 import (
