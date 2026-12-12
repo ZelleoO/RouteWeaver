@@ -26,7 +26,7 @@ This is a real policy conflict, not a cosmetic template issue:
 - Preserve BitTorrent blocking unless the operator explicitly changes that policy; it now remains ahead of generated RouteWeaver rules.
 - Do not silently remove or reorder existing rules.
 - Keep the existing private-IP routing BLOCK rule in its original position. Resolve the separate outbound-level `finalRules` conflict before preview/apply; do not silently delete it.
-- If the live template still contains these rules, the current adapter is not yet ready for production apply. Implement an explicit, reviewed migration/merge contract and tests first.
+- Existing routing-rule preservation is now implemented and covered by tests. If the live template still contains the stock outbound-level `settings.finalRules` block for `geoip:private`, the adapter remains fail-closed and is not ready for production apply. Resolve that separate policy conflict explicitly before any live deployment.
 
 ## 1. Read-only reconnaissance
 
