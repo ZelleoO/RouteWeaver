@@ -56,20 +56,21 @@ jobs:
         run: |
           set -euo pipefail
           asset="routeweaver-${TAG}-${GOOS}-${GOARCH}.${ARCHIVE}"
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${TAG}"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --pattern SHA256SUMS
           test -s "$asset"
           test -s SHA256SUMS
           line="$(awk -v asset="$asset" '$2 == asset { print; count++ } END { if (count != 1) exit 1 }' SHA256SUMS)"
           printf '%s\n' "$line" | sha256sum --check -
-          gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
-          gh attestation verify SHA256SUMS --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" --cert-identity "$identity"
+          gh attestation verify SHA256SUMS --repo "$GITHUB_REPOSITORY" --cert-identity "$identity"
           if [ "$GOOS" = "linux" ]; then
             installer="routeweaver-installer-linux-$GOARCH"
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$installer"
             test -s "$installer"
             installer_line="$(awk -v asset="$installer" '$2 == asset { print; count++ } END { if (count != 1) exit 1 }' SHA256SUMS)"
             printf '%s\n' "$installer_line" | sha256sum --check -
-            gh attestation verify "$installer" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+            gh attestation verify "$installer" --repo "$GITHUB_REPOSITORY" --cert-identity "$identity"
             chmod 0755 "$installer"
           fi
       - name: Extract and execute published CLI
