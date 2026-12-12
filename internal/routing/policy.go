@@ -47,6 +47,14 @@ func StandardPrivateCIDRs() []string {
 	return append([]string(nil), standardPrivateCIDRs...)
 }
 
+var standardPrivatePrefixes = func() []netip.Prefix {
+	prefixes := make([]netip.Prefix, 0, len(standardPrivateCIDRs))
+	for _, raw := range standardPrivateCIDRs {
+		prefixes = append(prefixes, netip.MustParsePrefix(raw))
+	}
+	return prefixes
+}()
+
 type Policy struct {
 	PrivateAction       Action
 	BlockedDomains      []string
@@ -128,6 +136,9 @@ func (p Policy) DecideIP(addr netip.Addr) Decision {
 	addr = addr.Unmap()
 	if prefix, ok := firstContaining(p.BlockedPrefixes, addr); ok {
 		return Decision{Action: ActionBlock, Category: CategoryBlocked, Matched: prefix.String(), Reason: "user deny rule has highest priority"}
+	}
+	if prefix, ok := firstContaining(standardPrivatePrefixes, addr); ok {
+		return p.privateDecision(prefix.String())
 	}
 	if addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
 		return p.privateDecision(addr.String())
