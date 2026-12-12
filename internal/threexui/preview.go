@@ -56,11 +56,15 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 	if err := json.Unmarshal(generatedRouting, &fragment); err != nil { return Preview{}, errors.New("generated RouteWeaver routing fragment is invalid JSON") }
 	if len(fragment.Routing.Rules) == 0 { return Preview{}, errors.New("generated RouteWeaver routing fragment contains no rules") }
 	privateOutbound, hasPrivatePolicy := privateRuleOutbound(fragment.Routing.Rules)
-	if !hasPrivatePolicy {
-		return Preview{}, errors.New("generated routing is missing the complete private domain/IP protection rules")
+	privateBlockProfile := false
+	if hasPrivatePolicy {
+		protocol := outboundProtocol(currentOutbounds, privateOutbound)
+		if protocol != "freedom" && protocol != "blackhole" {
+			return Preview{}, fmt.Errorf("generated private policy references unsupported outbound protocol %q", protocol)
+		}
+		privateBlockProfile = protocol == "blackhole"
 	}
-	privateBlockProfile := outboundUsesBlackhole(currentOutbounds, privateOutbound)
-	if hasPrivateFinalBlockInOutbounds(currentOutbounds) && !privateBlockProfile {
+	if hasPrivateFinalBlockInOutbounds(currentOutbounds) && (!hasPrivatePolicy || !privateBlockProfile) {
 		return Preview{}, fmt.Errorf("existing outbound finalRules block geoip:private; generated private action uses non-BLOCK outbound %q", privateOutbound)
 	}
 	if len(fragment.DNS) > 0 && string(fragment.DNS) != "null" {
@@ -179,11 +183,15 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 		}
 	}
 	privateOutbound, hasPrivatePolicy := privateRuleOutbound(newRules[len(oldRules):])
-	if !hasPrivatePolicy {
-		return errors.New("preview is missing the complete private domain/IP protection rules")
+	privateBlockProfile := false
+	if hasPrivatePolicy {
+		protocol := outboundProtocol(outbounds, privateOutbound)
+		if protocol != "freedom" && protocol != "blackhole" {
+			return fmt.Errorf("preview private policy references unsupported outbound protocol %q", protocol)
+		}
+		privateBlockProfile = protocol == "blackhole"
 	}
-	privateBlockProfile := outboundUsesBlackhole(outbounds, privateOutbound)
-	if hasPrivateFinalBlockInOutbounds(outbounds) && !privateBlockProfile {
+	if hasPrivateFinalBlockInOutbounds(outbounds) && (!hasPrivatePolicy || !privateBlockProfile) {
 		return errors.New("existing outbound finalRules block geoip:private; preview must route private destinations through a verified BLOCK outbound")
 	}
 	if privateBlockProfile && !hasLeadingPrivateIPBlockRule(oldRules, outbounds) {
@@ -249,6 +257,17 @@ func privateRuleOutbound(rules []json.RawMessage) (string, bool) {
 		privateOutbound = rule.OutboundTag
 	}
 	return privateOutbound, foundDomain && foundIP
+}
+
+func outboundProtocol(outbounds []struct {
+	Tag string `json:"tag"`
+	Protocol string `json:"protocol"`
+	Settings json.RawMessage `json:"settings"`
+}, tag string) string {
+	for _, outbound := range outbounds {
+		if outbound.Tag == tag { return strings.ToLower(strings.TrimSpace(outbound.Protocol)) }
+	}
+	return ""
 }
 
 func outboundUsesBlackhole(outbounds []struct {
