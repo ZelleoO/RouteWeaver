@@ -1,0 +1,43 @@
+schema_version: "1.0"
+policy:
+  name: "server-ru-entry"
+  outbounds:
+    direct: "direct"
+    vpn: "vpn" # Replace with the administrator's actual outbound tag.
+    block: "block"
+  default_action: "direct"
+  private_action: "block" # Server-side proxy: prevent VPN clients from reaching the RU ENTRY host/LAN.
+  precedence:
+    - category: "blocked"
+      action: "block"
+      protected: true
+    - category: "private"
+      action: "block"
+      protected: true
+    - category: "force-vpn"
+      action: "vpn"
+    - category: "force-direct"
+      action: "direct"
+    - category: "blocked-domains"
+      action: "vpn"
+    - category: "blocked-ipv4"
+      action: "vpn"
+    - category: "blocked-ipv6"
+      action: "vpn"
+private_networks:
+  ipv4: ["0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4"]
+  ipv6: ["::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8"]
+
+# Optional Xray DNS policy. Uncomment only after reviewing your existing DNS block.
+# Xray internal DNS upstream traffic is routed through the selected outbound.
+# DNS fallback to the system resolver is disabled automatically (fail-closed).
+# Use IP-literal upstream addresses to avoid bootstrap DNS recursion.
+# Xray quic+local mode bypasses routing; routed DoQ is intentionally unsupported.
+# dns:
+#   route: "vpn"
+#   tag: "routeweaver-dns"
+#   query_strategy: "UseIP"
+#   replace_existing: false
+#   servers:
+#     - address: "https://1.1.1.1/dns-query"
+#       timeout_ms: 4000

@@ -21,7 +21,12 @@ func TestDiagnoseTemplateReportsAllCompatibilityBlockers(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	codes := map[string]bool{}
 	for _, finding := range findings { codes[finding.Code] = true }
-	for _, code := range []string{"OUTBOUND_TAG_DUPLICATE","PRIVATE_FINAL_BLOCK","DNS_QTYPE_ZERO_REWRITE","UNMANAGED_ROUTING_RULE","API_RULE_NOT_FIRST"} {
+		for _, finding := range findings {
+		if finding.Code == "PRIVATE_FINAL_BLOCK_PRESENT" && finding.Level != "WARNING" {
+			t.Errorf("private finalRules should be profile-dependent warning, got level %q", finding.Level)
+		}
+	}
+for _, code := range []string{"OUTBOUND_TAG_DUPLICATE","PRIVATE_FINAL_BLOCK_PRESENT","DNS_QTYPE_ZERO_REWRITE","UNMANAGED_ROUTING_RULE","API_RULE_NOT_FIRST"} {
 		if !codes[code] { t.Errorf("missing diagnostic %s: %#v", code, findings) }
 	}
 }

@@ -46,12 +46,17 @@ func TestEncodeProducesXrayGeoSiteAndGeoIPWireFormat(t *testing.T) {
 	}
 	if !foundDomain { t.Fatal("GeoSite domain entry missing") }
 	ipList := fields(t, got.GeoIP)
-	if len(ipList[1]) != 2 { t.Fatalf("GeoIPList entries = %d, want 2", len(ipList[1])) }
+	if len(ipList[1]) != 2 { t.Fatalf("GeoIPList entries = %d, want 2 aggregate categories", len(ipList[1])) }
 	for _, raw := range ipList[1] {
 		entry := fields(t, raw)
 		for _, rawCIDR := range entry[2] {
 			cidr := fields(t, rawCIDR)
-			if len(cidr[1]) != 1 || len(cidr[2]) != 1 { t.Fatalf("invalid CIDR protobuf: %+v", cidr) }; prefix, n := binary.Uvarint(cidr[2][0]); if n <= 0 || (len(cidr[1][0]) == 4 && prefix != 24) || (len(cidr[1][0]) == 16 && prefix != 32) { t.Fatalf("invalid CIDR prefix length: %+v", cidr) }
+			if len(cidr[1]) != 1 || len(cidr[2]) != 1 { t.Fatalf("invalid CIDR protobuf: %+v", cidr) }
+			addressBytes := len(cidr[1][0])
+			prefix, n := binary.Uvarint(cidr[2][0])
+			if n <= 0 || (addressBytes != 4 && addressBytes != 16) || prefix > uint64(addressBytes*8) {
+				t.Fatalf("invalid CIDR prefix length: %+v", cidr)
+			}
 		}
 	}
 }
@@ -68,10 +73,17 @@ func TestEncodeWithPrivateIncludesEffectiveProtectedRanges(t *testing.T) {
 	})
 	if err != nil { t.Fatal(err) }
 	list := fields(t, got.GeoIP)
-	if len(list[1]) != 1 { t.Fatalf("GeoIP entries = %d, want one private entry", len(list[1])) }
-	entry := fields(t, list[1][0])
-	if string(entry[1][0]) != "ROUTEWEAVER_PRIVATE" { t.Fatalf("private code = %q", entry[1][0]) }
-	if len(entry[2]) != 2 { t.Fatalf("private CIDRs = %d, want 2 unique masked prefixes", len(entry[2])) }
+	if len(list[1]) != 2 { t.Fatalf("GeoIP entries = %d, want PRIVATE and ROUTEWEAVER_PRIVATE", len(list[1])) }
+	entries := map[string]map[uint64][][]byte{}
+	for _, raw := range list[1] {
+		entry := fields(t, raw)
+		entries[string(entry[1][0])] = entry
+	}
+	for _, code := range []string{"PRIVATE", "ROUTEWEAVER_PRIVATE"} {
+		entry, ok := entries[code]
+		if !ok { t.Fatalf("GeoIP code %q missing", code) }
+		if len(entry[2]) != 13 { t.Fatalf("%s CIDRs = %d, want 13 standard unique prefixes", code, len(entry[2])) }
+	}
 }
 
 func TestEncodeWithPrivateRejectsInvalidMappedPrefix(t *testing.T) {

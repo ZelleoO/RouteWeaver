@@ -37,14 +37,14 @@ RouteWeaver управляет routing policy и жизненным циклом
 
 1. Системные и защитные правила.
 2. blocked → BLOCK.
-3. private → DIRECT.
+3. private → configured `policy.private_action` (`direct` by default for client split-tunnel; `block` for server-side proxy deployments).
 4. force-vpn → настроенный VPN outbound.
 5. force-direct → DIRECT.
 6. blocked-domains, blocked-ipv4, blocked-ipv6 → VPN outbound.
 7. Неизвестные назначения → DIRECT.
 
 - blocked — явный пользовательский запрет соединения, выше Force-правил.
-- private — локальные, частные и специальные назначения, которые не должны случайно уходить в VPN.
+- private — локальные, частные и специальные назначения; action is explicit per deployment: DIRECT for client LAN bypass or BLOCK for server-side proxy isolation.
 - Географические blocked-списки означают необходимость использовать VPN, а не BLOCK.
 - force-vpn выше force-direct.
 - Доменные правила совпадают с точным доменом и его поддоменами, но не с посторонними похожими именами.

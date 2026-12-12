@@ -20,6 +20,7 @@ type PolicySettings struct {
 	Name          string        `yaml:"name"`
 	Outbounds     Outbounds     `yaml:"outbounds"`
 	DefaultAction string        `yaml:"default_action"`
+	PrivateAction string        `yaml:"private_action,omitempty"`
 	Precedence    []Rule        `yaml:"precedence"`
 }
 
@@ -99,10 +100,20 @@ func (p PolicyFile) Validate() error {
 	if p.Policy.DefaultAction != "direct" {
 		return fmt.Errorf("policy.default_action must be direct in v1")
 	}
+	privateAction := p.Policy.PrivateAction
+	if privateAction == "" {
+		privateAction = "direct"
+	}
+	if privateAction != "direct" && privateAction != "block" {
+		return fmt.Errorf("policy.private_action must be direct or block")
+	}
 	if len(p.Policy.Precedence) != len(expectedPrecedence) {
 		return fmt.Errorf("policy.precedence must contain exactly %d v1 rules", len(expectedPrecedence))
 	}
 	for i, expected := range expectedPrecedence {
+		if expected.Category == "private" {
+			expected.Action = privateAction
+		}
 		actual := p.Policy.Precedence[i]
 		if actual.Category != expected.Category || actual.Action != expected.Action || actual.Protected != expected.Protected {
 			return fmt.Errorf("policy.precedence[%d] must be category=%q action=%q protected=%t", i, expected.Category, expected.Action, expected.Protected)

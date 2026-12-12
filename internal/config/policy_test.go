@@ -42,6 +42,21 @@ func TestDecodePolicy(t *testing.T) {
 	if len(got.Policy.Precedence) != 7 { t.Fatalf("unexpected precedence length: %d", len(got.Policy.Precedence)) }
 }
 
+func TestDecodePolicyAllowsPrivateBlockAction(t *testing.T) {
+	input := strings.Replace(validPolicy, "  default_action: \"direct\"\n", "  default_action: \"direct\"\n  private_action: \"block\"\n", 1)
+	input = strings.Replace(input, "category: \"private\"\n      action: \"direct\"", "category: \"private\"\n      action: \"block\"", 1)
+	got, err := DecodePolicy(strings.NewReader(input))
+	if err != nil { t.Fatalf("valid server-side private BLOCK policy rejected: %v", err) }
+	if got.Policy.PrivateAction != "block" { t.Fatalf("private_action = %q, want block", got.Policy.PrivateAction) }
+}
+
+func TestDecodePolicyRejectsInvalidPrivateAction(t *testing.T) {
+	input := strings.Replace(validPolicy, "  default_action: \"direct\"\n", "  default_action: \"direct\"\n  private_action: \"vpn\"\n", 1)
+	if _, err := DecodePolicy(strings.NewReader(input)); err == nil || !strings.Contains(err.Error(), "private_action") {
+		t.Fatalf("expected invalid private_action rejection, got %v", err)
+	}
+}
+
 func TestDecodePolicyRejectsUnknownField(t *testing.T) {
 	input := strings.Replace(validPolicy, "name: \"default\"", "name: \"default\"\n  typo_field: true", 1)
 	if _, err := DecodePolicy(strings.NewReader(input)); err == nil { t.Fatal("expected unknown field error") }

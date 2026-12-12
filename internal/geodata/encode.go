@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
+	"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
 
 // Artifacts contains Xray-core-compatible protobuf GeoSiteList and GeoIPList assets.
@@ -26,13 +27,17 @@ var categories = []category{
 // Encode serializes deterministic GeoSiteList and GeoIPList protobuf assets.
 // The wire schema is pinned to Xray-core common/geodata/geodat.proto.
 func Encode(result aggregate.Result) (Artifacts, error) {
-	return EncodeWithPrivate(result, nil)
+	return encode(result, nil, false)
 }
 
 // EncodeWithPrivate adds the effective protected/private prefixes from the
 // routing policy to the ROUTEWEAVER_PRIVATE GeoIP entry. These ranges are
 // policy data, not external aggregate sources, so they are passed separately.
 func EncodeWithPrivate(result aggregate.Result, privatePrefixes []netip.Prefix) (Artifacts, error) {
+	return encode(result, privatePrefixes, true)
+}
+
+func encode(result aggregate.Result, privatePrefixes []netip.Prefix, includePrivate bool) (Artifacts, error) {
 	if !result.CanPublish { return Artifacts{}, fmt.Errorf("cannot generate geodata from unresolved conflicts") }
 	var sites, ips []byte
 	for _, c := range categories {
@@ -65,17 +70,33 @@ func EncodeWithPrivate(result aggregate.Result, privatePrefixes []netip.Prefix) 
 			ips = appendBytes(ips, 1, entry)
 		}
  	}
-	private := make([]string, 0, len(privatePrefixes))
+	if includePrivate {
+		// Keep the RouteWeaver-owned GeoIP asset self-contained: it is not the
+		// stock Xray geoip.dat, so its private category must include the standard
+		// local and special-use ranges even when the operator adds no custom CIDRs.
+		standardPrivate := routing.StandardPrivateCIDRs()
+	private := append([]string(nil), standardPrivate...)
 	for _, prefix := range privatePrefixes {
 		if !prefix.IsValid() { return Artifacts{}, fmt.Errorf("invalid private prefix %q", prefix) }
 		if prefix.Addr().Is4In6() { return Artifacts{}, fmt.Errorf("IPv4-mapped IPv6 private prefix is not supported: %s", prefix) }
 		private = append(private, prefix.Masked().String())
 	}
-	if len(private) > 0 {
-		sort.Strings(private)
+	// The staged GeoIP file is RouteWeaver-owned rather than the stock Xray
+	// geoip.dat. Emit both the standard PRIVATE code (used by existing
+	// settings.finalRules such as geoip:private) and the extended RouteWeaver
+	// category (standard ranges plus operator-defined private CIDRs).
+	for _, group := range []struct {
+		code string
+		prefixes []string
+	}{
+		{code: "PRIVATE", prefixes: standardPrivate},
+		{code: "ROUTEWEAVER_PRIVATE", prefixes: private},
+	} {
+		prefixes := append([]string(nil), group.prefixes...)
+		sort.Strings(prefixes)
 		var entry []byte
-		entry = appendString(entry, 1, "ROUTEWEAVER_PRIVATE")
-		for _, raw := range unique(private) {
+		entry = appendString(entry, 1, group.code)
+		for _, raw := range unique(prefixes) {
 			prefix, err := netip.ParsePrefix(raw)
 			if err != nil { return Artifacts{}, fmt.Errorf("invalid private prefix %q: %w", raw, err) }
 			cidr := appendBytes(nil, 1, prefix.Addr().AsSlice())
@@ -83,6 +104,7 @@ func EncodeWithPrivate(result aggregate.Result, privatePrefixes []netip.Prefix) 
 			entry = appendBytes(entry, 2, cidr)
 		}
 		ips = appendBytes(ips, 1, entry)
+		}
 	}
 	return Artifacts{GeoSite: sites, GeoIP: ips}, nil
 }

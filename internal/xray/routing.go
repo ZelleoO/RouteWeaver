@@ -51,6 +51,17 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	if policy.Policy.DefaultAction != "direct" {
 		return nil, fmt.Errorf("v1 Xray generator requires DIRECT as the default action")
 	}
+	privateAction := strings.TrimSpace(policy.Policy.PrivateAction)
+	if privateAction == "" {
+		privateAction = "direct"
+	}
+	if privateAction != "direct" && privateAction != "block" {
+		return nil, fmt.Errorf("policy.private_action must be direct or block")
+	}
+	privateOutbound := direct
+	if privateAction == "block" {
+		privateOutbound = block
+	}
 
 	var rules []RoutingRule
 	var dnsConfig *DNSConfig
@@ -76,12 +87,16 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	appendGeoSite("rw-user-block-domains", block, "ROUTEWEAVER_BLOCKED", data.Domains["blocked"])
 	appendGeoIP("rw-user-block-ip", block, "ROUTEWEAVER_BLOCKED", data.Prefixes["blocked"])
 
-	// 2. Local/private domains remain inline; private IP ranges are in GeoIP.
+	// 2. Local/private domains and IP networks are inline so this protection
+	// remains available even when a build has no GeoIP source data.
 	rules = append(rules, RoutingRule{
-		RuleTag: "rw-private-domains", Domain: routing.PrivateDomainPatterns(), OutboundTag: direct,
+		RuleTag: "rw-private-domains", Domain: routing.PrivateDomainPatterns(), OutboundTag: privateOutbound,
 	})
-	privateIPs := append(append([]string{}, policy.Private.IPv4...), policy.Private.IPv6...)
-	appendGeoIP("rw-private-ip", direct, "ROUTEWEAVER_PRIVATE", privateIPs)
+	privateIPs := append(routing.StandardPrivateCIDRs(), policy.Private.IPv4...)
+	privateIPs = append(privateIPs, policy.Private.IPv6...)
+	rules = append(rules, RoutingRule{
+		RuleTag: "rw-private-ip", IP: uniqueSorted(privateIPs), OutboundTag: privateOutbound,
+	})
 
 	// 3-4. Explicit administrator overrides.
 	appendGeoSite("rw-force-vpn-domains", vpn, "ROUTEWEAVER_FORCE_VPN", data.Domains["force-vpn"])

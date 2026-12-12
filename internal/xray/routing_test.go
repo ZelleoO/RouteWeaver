@@ -75,12 +75,59 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 	}
 	if rules[0].Domain[0] != "geosite:ROUTEWEAVER_BLOCKED" { t.Fatalf("GeoSite selector missing: %+v", rules[0]) }
 	if rules[1].IP[0] != "geoip:ROUTEWEAVER_BLOCKED" { t.Fatalf("GeoIP selector missing: %+v", rules[1]) }
-	if rules[3].IP[0] != "geoip:ROUTEWEAVER_PRIVATE" { t.Fatalf("private GeoIP selector missing: %+v", rules[3]) }
+	if len(rules[3].IP) < 13 { t.Fatalf("private IP rule missing standard CIDRs: %+v", rules[3]) }
+	privateCIDRs := map[string]bool{}
+	for _, cidr := range rules[3].IP { privateCIDRs[cidr] = true }
+	for _, cidr := range []string{"10.0.0.0/8", "127.0.0.0/8", "fc00::/7", "fe80::/10"} {
+		if !privateCIDRs[cidr] { t.Errorf("private IP rule missing %s: %+v", cidr, rules[3].IP) }
+	}
 	if rules[4].Domain[0] != "geosite:ROUTEWEAVER_FORCE_VPN" || rules[8].Domain[0] != "geosite:ROUTEWEAVER_BLOCKED_DOMAINS" { t.Fatalf("category GeoSite selectors missing: %+v", rules) }
 	last := rules[len(rules)-1]
 	if last.Network != "tcp,udp" || last.OutboundTag != "direct-out" {
 		t.Fatalf("missing explicit DIRECT fallback: %+v", last)
 	}
+}
+
+func TestGenerateRoutingBlocksPrivateDestinationsWhenConfigured(t *testing.T) {
+	policy := testPolicy()
+	policy.Policy.PrivateAction = "block"
+	encoded, err := GenerateRouting(policy, aggregate.Result{CanPublish: true})
+	if err != nil { t.Fatal(err) }
+	var fragment RoutingFragment
+	if err := json.Unmarshal(encoded, &fragment); err != nil { t.Fatal(err) }
+	var domainRule, ipRule *RoutingRule
+	for i := range fragment.Routing.Rules {
+		switch fragment.Routing.Rules[i].RuleTag {
+		case "rw-private-domains":
+			domainRule = &fragment.Routing.Rules[i]
+		case "rw-private-ip":
+			ipRule = &fragment.Routing.Rules[i]
+		}
+	}
+	if domainRule == nil || domainRule.OutboundTag != "blackhole-out" {
+		t.Fatalf("private domain rule must use BLOCK outbound: %+v", domainRule)
+	}
+	if ipRule == nil || ipRule.OutboundTag != "blackhole-out" {
+		t.Fatalf("private IP rule must use BLOCK outbound: %+v", ipRule)
+	}
+}
+
+func TestGenerateRoutingIncludesBuiltInPrivateIPWithoutCustomRanges(t *testing.T) {
+	policy := testPolicy()
+	policy.Private = config.PrivateNetworks{}
+	encoded, err := GenerateRouting(policy, aggregate.Result{CanPublish: true})
+	if err != nil { t.Fatal(err) }
+	var fragment RoutingFragment
+	if err := json.Unmarshal(encoded, &fragment); err != nil { t.Fatal(err) }
+	found := false
+	for _, rule := range fragment.Routing.Rules {
+		if rule.RuleTag == "rw-private-ip" {
+			cidrs := map[string]bool{}
+			for _, cidr := range rule.IP { cidrs[cidr] = true }
+			found = rule.OutboundTag == "direct-out" && len(rule.IP) == 13 && cidrs["10.0.0.0/8"] && cidrs["fc00::/7"]
+		}
+	}
+	if !found { t.Fatal("inline standard private CIDRs must be emitted without custom private_networks or GeoIP assets") }
 }
 
 func TestGenerateRoutingRejectsConflicts(t *testing.T) {
