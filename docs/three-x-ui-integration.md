@@ -207,7 +207,7 @@ routeweaver apply-3xui --confirm \
 Команда экспериментальная. Не используйте её на production-панели до тестирования на отдельной 3x-ui с той же версией. Текущая реализация не даёт обещания безотказного rollback при сетевой изоляции панели, сбое процесса или параллельных изменениях.
 
 
-The RouteWeaver GeoIP artifact is a dedicated category set, not the stock Xray `geoip.dat`. It emits `PRIVATE` with standard private/special-use IP ranges for compatibility with existing `geoip:private` finalRules, and `ROUTEWEAVER_PRIVATE` with the same standard ranges plus operator CIDRs from `private_networks`. The generated `geoip:ROUTEWEAVER_PRIVATE` rule uses the configured `private_action`.
+Generated private IP routing uses inline CIDR selectors (standard private/special-use ranges plus configured `private_networks`), so it remains active even when the release has no external GeoIP source. Policy-aware GeoData artifacts also emit `PRIVATE` for compatibility with existing `geoip:private` finalRules and `ROUTEWEAVER_PRIVATE` as an extended private-network category.
 
 ### Совместимость со стандартным шаблоном 3x-ui
 
