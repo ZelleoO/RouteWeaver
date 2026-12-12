@@ -23,6 +23,8 @@
 - Для доменов `private` включает `localhost`, суффиксы `.local`, `.lan`, `.home.arpa`, `.internal`, зарезервированные `.example`, `.invalid`, `.test`, `.localdomain`, а также dotless hostnames, соответствующие Xray matcher.
 - Неизвестные назначения всегда получают DIRECT.
 
+Для Xray Builder системный набор IP всегда формируется через встроенный selector `geoip:private`; пользовательские CIDR из `private_networks` идут отдельным дополнением `geoip:ROUTEWEAVER_PRIVATE`. Оба правила получают выбранный `private_action`, поэтому server-side BLOCK не зависит от того, заполнил ли администратор custom CIDR.
+
 ## Домены и IP
 
 Доменные правила применяются к точному имени и его поддоменам. Например, запись `example.org` совпадает с `example.org` и `www.example.org`, но не с `notexample.org`.
