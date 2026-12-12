@@ -14,33 +14,46 @@
 
 The tagged Release workflow builds a standalone `routeweaver-installer-linux-amd64` and `routeweaver-installer-linux-arm64` executable. They are separate Release assets, receive GitHub build-provenance attestations, and are included in `SHA256SUMS`. Native Linux runners execute the corresponding helper's version smoke test before publication.
 
-The installer executable itself is not self-authenticating. Before running it, verify its GitHub attestation with the independently installed GitHub CLI (`gh`). On Ubuntu, install `gh` from the configured signed Ubuntu package repositories:
+The installer executable itself is not self-authenticating. Before running it, verify its GitHub attestation with GitHub CLI (`gh`) from the official GitHub apt repository. Do not install the older Ubuntu Universe package: Ubuntu 24.04 currently publishes gh 2.45.x, while `gh attestation verify` was introduced in 2.49.0 and versions before 2.67.0 have a known verification exit-status vulnerability. Require gh 2.67.0 or newer.
 
-```bash
-sudo apt-get update
-sudo apt-get install -y gh
-```
-
-Then download the helper for the host architecture, verify its attestation against this repository, and run it:
+Install the official signed repository and pin the published keyring checksum:
 
 ```bash
 set -euo pipefail
+if ! command -v wget >/dev/null 2>&1; then
+  sudo apt-get update
+  sudo apt-get install -y wget
+fi
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+wget -qO "$tmp/githubcli-archive-keyring.gpg" https://cli.github.com/packages/githubcli-archive-keyring.gpg
+echo "6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b  $tmp/githubcli-archive-keyring.gpg" | sha256sum --check
+sudo install -D -m 0644 "$tmp/githubcli-archive-keyring.gpg" /etc/apt/keyrings/githubcli-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
+sudo apt-get update
+sudo apt-get install -y gh
+gh_version="$(gh version | awk 'NR == 1 {print $3}')"
+if ! dpkg --compare-versions "$gh_version" ge 2.67.0; then
+  echo "GitHub CLI >= 2.67.0 is required; found $gh_version" >&2
+  exit 1
+fi
+```
+
+Then download the helper for the host architecture, verify its attestation against this exact repository and release workflow, and run it:
+
+```bash
 arch="$(dpkg --print-architecture)"
 case "$arch" in
   amd64|arm64) ;;
   *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
 esac
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
 asset="routeweaver-installer-linux-$arch"
 gh release download --repo ZelleoO/RouteWeaver --pattern "$asset" --dir "$tmp"
-gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver
+gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver --signer-workflow ZelleoO/RouteWeaver/.github/workflows/release.yml
 sudo "$tmp/$asset" bootstrap
 ```
 
 This sequence uses the latest stable GitHub Release, not an RC prerelease. The GitHub CLI verifies the installer artifact's published provenance before it is executed. The installer then independently verifies the selected RouteWeaver CLI archive's checksum and GitHub provenance before installing it. Do not remove either verification step or replace it with a checksum downloaded from the same unverified source.
-
-For a single copy/paste command, the same sequence can be chained with `&&`; the multi-line form above is intentionally easier to inspect.
 
 ## Development check
 
