@@ -181,7 +181,10 @@ func TestBuildRoutingPreviewRejectsPrivateFinalRuleConflict(t *testing.T) {
 			map[string]any{"tag":"vpn"},
 		},
 	})}
-	generated := encodePreviewTestJSON(t,map[string]any{"routing":map[string]any{"rules":[]any{map[string]any{"ruleTag":"rw-private-domains","outboundTag":"direct"}}}})
+	generated := encodePreviewTestJSON(t,map[string]any{"routing":map[string]any{"rules":[]any{
+		map[string]any{"ruleTag":"rw-private-domains","outboundTag":"direct"},
+		map[string]any{"ruleTag":"rw-private-ip","outboundTag":"direct"},
+	}}})
 	if _,err:=BuildRoutingPreview(template,generated); err==nil || !strings.Contains(err.Error(),"non-BLOCK outbound") { t.Fatalf("expected private finalRules conflict, got %v",err) }
 }
 
