@@ -216,8 +216,6 @@ func privateRuleOutbound(rules []json.RawMessage) (string, bool) {
 			foundDomain = true
 		case "rw-private-ip":
 			foundIP = true
-		case "rw-private-custom-ip":
-			// Optional operator-defined private CIDRs must use the same action.
 		default:
 			continue
 		}
