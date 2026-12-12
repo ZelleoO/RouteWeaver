@@ -185,7 +185,8 @@ func main() {
 		fmt.Printf("OK: latest artifact release in %s passed checksum and bundle verification.\n", root)
 	case "diagnose-3xui":
 		if len(os.Args) != 3 { usage(); os.Exit(2) }
-		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
+		token, err := read3XUIToken()
+		if err != nil { fail(err) }
 		panelURL, err := resolve3XUIBaseURL(os.Args[2])
 		if err != nil { fail(err) }
 		client, err := threexui.NewClient(panelURL, token, nil)
@@ -227,7 +228,8 @@ func main() {
 			result.StatusCode, result.TLSVersion, result.Duration.Round(time.Millisecond))
 	case "route-test-3xui":
 		if len(os.Args) < 6 || len(os.Args) > 8 { usage(); os.Exit(2) }
-		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
+		token, err := read3XUIToken()
+		if err != nil { fail(err) }
 		panelURL, err := resolve3XUIBaseURL(os.Args[2])
 		if err != nil { fail(err) }
 		client, err := threexui.NewClient(panelURL, token, nil)
@@ -298,7 +300,8 @@ func main() {
 			usage()
 			os.Exit(2)
 		}
-		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
+		token, err := read3XUIToken()
+		if err != nil { fail(err) }
 		panelURL, err := resolve3XUIBaseURL(os.Args[2])
 		if err != nil { fail(err) }
 		client, err := threexui.NewClient(panelURL, token, nil)
@@ -319,7 +322,8 @@ func main() {
 			usage()
 			os.Exit(2)
 		}
-		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
+		token, err := read3XUIToken()
+		if err != nil { fail(err) }
 		panelURL, err := resolve3XUIBaseURL(os.Args[2])
 		if err != nil { fail(err) }
 		client, err := threexui.NewClient(panelURL, token, nil)
@@ -377,7 +381,8 @@ func main() {
 			usage()
 			os.Exit(2)
 		}
-		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
+		token, err := read3XUIToken()
+		if err != nil { fail(err) }
 		panelURL, err := resolve3XUIBaseURL(os.Args[3])
 		if err != nil { fail(err) }
 		client, err := threexui.NewClient(panelURL, token, nil)
