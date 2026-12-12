@@ -209,9 +209,9 @@ routeweaver apply-3xui --confirm \
 
 ### Совместимость со стандартным шаблоном 3x-ui
 
-В проверенном `internal/web/service/config.json` на commit `03f9c1da16edaa772e1687cc0e76859e6a373a80` стандартный шаблон содержит не только внутреннее API-rule, но и routing rule `geoip:private` → `blocked`, правило для BitTorrent, а также `direct` outbound с `settings.finalRules`, блокирующим `geoip:private`. Такой шаблон RouteWeaver намеренно отклоняет: `private` в политике RouteWeaver должен идти DIRECT, а outbound-level block не позволит выполнить это обещание даже при перестановке routing rules.
+В проверенном `internal/web/service/config.json` на commit `03f9c1da16edaa772e1687cc0e76859e6a373a80` стандартный шаблон содержит API-rule, routing rule `geoip:private` → `blocked`, BitTorrent rule и `direct` outbound с `settings.finalRules`, блокирующим `geoip:private`. Адаптер сохраняет первые три routing rules (API + operator rules) в исходном порядке и добавляет RouteWeaver rules после них. Но outbound-level `finalRules` остаётся отдельным блокером: он не позволяет выполнить контракт `private → DIRECT`, поэтому такой stock template по-прежнему отклоняется.
 
-Для применения политики администратору сначала потребуется осознанно согласовать и изменить эти стандартные защитные настройки в самой панели. RouteWeaver не удаляет их автоматически и не меняет `outbounds`/`finalRules`. До такого согласования `plan-3xui`/`apply-3xui` должны завершаться безопасным отказом. Это важное ограничение совместимости, а не ошибка, которую следует обходить.
+Для применения политики администратору сначала потребуется осознанно согласовать конфликтующий outbound-level `finalRules` в самой панели. RouteWeaver не удаляет и не переписывает `outbounds`/`finalRules`; существующие routing rules при этом сохраняются без перестановки. До такого согласования `plan-3xui`/`apply-3xui` должны завершаться безопасным отказом. Это важное ограничение совместимости, а не ошибка, которую следует обходить.
 
 
 Также адаптер отказывается от DNS outbound, в котором `settings.rules[].qType` содержит числовой `0`: проверенный `SaveXraySetting` 3x-ui переписывает такое значение в строку при сохранении. Это изменение нарушило бы точный read-after-write и могло бы помешать восстановлению исходного template. До отдельной реализации обратимого нормализатора такие шаблоны не применяются.
