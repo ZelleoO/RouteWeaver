@@ -66,7 +66,7 @@ func TestDiscoverLocalUsesActualServiceBinaryAndLoopbackListener(t *testing.T) {
 	ss := filepath.Join(dir, "ss")
 	writeExecutable(t, binary, "#!/bin/sh\nif [ \"$1\" = setting ] && [ \"$2\" = -show ]; then\n  printf 'port: 13852\\nwebBasePath: /private-panel/\\n'\n  exit 0\nfi\nexit 2\n")
 	writeExecutable(t, systemctl, "#!/bin/sh\ncase \"$*\" in\n  *--property=ExecStart*) printf '{ path=%s ; argv[]=%s setting -show ; ignore_errors=no }\\n' \"$XUI_BINARY\" \"$XUI_BINARY\" ;;\n  *--property=MainPID*) printf '1234\\n' ;;\n  *) exit 2 ;;\nesac\n")
-	writeExecutable(t, ss, "#!/bin/sh\nprintf 'LISTEN 0 4096 127.0.0.1:13852 0.0.0.0:* users:((\\"x-ui\\",pid=1234,fd=3))\\n'\n")
+	writeExecutable(t, ss, "#!/bin/sh\nprintf 'LISTEN 0 4096 127.0.0.1:13852 0.0.0.0:* users:(("x-ui",pid=1234,fd=3))\\n'\n")
 	t.Setenv("PATH", dir)
 	t.Setenv("XUI_BINARY", binary)
 
@@ -91,7 +91,7 @@ func TestDiscoverLocalRejectsPublicListenerBeforeReturningPanelURL(t *testing.T)
 	ss := filepath.Join(dir, "ss")
 	writeExecutable(t, binary, "#!/bin/sh\nprintf 'port: 13852\\nwebBasePath: /private-panel/\\n'\n")
 	writeExecutable(t, systemctl, "#!/bin/sh\ncase \"$*\" in\n  *--property=ExecStart*) printf '{ path=%s ; argv[]=%s setting -show ; ignore_errors=no }\\n' \"$XUI_BINARY\" \"$XUI_BINARY\" ;;\n  *--property=MainPID*) printf '1234\\n' ;;\n  *) exit 2 ;;\nesac\n")
-	writeExecutable(t, ss, "#!/bin/sh\nprintf 'LISTEN 0 4096 0.0.0.0:13852 0.0.0.0:* users:((\\"x-ui\\",pid=1234,fd=3))\\n'\n")
+	writeExecutable(t, ss, "#!/bin/sh\nprintf 'LISTEN 0 4096 0.0.0.0:13852 0.0.0.0:* users:(("x-ui",pid=1234,fd=3))\\n'\n")
 	t.Setenv("PATH", dir)
 	t.Setenv("XUI_BINARY", binary)
 
