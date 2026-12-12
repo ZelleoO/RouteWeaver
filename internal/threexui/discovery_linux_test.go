@@ -43,3 +43,10 @@ func TestSystemdExecPath(t *testing.T) {
 		t.Fatalf("unstructured ExecStart was accepted: %q", got)
 	}
 }
+
+func TestVerifyLoopbackListenerRejectsMixedProcessOwnership(t *testing.T) {
+	mixed := "LISTEN 0 4096 127.0.0.1:13852 0.0.0.0:* users:((\"x-ui\",pid=1234,fd=3),(\"other\",pid=5678,fd=4))\n"
+	if _, err := verifyLoopbackListener(mixed, 13852, 1234); err == nil {
+		t.Fatal("listener shared with an unrelated process was accepted")
+	}
+}
