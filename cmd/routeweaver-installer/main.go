@@ -64,8 +64,7 @@ func main() {
 		}
 		if !report.Supported {
 			encoded, _ := json.MarshalIndent(report, "", "  ")
-			fatal("host is not supported; no files were installed:
-" + string(encoded))
+			fatal("host is not supported; no files were installed:\n" + string(encoded))
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 		defer cancel()
@@ -73,8 +72,7 @@ func main() {
 		if err != nil {
 			fatal(err.Error())
 		}
-		fmt.Printf("RouteWeaver %s installed at %s
-", version, destination)
+		fmt.Printf("RouteWeaver %s installed at %s\n", version, destination)
 		fmt.Println("Only the RouteWeaver CLI was installed. 3x-ui, Xray, VPN, DNS, firewall and system services were not changed.")
 	default:
 		usage()
