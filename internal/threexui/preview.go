@@ -109,8 +109,8 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 }
 
 // ValidatePreviewForCurrent allows only RouteWeaver routing changes on top of
-// the exact live template and the single 3x-ui internal API rule. It rejects
-// stale previews, unmanaged settings, and unsupported default finalRules.
+// the exact live template. It requires the complete existing operator rule
+// sequence to remain an unchanged prefix and rejects stale or unsafe previews.
 func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 	var before, desired map[string]json.RawMessage
 	if err := json.Unmarshal(current.RawConfig, &before); err != nil || before == nil { return errors.New("current panel template is invalid") }
