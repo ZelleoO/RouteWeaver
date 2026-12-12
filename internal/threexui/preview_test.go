@@ -196,7 +196,10 @@ func TestBuildRoutingPreviewAllowsPrivateFinalRuleWithBlockProfile(t *testing.T)
 			map[string]any{"tag":"block","protocol":"blackhole"},
 			map[string]any{"tag":"vpn","protocol":"vless"},
 		},
-		"routing":map[string]any{"rules":[]any{map[string]any{"type":"field","inboundTag":[]string{"api"},"outboundTag":"api"}}},
+		"routing":map[string]any{"rules":[]any{
+			map[string]any{"type":"field","inboundTag":[]string{"api"},"outboundTag":"api"},
+			map[string]any{"type":"field","outboundTag":"block","ip":[]string{"geoip:private"}},
+		}},
 	})}
 	generated := encodePreviewTestJSON(t,map[string]any{"routing":map[string]any{"rules":[]any{
 		map[string]any{"ruleTag":"rw-private-domains","outboundTag":"block"},
@@ -204,6 +207,24 @@ func TestBuildRoutingPreviewAllowsPrivateFinalRuleWithBlockProfile(t *testing.T)
 		map[string]any{"ruleTag":"rw-default-direct","outboundTag":"direct"},
 	}}})
 	if _,err:=BuildRoutingPreview(template,generated); err!=nil { t.Fatalf("server-side private BLOCK profile should preserve compatible finalRules: %v",err) }
+}
+
+func TestBuildRoutingPreviewRejectsServerBlockWithoutLeadingPrivateGuard(t *testing.T) {
+	template := Template{RawConfig: encodePreviewTestJSON(t,map[string]any{
+		"outbounds":[]any{
+			map[string]any{"tag":"direct","protocol":"freedom"},
+			map[string]any{"tag":"block","protocol":"blackhole"},
+			map[string]any{"tag":"vpn","protocol":"vless"},
+		},
+		"routing":map[string]any{"rules":[]any{map[string]any{"type":"field","inboundTag":[]string{"api"},"outboundTag":"api"}}},
+	})}
+	generated := encodePreviewTestJSON(t,map[string]any{"routing":map[string]any{"rules":[]any{
+		map[string]any{"ruleTag":"rw-private-domains","outboundTag":"block"},
+		map[string]any{"ruleTag":"rw-private-ip","outboundTag":"block"},
+	}}})
+	if _,err:=BuildRoutingPreview(template,generated); err==nil || !strings.Contains(err.Error(),"requires the existing geoip:private BLOCK rule") {
+		t.Fatalf("server-side private BLOCK must fail closed without the leading operator guard, got %v",err)
+	}
 }
 
 func TestBuildRoutingPreviewRejectsPanelRewrittenDNSQTypeZero(t *testing.T) {
