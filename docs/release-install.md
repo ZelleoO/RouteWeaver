@@ -27,9 +27,9 @@
 
 Для Linux amd64/arm64 Release workflow публикует отдельный бинарный файл `routeweaver-installer-linux-ARCH`. Перед запуском он проверяется через GitHub build provenance с помощью GitHub CLI. После запуска установщик повторно проверяет provenance и SHA-256 основного CLI-архива.
 
-Не используйте пакет `gh` из Ubuntu Universe: в Ubuntu 24.04 доступна ветка 2.45.x, где нет `gh attestation verify`. Команда появилась в 2.49.0, а версии ниже 2.67.0 имеют известную уязвимость обработки статуса проверки attestation. Требуется GitHub CLI 2.67.0 или новее.
+Не используйте пакет `gh` из Ubuntu Universe: в Ubuntu 24.04 доступна ветка 2.45.x, где нет `gh attestation verify`. Требуется GitHub CLI 2.102.0 или новее: эта версия исправляет обход точной проверки `--signer-workflow` по префиксу. В командах ниже используется `--cert-identity` с полным URI сертификата, включая конкретный Git-тег.
 
-Следующий единый shell-блок добавляет официальный подписанный репозиторий GitHub CLI, проверяет SHA-256 keyring, устанавливает актуальный `gh`, скачивает helper нужной архитектуры, проверяет attestation именно от release workflow, выставляет executable mode 0755 и запускает bootstrap:
+Следующий единый shell-блок добавляет официальный подписанный репозиторий GitHub CLI, проверяет SHA-256 keyring, устанавливает актуальный `gh`, скачивает helper нужной архитектуры, проверяет точную certificate identity release workflow для выбранного тега, выставляет executable mode 0755 и запускает bootstrap:
 
 ```bash
 set -euo pipefail
@@ -46,8 +46,13 @@ echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubc
 sudo apt-get update
 sudo apt-get install -y gh
 gh_version="$(gh version | awk 'NR == 1 {print $3}')"
-if ! dpkg --compare-versions "$gh_version" ge 2.67.0; then
-  echo "GitHub CLI >= 2.67.0 is required; found $gh_version" >&2
+if ! dpkg --compare-versions "$gh_version" ge 2.102.0; then
+  echo "GitHub CLI >= 2.102.0 is required; found $gh_version" >&2
+  exit 1
+fi
+tag="$(gh release view --repo ZelleoO/RouteWeaver --json tagName --jq .tagName)"
+if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Latest stable release has an unexpected tag: $tag" >&2
   exit 1
 fi
 arch="$(dpkg --print-architecture)"
@@ -56,8 +61,9 @@ case "$arch" in
   *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
 esac
 asset="routeweaver-installer-linux-$arch"
-gh release download --repo ZelleoO/RouteWeaver --pattern "$asset" --dir "$tmp"
-gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver --signer-workflow ZelleoO/RouteWeaver/.github/workflows/release.yml
+gh release download "$tag" --repo ZelleoO/RouteWeaver --pattern "$asset" --dir "$tmp"
+identity="https://github.com/ZelleoO/RouteWeaver/.github/workflows/release.yml@refs/tags/$tag"
+gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver --cert-identity "$identity"
 chmod 0755 "$tmp/$asset"
 sudo "$tmp/$asset" bootstrap
 ```
@@ -78,7 +84,8 @@ Bootstrap устанавливает только RouteWeaver CLI в `/usr/local
 VERSION=v1.0.0
 ARCHIVE="routeweaver-${VERSION}-linux-amd64.tar.gz"
 grep -F "  $ARCHIVE" SHA256SUMS | sha256sum --check
-gh attestation verify "$ARCHIVE" --repo ZelleoO/RouteWeaver
+identity="https://github.com/ZelleoO/RouteWeaver/.github/workflows/release.yml@refs/tags/$VERSION"
+gh attestation verify "$ARCHIVE" --repo ZelleoO/RouteWeaver --cert-identity "$identity"
 tar -xzf "$ARCHIVE"
 sudo install -m 0755 "routeweaver-${VERSION}-linux-amd64/routeweaver" /usr/local/bin/routeweaver
 routeweaver version
@@ -145,10 +152,12 @@ routeweaver rollback-self-update
 Для проверки происхождения архива установи GitHub CLI и выполни:
 
 ```bash
-gh attestation verify routeweaver-vX.Y.Z-linux-amd64.tar.gz --repo ZelleoO/RouteWeaver
+gh attestation verify routeweaver-vX.Y.Z-linux-amd64.tar.gz \\
+  --repo ZelleoO/RouteWeaver \\
+  --cert-identity 'https://github.com/ZelleoO/RouteWeaver/.github/workflows/release.yml@refs/tags/vX.Y.Z'
 ```
 
-Укажи точное имя скачанного ZIP/TAR.GZ для своей платформы. Команда проверяет GitHub build provenance attestation, привязанную к этому репозиторию и workflow. SHA256SUMS дополнительно проверяет целостность архива.
+Укажи точное имя скачанного ZIP/TAR.GZ для своей платформы. Команда проверяет GitHub build provenance attestation, привязанную к точному сертификату release workflow и конкретному тегу. SHA256SUMS дополнительно проверяет целостность архива.
 
 ## Ручное обновление CLI
 
