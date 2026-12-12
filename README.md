@@ -165,6 +165,16 @@ go run ./cmd/routeweaver update config/sources.yaml . config/policy.yaml
 - [Источники](config/sources.example.yaml)
 - [Ручные правила](config/overrides/README.md)
 
+## Первичная настройка 3x-ui на Linux
+
+Для локальной установки RouteWeaver умеет автоматически обнаружить существующую панель и проверить её в режиме read-only:
+
+```bash
+routeweaver setup-3xui
+```
+
+Команда читает настройки через штатный `x-ui setting -show`, проверяет loopback bind процесса `x-ui.service` и обращается к панели без изменения конфигурации. API token вводится скрыто; для автоматизированного запуска можно передать его через защищённую переменную окружения `ROUTEWEAVER_3XUI_TOKEN`. Команды `inspect-3xui`, `diagnose-3xui`, `plan-3xui`, `route-test-3xui` и `apply-3xui` поддерживают `--auto` вместо URL панели. Apply по-прежнему требует явного `--confirm`.
+
 ## Безопасность
 
 Не добавляйте в репозиторий UUID, приватные ключи, пароли, API-токены, секреты панелей или реальные приватные конфигурации серверов.
