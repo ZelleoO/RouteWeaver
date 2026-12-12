@@ -28,13 +28,13 @@ var ErrUpdateScheduled = errors.New("Windows update or rollback was scheduled; t
 // Install downloads and verifies the platform archive. Windows replacement is
 // delegated to a separate helper process because the running .exe cannot replace itself.
 func Install(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client) error {
-	return InstallWithVerifier(ctx, repository, currentVersion, executablePath, goos, goarch, client, verifyReleaseProvenance)
+	return installWithVerifier(ctx, repository, currentVersion, executablePath, goos, goarch, client, verifyReleaseProvenance)
 }
 
-// InstallWithVerifier is the deterministic integration seam used by updater
+// installWithVerifier is the deterministic integration seam used by updater
 // lifecycle tests. Production callers must use Install, which always verifies
 // GitHub Sigstore provenance before extracting or replacing the executable.
-func InstallWithVerifier(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client, verifier ProvenanceVerifier) error {
+func installWithVerifier(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client, verifier provenanceVerifier) error {
 	if verifier == nil {
 		return fmt.Errorf("release provenance verifier is required")
 	}
