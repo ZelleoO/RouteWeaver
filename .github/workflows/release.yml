@@ -252,10 +252,12 @@ jobs:
       - name: Verify release artifact attestations
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${VERSION}"
           for asset in dist/*; do
-            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" --cert-identity "$identity"
           done
 
       - name: Publish release
