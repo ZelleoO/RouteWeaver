@@ -139,14 +139,13 @@ func verifyLoopbackListener(output string, port uint16, expectedPID int) (string
 			return "", errors.New("3x-ui panel is not bound exclusively to a loopback address; automatic setup refused")
 		}
 		matches := listenerPIDPattern.FindAllStringSubmatch(fields[len(fields)-1], -1)
-		owned := false
-		for _, match := range matches {
-			if len(match) == 2 && match[1] == strconv.Itoa(expectedPID) {
-				owned = true
-			}
+		if len(matches) == 0 {
+			return "", errors.New("the loopback panel listener has no verifiable process owner; automatic setup refused")
 		}
-		if !owned {
-			return "", errors.New("the loopback panel listener could not be tied to x-ui.service; automatic setup refused")
+		for _, match := range matches {
+			if len(match) != 2 || match[1] != strconv.Itoa(expectedPID) {
+				return "", errors.New("the loopback panel listener is not exclusively owned by x-ui.service; automatic setup refused")
+			}
 		}
 		if address.String() == "127.0.0.1" || selectedHost == "" {
 			selectedHost = address.String()
