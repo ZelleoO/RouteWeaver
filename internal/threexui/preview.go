@@ -55,14 +55,13 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 	var fragment routingFragment
 	if err := json.Unmarshal(generatedRouting, &fragment); err != nil { return Preview{}, errors.New("generated RouteWeaver routing fragment is invalid JSON") }
 	if len(fragment.Routing.Rules) == 0 { return Preview{}, errors.New("generated RouteWeaver routing fragment contains no rules") }
-	if hasPrivateFinalBlockInOutbounds(currentOutbounds) {
-		privateOutbound, ok := privateRuleOutbound(fragment.Routing.Rules)
-		if !ok {
-			return Preview{}, errors.New("existing outbound finalRules block geoip:private; generated private action is missing, refusing preview")
-		}
-		if !outboundUsesBlackhole(currentOutbounds, privateOutbound) {
-			return Preview{}, fmt.Errorf("existing outbound finalRules block geoip:private; generated private action uses non-BLOCK outbound %q", privateOutbound)
-		}
+	privateOutbound, hasPrivatePolicy := privateRuleOutbound(fragment.Routing.Rules)
+	if !hasPrivatePolicy {
+		return Preview{}, errors.New("generated routing is missing the complete private domain/IP protection rules")
+	}
+	privateBlockProfile := outboundUsesBlackhole(currentOutbounds, privateOutbound)
+	if hasPrivateFinalBlockInOutbounds(currentOutbounds) && !privateBlockProfile {
+		return Preview{}, fmt.Errorf("existing outbound finalRules block geoip:private; generated private action uses non-BLOCK outbound %q", privateOutbound)
 	}
 	if len(fragment.DNS) > 0 && string(fragment.DNS) != "null" {
 		return Preview{}, errors.New("3x-ui preview does not support generated DNS policy yet; refusing to silently omit the DNS config. Use standard Xray prepare or configure DNS manually.")
@@ -88,6 +87,9 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 		if isPanelAPIRule(rule) {
 			return Preview{}, fmt.Errorf("duplicate 3x-ui internal API routing rule at existing index %d", i+1)
 		}
+	}
+	if privateBlockProfile && !hasLeadingPrivateIPBlockRule(existing, currentOutbounds) {
+		return Preview{}, errors.New("server-side private BLOCK profile requires the existing geoip:private BLOCK rule immediately after the 3x-ui API rule; refusing to place it behind unmanaged rules")
 	}
 	// Xray evaluates routing rules in order. Keep every operator-owned rule
 	// byte-for-byte (semantically) in its original position after the panel API
@@ -176,11 +178,16 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 			return fmt.Errorf("DNS outbound %q contains numeric qType 0, which 3x-ui rewrites on save; refusing apply", outbound.Tag)
 		}
 	}
-	if hasPrivateFinalBlockInOutbounds(outbounds) {
-		privateOutbound, ok := privateRuleOutbound(newRules[len(oldRules):])
-		if !ok || !outboundUsesBlackhole(outbounds, privateOutbound) {
-			return errors.New("existing outbound finalRules block geoip:private; preview must route private destinations through a verified BLOCK outbound")
-		}
+	privateOutbound, hasPrivatePolicy := privateRuleOutbound(newRules[len(oldRules):])
+	if !hasPrivatePolicy {
+		return errors.New("preview is missing the complete private domain/IP protection rules")
+	}
+	privateBlockProfile := outboundUsesBlackhole(outbounds, privateOutbound)
+	if hasPrivateFinalBlockInOutbounds(outbounds) && !privateBlockProfile {
+		return errors.New("existing outbound finalRules block geoip:private; preview must route private destinations through a verified BLOCK outbound")
+	}
+	if privateBlockProfile && !hasLeadingPrivateIPBlockRule(oldRules, outbounds) {
+		return errors.New("server-side private BLOCK profile requires the existing geoip:private BLOCK rule immediately after the 3x-ui API rule")
 	}
 	for i, raw := range newRules[len(oldRules):] {
 		var rule struct { OutboundTag string `json:"outboundTag"` }
@@ -189,6 +196,24 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 		}
 	}
 	return nil
+}
+
+func hasLeadingPrivateIPBlockRule(existing []json.RawMessage, outbounds []struct {
+	Tag string `json:"tag"`
+	Protocol string `json:"protocol"`
+	Settings json.RawMessage `json:"settings"`
+}) bool {
+	if len(existing) < 2 { return false }
+	var rule struct {
+		OutboundTag string `json:"outboundTag"`
+		IP []string `json:"ip"`
+	}
+	if json.Unmarshal(existing[1], &rule) != nil { return false }
+	matchesPrivate := false
+	for _, selector := range rule.IP {
+		if strings.EqualFold(selector, "geoip:private") { matchesPrivate = true; break }
+	}
+	return matchesPrivate && outboundUsesBlackhole(outbounds, rule.OutboundTag)
 }
 
 func hasPrivateFinalBlockInOutbounds(outbounds []struct {
