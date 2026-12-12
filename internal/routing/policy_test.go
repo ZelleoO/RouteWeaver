@@ -32,6 +32,26 @@ func TestDecideIPPrecedence(t *testing.T) {
 	}
 }
 
+func TestDecideIPPrivateBlockProfile(t *testing.T) {
+	p := Policy{PrivateAction: ActionBlock}
+	for _, ip := range []string{"10.1.2.3", "127.0.0.1", "169.254.1.1", "224.0.0.1", "::1", "fc00::1"} {
+		got := p.DecideIP(netip.MustParseAddr(ip))
+		if got.Action != ActionBlock || got.Category != CategoryPrivate {
+			t.Errorf("%s: got %+v, want private BLOCK", ip, got)
+		}
+	}
+}
+
+func TestDecideDomainPrivateBlockProfile(t *testing.T) {
+	p := Policy{PrivateAction: ActionBlock}
+	for _, domain := range []string{"localhost", "router.local", "nas.lan", "printer"} {
+		got, ok := p.DecideDomain(domain)
+		if !ok || got.Action != ActionBlock || got.Category != CategoryPrivate {
+			t.Errorf("%s: got %+v, matched=%v; want private BLOCK", domain, got, ok)
+		}
+	}
+}
+
 func TestDecideDomain(t *testing.T) {
 	p := Policy{
 		BlockedDomains: []string{"deny.example.net", "localhost"},
