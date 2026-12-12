@@ -91,8 +91,13 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	rules = append(rules, RoutingRule{
 		RuleTag: "rw-private-domains", Domain: routing.PrivateDomainPatterns(), OutboundTag: privateOutbound,
 	})
+	// Xray's built-in geoip:private covers the server's standard private and
+	// special-use ranges even when an operator omits custom private_networks.
+	rules = append(rules, RoutingRule{
+		RuleTag: "rw-private-ip", IP: []string{"geoip:private"}, OutboundTag: privateOutbound,
+	})
 	privateIPs := append(append([]string{}, policy.Private.IPv4...), policy.Private.IPv6...)
-	appendGeoIP("rw-private-ip", privateOutbound, "ROUTEWEAVER_PRIVATE", privateIPs)
+	appendGeoIP("rw-private-custom-ip", privateOutbound, "ROUTEWEAVER_PRIVATE", privateIPs)
 
 	// 3-4. Explicit administrator overrides.
 	appendGeoSite("rw-force-vpn-domains", vpn, "ROUTEWEAVER_FORCE_VPN", data.Domains["force-vpn"])
