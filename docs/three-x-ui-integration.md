@@ -101,7 +101,7 @@ routeweaver setup-3xui
 - строит локальный URL `http://127.0.0.1:<port>/<webBasePath>/` и читает Xray template через уже существующий защищённый API-клиент;
 - выводит только безопасные счётчики и диагностические коды. Сам путь панели и полный Xray config не печатаются.
 
-API token берётся из `ROUTEWEAVER_3XUI_TOKEN`; если переменная не задана и команда запущена в интерактивном терминале, токен запрашивается со скрытым вводом. Передавать token аргументом команды нельзя.
+API token берётся из `ROUTEWEAVER_3XUI_TOKEN`; если переменная не задана и команда запущена в интерактивном терминале, токен запрашивается со скрытым вводом. Передавать token аргументом команды нельзя. Параметр `--auto` поддерживается также командами `inspect-3xui`, `diagnose-3xui`, `plan-3xui`, `route-test-3xui` и `apply-3xui`; он повторно обнаруживает локальную панель, поэтому пользователю не нужно копировать её URL или webBasePath. Для удалённой панели по-прежнему можно передать явный HTTPS URL.
 
 **Граница безопасности:** команда не вызывает API update, не меняет 3x-ui, Xray, VPN, DNS, firewall, systemd unit или сетевые настройки. Она не включает feeds и не выполняет Apply. На не-Linux системах локальное обнаружение пока явно не поддерживается.
 
@@ -111,7 +111,7 @@ API token берётся из `ROUTEWEAVER_3XUI_TOKEN`; если перемен�
 
 ```bash
 export ROUTEWEAVER_3XUI_TOKEN='...'
-routeweaver inspect-3xui https://panel.example.com/<panel-path>
+routeweaver inspect-3xui --auto
 # Для панели, слушающей только loopback на этом же сервере:
 routeweaver inspect-3xui http://127.0.0.1:13852/<panel-path>
 ```
@@ -141,7 +141,7 @@ Outbound tags: direct, blocked, proxy
 
 ```bash
 export ROUTEWEAVER_3XUI_TOKEN='...'
-routeweaver plan-3xui https://panel.example.com/<panel-path> /var/lib/routeweaver ./protected/routeweaver-preview.json
+routeweaver plan-3xui --auto /var/lib/routeweaver ./protected/routeweaver-preview.json
 ```
 
 Команда повторно читает текущий template панели, проверяет локальный bundle через aggregate.VerifyLatest, извлекает routing fragment из его content-addressed release directory и формирует полный локальный Xray config для предварительной проверки.
