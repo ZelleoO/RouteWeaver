@@ -199,7 +199,7 @@ jobs:
           test -x "$installer"
           output="$("$installer" version)"
           test "$output" = "RouteWeaver installer $VERSION"
-          printf '%s\\n' "$output"
+          printf '%s\n' "$output"
       - name: Extract and execute native Windows archive
         if: runner.os == 'Windows'
         env:
