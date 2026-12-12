@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
+	"github.com/ZelleoO/RouteWeaver/internal/routing"
 )
 
 // Artifacts contains Xray-core-compatible protobuf GeoSiteList and GeoIPList assets.
@@ -68,11 +69,7 @@ func EncodeWithPrivate(result aggregate.Result, privatePrefixes []netip.Prefix) 
 	// Keep the RouteWeaver-owned GeoIP asset self-contained: it is not the
 	// stock Xray geoip.dat, so its private category must include the standard
 	// local and special-use ranges even when the operator adds no custom CIDRs.
-	standardPrivate := []string{
-		"0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16",
-		"172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4",
-		"::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
-	}
+	standardPrivate := routing.StandardPrivateCIDRs()
 	private := append([]string(nil), standardPrivate...)
 	for _, prefix := range privatePrefixes {
 		if !prefix.IsValid() { return Artifacts{}, fmt.Errorf("invalid private prefix %q", prefix) }
