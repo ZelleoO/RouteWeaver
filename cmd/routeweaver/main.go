@@ -249,6 +249,44 @@ func main() {
 		fmt.Printf("Live Xray decision: %s; matched rule: %t; balancers: %s\n", selected, result.Matched, strings.Join(result.GroupTags, ", "))
 		if selected != os.Args[5] { fail(fmt.Errorf("expected outbound %q, got %q", os.Args[5], selected)) }
 		fmt.Println("OK: active Xray router selected the expected outbound. No traffic was sent to the destination.")
+	case "setup-3xui":
+		if len(os.Args) != 2 {
+			usage()
+			os.Exit(2)
+		}
+		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
+		if strings.TrimSpace(token) == "" {
+			fail(errors.New("3x-ui API token is required in ROUTEWEAVER_3XUI_TOKEN; no panel settings will be changed"))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		discovery, err := threexui.DiscoverLocal(ctx)
+		if err != nil {
+			fail(err)
+		}
+		client, err := threexui.NewClient(discovery.BaseURL, token, nil)
+		if err != nil {
+			fail(err)
+		}
+		template, err := client.GetXrayTemplate(ctx)
+		if err != nil {
+			fail(fmt.Errorf("read-only connection to the discovered local 3x-ui panel failed: %w", err))
+		}
+		findings, err := threexui.DiagnoseTemplate(template)
+		if err != nil {
+			fail(err)
+		}
+		fmt.Printf("OK: local 3x-ui discovered and inspected. Port: %d; inbounds: %d; outbounds: %d; routing rules: %d. Panel path and configuration values were not printed.\\n",
+			discovery.Port, template.InboundCount, len(template.OutboundTags), template.RoutingRuleCount)
+		if len(findings) == 0 {
+			fmt.Println("No known RouteWeaver compatibility blockers detected. No panel changes were made.")
+			return
+		}
+		fmt.Printf("Compatibility findings: %d\\n", len(findings))
+		for _, finding := range findings {
+			fmt.Printf("%s [%s] %s\\n", finding.Level, finding.Code, finding.Message)
+		}
+		fmt.Println("Read-only setup finished. No panel configuration, VPN, DNS, firewall, or service state was changed.")
 	case "inspect-3xui":
 		if len(os.Args) != 3 {
 			usage()
@@ -909,6 +947,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver route-test-3xui <panel-base-url> <domain|ip> <destination> <expected-outbound-tag> [tcp|udp] [port]")
 	fmt.Fprintln(os.Stderr, "  routeweaver probe-xray <loopback-socks5-address> <https-url> <expected-http-status> <expected-body-marker>")
 	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
+	fmt.Fprintln(os.Stderr, "  routeweaver setup-3xui (Linux; auto-discover and read-only inspect local 3x-ui; token: ROUTEWEAVER_3XUI_TOKEN)")
 	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <panel-base-url> <data-root> <new-preview.json> (read-only)")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name> [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address> [policy.yaml]")
