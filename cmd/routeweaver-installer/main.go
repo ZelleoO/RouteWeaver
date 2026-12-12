@@ -13,7 +13,9 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/updater"
 )
 
-var version = "dev"\n\nconst defaultInstallPath = "/usr/local/bin/routeweaver"
+var version = "dev"\n\nvar version = "dev"
+
+const defaultInstallPath = "/usr/local/bin/routeweaver"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -21,6 +23,12 @@ func main() {
 		os.Exit(2)
 	}
 	switch os.Args[1] {
+	case "version":
+		if len(os.Args) != 2 {
+			usage()
+			os.Exit(2)
+		}
+		fmt.Printf("RouteWeaver installer %s\n", version)
 	case "check":
 		if len(os.Args) != 2 {
 			usage()
