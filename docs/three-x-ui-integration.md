@@ -207,6 +207,8 @@ routeweaver apply-3xui --confirm \
 Команда экспериментальная. Не используйте её на production-панели до тестирования на отдельной 3x-ui с той же версией. Текущая реализация не даёт обещания безотказного rollback при сетевой изоляции панели, сбое процесса или параллельных изменениях.
 
 
+Generated policy always emits the built-in Xray `geoip:private` matcher for standard private/special-use IP ranges. Additional operator CIDRs from `private_networks` are emitted separately as `geoip:ROUTEWEAVER_PRIVATE`; both rules use the same configured `private_action`. This prevents a server BLOCK profile from silently omitting standard private IP protection when the custom CIDR list is empty.
+
 ### Совместимость со стандартным шаблоном 3x-ui
 
 В проверенном `internal/web/service/config.json` на commit `03f9c1da16edaa772e1687cc0e76859e6a373a80` стандартный шаблон содержит API-rule, routing rule `geoip:private` → `blocked`, BitTorrent rule и `direct` outbound с `settings.finalRules`, блокирующим `geoip:private`. Адаптер сохраняет исходные routing rules и добавляет RouteWeaver rules после них. Для server-side `private_action: block` stock private BLOCK и outbound `finalRules` согласованы: preview/apply разрешаются только если сгенерированные private rules направлены в outbound с protocol `blackhole`. Для client-side `private_action: direct` такой `finalRules` остаётся конфликтом, и адаптер отказывает в preview/apply.
