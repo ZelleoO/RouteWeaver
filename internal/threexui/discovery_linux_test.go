@@ -33,3 +33,13 @@ func TestVerifyLoopbackListenerSelectsIPv6WhenIPv4IsUnavailable(t *testing.T) {
 		t.Fatalf("IPv6 loopback listener rejected: host=%q err=%v", host, err)
 	}
 }
+
+func TestSystemdExecPath(t *testing.T) {
+	got := systemdExecPath("{ path=/usr/local/x-ui/x-ui ; argv[]=/usr/local/x-ui/x-ui setting -show ; ignore_errors=no }")
+	if got != "/usr/local/x-ui/x-ui" {
+		t.Fatalf("systemd executable path = %q", got)
+	}
+	if got := systemdExecPath("ExecStart=missing"); got != "" {
+		t.Fatalf("unstructured ExecStart was accepted: %q", got)
+	}
+}
