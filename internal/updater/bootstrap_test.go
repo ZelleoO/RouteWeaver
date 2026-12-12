@@ -1,3 +1,8 @@
+//go:build !windows
+
+// These filesystem durability tests cover the Linux/macOS bootstrap path.
+// The production bootstrap rejects Windows; Windows does not support syncing
+// an opened directory through os.File.Sync in the same way as Unix filesystems.
 package updater
 
 import (
