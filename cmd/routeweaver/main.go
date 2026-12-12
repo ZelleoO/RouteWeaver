@@ -407,7 +407,8 @@ func main() {
 		if err := validatePreviewBytes(os.Args[4], previewBytes, xrayBinary); err != nil {
 			fail(fmt.Errorf("offline Xray validation failed; panel was not changed: %w", err))
 		}
-		assetDir := deploy.ResolveAssetDirectory(xrayBinary)
+		assetDir, err := deploy.ResolveAssetDirectoryForService(ctx, "x-ui.service", xrayBinary)
+		if err != nil { fail(fmt.Errorf("discover the local 3x-ui Xray asset directory: %w", err)) }
 		installedGeoData, err := deploy.InstallGeoData(os.Args[4], assetDir)
 		if err != nil {
 			fail(fmt.Errorf("install versioned GeoData before panel update: %w", err))
