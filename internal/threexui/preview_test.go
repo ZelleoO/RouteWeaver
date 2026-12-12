@@ -176,14 +176,32 @@ func TestBuildRoutingPreviewPreservesInternalAPIRule(t *testing.T) {
 func TestBuildRoutingPreviewRejectsPrivateFinalRuleConflict(t *testing.T) {
 	template := Template{RawConfig: encodePreviewTestJSON(t,map[string]any{
 		"outbounds":[]any{
-			map[string]any{"tag":"direct","settings":map[string]any{"finalRules":[]any{map[string]any{"action":"block","ip":[]string{"geoip:private"}}}}},
+			map[string]any{"tag":"direct","protocol":"freedom","settings":map[string]any{"finalRules":[]any{map[string]any{"action":"block","ip":[]string{"geoip:private"}}}}},
+			map[string]any{"tag":"block","protocol":"blackhole"},
 			map[string]any{"tag":"vpn"},
 		},
 	})}
-	generated := encodePreviewTestJSON(t,map[string]any{"routing":map[string]any{"rules":[]any{map[string]any{"outboundTag":"direct"}}}})
-	if _,err:=BuildRoutingPreview(template,generated); err==nil || !strings.Contains(err.Error(),"private DIRECT policy") { t.Fatalf("expected private finalRules conflict, got %v",err) }
+	generated := encodePreviewTestJSON(t,map[string]any{"routing":map[string]any{"rules":[]any{map[string]any{"ruleTag":"rw-private-domains","outboundTag":"direct"}}}})
+	if _,err:=BuildRoutingPreview(template,generated); err==nil || !strings.Contains(err.Error(),"non-BLOCK outbound") { t.Fatalf("expected private finalRules conflict, got %v",err) }
 }
 
+
+func TestBuildRoutingPreviewAllowsPrivateFinalRuleWithBlockProfile(t *testing.T) {
+	template := Template{RawConfig: encodePreviewTestJSON(t,map[string]any{
+		"outbounds":[]any{
+			map[string]any{"tag":"direct","protocol":"freedom","settings":map[string]any{"finalRules":[]any{map[string]any{"action":"block","ip":[]string{"geoip:private"}}}}},
+			map[string]any{"tag":"block","protocol":"blackhole"},
+			map[string]any{"tag":"vpn","protocol":"vless"},
+		},
+		"routing":map[string]any{"rules":[]any{map[string]any{"type":"field","inboundTag":[]string{"api"},"outboundTag":"api"}}},
+	})}
+	generated := encodePreviewTestJSON(t,map[string]any{"routing":map[string]any{"rules":[]any{
+		map[string]any{"ruleTag":"rw-private-domains","outboundTag":"block"},
+		map[string]any{"ruleTag":"rw-private-ip","outboundTag":"block"},
+		map[string]any{"ruleTag":"rw-default-direct","outboundTag":"direct"},
+	}}})
+	if _,err:=BuildRoutingPreview(template,generated); err!=nil { t.Fatalf("server-side private BLOCK profile should preserve compatible finalRules: %v",err) }
+}
 
 func TestBuildRoutingPreviewRejectsPanelRewrittenDNSQTypeZero(t *testing.T) {
 	template := Template{RawConfig: encodePreviewTestJSON(t,map[string]any{
