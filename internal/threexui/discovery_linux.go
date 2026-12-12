@@ -3,8 +3,10 @@
 package threexui
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -30,7 +32,7 @@ func DiscoverLocal(ctx context.Context) (LocalDiscovery, error) {
 	}
 	settingsCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(settingsCtx, binary, "setting", "-show").Output()
+	output, err := boundedCommandOutput(settingsCtx, 64<<10, binary, "setting", "-show")
 	if err != nil {
 		return LocalDiscovery{}, errors.New("could not read local 3x-ui settings using its read-only settings command")
 	}
@@ -47,15 +49,16 @@ func DiscoverLocal(ctx context.Context) (LocalDiscovery, error) {
 	}
 	socketCtx, socketCancel := context.WithTimeout(ctx, 8*time.Second)
 	defer socketCancel()
-	sockets, err := exec.CommandContext(socketCtx, "ss", "-H", "-ltnp").Output()
+	sockets, err := boundedCommandOutput(socketCtx, 1<<20, "ss", "-H", "-ltnp")
 	if err != nil {
 		return LocalDiscovery{}, errors.New("could not verify the local 3x-ui listening address; install iproute2 and retry")
 	}
-	if err := verifyLoopbackListener(string(sockets), port, pid); err != nil {
+	host, err := verifyLoopbackListener(string(sockets), port, pid)
+	if err != nil {
 		return LocalDiscovery{}, err
 	}
 	return LocalDiscovery{
-		BaseURL: localPanelURL(port, basePath), Port: port,
+		BaseURL: localPanelURL(host, port, basePath), Port: port,
 		WebBasePath: basePath, BinaryPath: binary,
 	}, nil
 }
@@ -63,10 +66,13 @@ func DiscoverLocal(ctx context.Context) (LocalDiscovery, error) {
 func findLocalXUIBinary(ctx context.Context) (string, error) {
 	showCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(showCtx, "systemctl", "show", "x-ui.service", "--property=ExecStart", "--value").Output()
+	output, err := boundedCommandOutput(showCtx, 16<<10, "systemctl", "show", "x-ui.service", "--property=ExecStart", "--value")
 	if err == nil {
-		if binary := systemdExecPath(string(output)); binary != "" && executableRegularFile(binary) {
-			return binary, nil
+		if binary := systemdExecPath(string(output)); binary != "" {
+			if executableRegularFile(binary) {
+				return binary, nil
+			}
+			return "", errors.New("the x-ui.service executable path is not a regular executable file")
 		}
 	}
 	if binary, lookErr := exec.LookPath("x-ui"); lookErr == nil {
@@ -94,14 +100,14 @@ func systemdExecPath(value string) string {
 }
 
 func executableRegularFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 && info.Mode().Perm()&0o111 != 0
 }
 
 func localXUIServicePID(ctx context.Context) (int, error) {
 	pidCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(pidCtx, "systemctl", "show", "x-ui.service", "--property=MainPID", "--value").Output()
+	output, err := boundedCommandOutput(pidCtx, 256, "systemctl", "show", "x-ui.service", "--property=MainPID", "--value")
 	if err != nil {
 		return 0, errors.New("could not verify the x-ui.service process")
 	}
@@ -112,8 +118,9 @@ func localXUIServicePID(ctx context.Context) (int, error) {
 	return pid, nil
 }
 
-func verifyLoopbackListener(output string, port uint16, expectedPID int) error {
+func verifyLoopbackListener(output string, port uint16, expectedPID int) (string, error) {
 	found := false
+	selectedHost := ""
 	for _, line := range strings.Split(output, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 5 {
@@ -129,7 +136,7 @@ func verifyLoopbackListener(output string, port uint16, expectedPID int) error {
 		}
 		address, err := netip.ParseAddr(strings.Trim(host, "[]"))
 		if err != nil || !address.IsLoopback() {
-			return errors.New("3x-ui panel is not bound exclusively to a loopback address; automatic setup refused")
+			return "", errors.New("3x-ui panel is not bound exclusively to a loopback address; automatic setup refused")
 		}
 		matches := listenerPIDPattern.FindAllStringSubmatch(fields[len(fields)-1], -1)
 		owned := false
@@ -139,12 +146,38 @@ func verifyLoopbackListener(output string, port uint16, expectedPID int) error {
 			}
 		}
 		if !owned {
-			return errors.New("the loopback panel listener could not be tied to x-ui.service; automatic setup refused")
+			return "", errors.New("the loopback panel listener could not be tied to x-ui.service; automatic setup refused")
+		}
+		if address.String() == "127.0.0.1" || selectedHost == "" {
+			selectedHost = address.String()
 		}
 		found = true
 	}
 	if !found {
-		return errors.New("no loopback listener for the configured 3x-ui panel port was found")
+		return "", errors.New("no loopback listener for the configured 3x-ui panel port was found")
 	}
-	return nil
+	return selectedHost, nil
+}
+
+type boundedOutput struct {
+	bytes.Buffer
+	limit int
+}
+
+func (b *boundedOutput) Write(p []byte) (int, error) {
+	if len(p) > b.limit-b.Len() {
+		return 0, errors.New("command output exceeds the safety limit")
+	}
+	return b.Buffer.Write(p)
+}
+
+func boundedCommandOutput(ctx context.Context, limit int, name string, args ...string) ([]byte, error) {
+	output := &boundedOutput{limit: limit}
+	command := exec.CommandContext(ctx, name, args...)
+	command.Stdout = output
+	command.Stderr = io.Discard
+	if err := command.Run(); err != nil {
+		return nil, err
+	}
+	return output.Bytes(), nil
 }
