@@ -70,6 +70,7 @@ jobs:
             installer_line="$(awk -v asset="$installer" '$2 == asset { print; count++ } END { if (count != 1) exit 1 }' SHA256SUMS)"
             printf '%s\n' "$installer_line" | sha256sum --check -
             gh attestation verify "$installer" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+            chmod 0755 "$installer"
           fi
       - name: Extract and execute published CLI
         if: runner.os != 'Windows'
