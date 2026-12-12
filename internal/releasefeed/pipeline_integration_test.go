@@ -21,7 +21,7 @@ func TestArtifactWriterOutputCanBeDownloadedAndVerified(t *testing.T) {
 	aggregation := aggregate.Result{
 		Domains:    map[string][]string{"blocked-domains": {"blocked.example"}},
 		Prefixes:   map[string][]string{"blocked-ipv4": {"203.0.113.0/24"}},
-		CanPublish: true,
+		CanPublish: true, CanRedistribute: true,
 	}
 	routing := []byte(`{"routing":{"rules":[{"domain":["geosite:ROUTEWEAVER_BLOCKED_DOMAINS"],"ip":["geoip:ROUTEWEAVER_BLOCKED_IPV4"]}]}}`)
 	written, err := aggregate.WriteArtifactsWithAssets(
@@ -106,7 +106,7 @@ exit 2
 		aggregation := aggregate.Result{
 			Domains: map[string][]string{"blocked-domains": {"blocked-" + runID + ".example"}},
 			Prefixes: map[string][]string{"blocked-ipv4": {"203.0.113.0/24"}},
-			CanPublish: true,
+			CanPublish: true, CanRedistribute: true,
 		}
 		routing := []byte(`{"routing":{"rules":[{"domain":["geosite:ROUTEWEAVER_BLOCKED_DOMAINS"],"ip":["geoip:ROUTEWEAVER_BLOCKED_IPV4"]}]}}`)
 		written, err := aggregate.WriteArtifactsWithAssets(root, aggregation, routing, []byte("synthetic-geosite-"+runID), []byte("synthetic-geoip-"+runID))

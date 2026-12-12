@@ -67,7 +67,7 @@ func TestPublisherOutputCanBeDownloadedAndVerifiedEndToEnd(t *testing.T) {
 		Prefixes: map[string][]string{
 			"blocked-ipv4": {"203.0.113.0/24"},
 		},
-		CanPublish: true,
+		CanPublish: true, CanRedistribute: true,
 	}
 	written, err := aggregate.WriteArtifactsWithAssets(
 		projectRoot,

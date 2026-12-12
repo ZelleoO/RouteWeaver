@@ -33,6 +33,11 @@ for name in "${required_assets[@]}"; do
   assets+=("$path")
 done
 
+# Defense in depth: only manifests whose complete source set explicitly
+# permits public redistribution may be uploaded to a public GitHub Release.
+jq -e '.can_redistribute == true' "$release_dir/manifest.json" >/dev/null \
+  || fail "manifest is not eligible for public redistribution"
+
 for name in geosite.dat geoip.dat; do
   path="$release_dir/$name"
   if [[ -e "$path" || -L "$path" ]]; then

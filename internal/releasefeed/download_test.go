@@ -21,6 +21,21 @@ func (fn roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error)
 	return fn(request)
 }
 
+func TestDownloadLatestRejectsLocalOnlyManifest(t *testing.T) {
+	assets := makeTestAssets(t)
+	var meta map[string]any
+	if err := json.Unmarshal(assets["manifest.json"], &meta); err != nil { t.Fatal(err) }
+	meta["can_redistribute"] = false
+	manifestBytes, err := json.Marshal(meta)
+	if err != nil { t.Fatal(err) }
+	assets["manifest.json"] = manifestBytes
+	apiBody := makeReleaseList(t, "acme/RouteWeaver", "routing-data-17", assets)
+	_, err = downloadLatest(context.Background(), "acme/RouteWeaver", t.TempDir(), testClient(apiBody, assets))
+	if err == nil || !strings.Contains(err.Error(), "not publishable") {
+		t.Fatalf("local-only public release should be rejected before installation, got: %v", err)
+	}
+}
+
 func TestDownloadLatestFindsRoutingDataReleaseBeyondFirstPage(t *testing.T) {
 	assets := makeTestAssets(t)
 	firstPage := make([]Release, 100)
@@ -365,7 +380,7 @@ func makeTestAssetsWithDomain(t *testing.T, domain string) map[string][]byte {
 	result := aggregate.Result{
 		Domains: map[string][]string{"blocked-domains": {domain}},
 		Prefixes: map[string][]string{"blocked-ipv4": {"203.0.113.0/24"}},
-		CanPublish: true,
+		CanPublish: true, CanRedistribute: true,
 	}
 	written, err := aggregate.WriteArtifactsWithAssets(root, result, []byte(`{"routing":{}}`), []byte("geosite-test"), []byte("geoip-test"))
 	if err != nil {
@@ -527,7 +542,7 @@ func makeIPOnlyTestAssets(t *testing.T) map[string][]byte {
 	root := t.TempDir()
 	result := aggregate.Result{
 		Prefixes: map[string][]string{"blocked-ipv4": {"203.0.113.0/24"}},
-		CanPublish: true,
+		CanPublish: true, CanRedistribute: true,
 	}
 	routing := []byte(`{"routing":{"rules":[{"ip":["geoip:ROUTEWEAVER_BLOCKED_IPV4"]}]}}`)
 	written, err := aggregate.WriteArtifactsWithAssets(root, result, routing, nil, []byte("geoip-test"))
@@ -582,7 +597,7 @@ func makeGeoSiteOnlyTestAssets(t *testing.T) map[string][]byte {
 	root := t.TempDir()
 	result := aggregate.Result{
 		Domains: map[string][]string{"blocked-domains": {"blocked.example"}},
-		CanPublish: true,
+		CanPublish: true, CanRedistribute: true,
 	}
 	routing := []byte(`{"routing":{"rules":[{"domain":["geosite:ROUTEWEAVER_BLOCKED_DOMAINS"]}]}}`)
 	written, err := aggregate.WriteArtifactsWithAssets(root, result, routing, []byte("geosite-test"), nil)

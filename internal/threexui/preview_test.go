@@ -60,19 +60,32 @@ func TestBuildRoutingPreviewPreservesUnmanagedSettings(t *testing.T) {
 	}
 }
 
-func TestBuildRoutingPreviewRefusesExistingUserRules(t *testing.T) {
+func TestBuildRoutingPreviewPreservesExistingUserRules(t *testing.T) {
+	apiRule := map[string]any{"type": "field", "inboundTag": []string{"api"}, "outboundTag": "api"}
+	privateBlock := map[string]any{"type": "field", "outboundTag": "block", "ip": []string{"geoip:private"}}
+	bittorrentBlock := map[string]any{"type": "field", "outboundTag": "block", "protocol": []string{"bittorrent"}}
 	template := Template{RawConfig: encodePreviewTestJSON(t, map[string]any{
-		"outbounds": []any{map[string]any{"tag": "direct"}, map[string]any{"tag": "vpn"}},
-		"routing": map[string]any{"rules": []any{map[string]any{"type": "field", "outboundTag": "direct", "domain": []string{"domain:example.org"}}}},
+		"outbounds": []any{map[string]any{"tag": "direct"}, map[string]any{"tag": "vpn"}, map[string]any{"tag": "block"}},
+		"routing": map[string]any{"rules": []any{apiRule, privateBlock, bittorrentBlock}},
 	})}
 	generated := encodePreviewTestJSON(t, map[string]any{"routing": map[string]any{
 		"domainStrategy": "IPIfNonMatch",
-		"rules": []any{map[string]any{"type": "field", "outboundTag": "vpn"}},
+		"rules": []any{map[string]any{"type": "field", "outboundTag": "vpn", "domain": []string{"domain:example.org"}}},
 	}})
-	_, err := BuildRoutingPreview(template, generated)
-	if err == nil || !strings.Contains(err.Error(), "refusing to overwrite") {
-		t.Fatalf("expected safe refusal, got %v", err)
+	preview, err := BuildRoutingPreview(template, generated)
+	if err != nil { t.Fatalf("existing user rules should be preserved: %v", err) }
+	if preview.PreservedRules != 2 || preview.AddedRules != 1 {
+		t.Fatalf("preserved/added rules = %d/%d, want 2/1", preview.PreservedRules, preview.AddedRules)
 	}
+	var result struct { Routing struct { Rules []json.RawMessage `json:"rules"` } `json:"routing"` }
+	if err := json.Unmarshal(preview.Config, &result); err != nil { t.Fatal(err) }
+	if len(result.Routing.Rules) != 4 { t.Fatalf("merged rules = %d, want 4: %s", len(result.Routing.Rules), preview.Config) }
+	if !isPanelAPIRule(result.Routing.Rules[0]) { t.Fatal("panel API rule was not preserved first") }
+	if !sameJSON(result.Routing.Rules[1], encodePreviewTestJSON(t, privateBlock)) { t.Fatal("private-IP block rule was not preserved in its original position") }
+	if !sameJSON(result.Routing.Rules[2], encodePreviewTestJSON(t, bittorrentBlock)) { t.Fatal("BitTorrent block rule was not preserved in its original position") }
+	var generatedRule struct { OutboundTag string `json:"outboundTag"` }
+	if err := json.Unmarshal(result.Routing.Rules[3], &generatedRule); err != nil { t.Fatal(err) }
+	if generatedRule.OutboundTag != "vpn" { t.Fatalf("generated rule not appended after existing rules: %s", result.Routing.Rules[3]) }
 }
 
 func TestBuildRoutingPreviewRejectsMissingOutboundTag(t *testing.T) {
@@ -114,7 +127,7 @@ func TestBuildRoutingPreviewRejectsMissingInternalAPIRule(t *testing.T) {
 		"rules": []any{map[string]any{"type": "field", "outboundTag": "direct"}},
 	}})
 	_, err := BuildRoutingPreview(template, generated)
-	if err == nil || !strings.Contains(err.Error(), "internal API routing rule is missing") {
+	if err == nil || !strings.Contains(err.Error(), "must be the first existing rule") {
 		t.Fatalf("expected refusal without API rule, got %v", err)
 	}
 }
@@ -131,12 +144,12 @@ func TestValidatePreviewForCurrentRejectsStaleOrUnsafePreview(t *testing.T) {
 		{"modified DNS", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"dns":{"servers":["8.8.8.8"]},"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"vpn"}]}}`},
 		{"missing outbound", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"missing"}]}}`},
 		{"empty rules", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[]}}`},
-		{"existing user rules", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"direct"}]}}`},
+		{"reordered existing user rules", `{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"vpn"},{"outboundTag":"direct"}]}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			base := current
-			if test.name == "existing user rules" {
-				base.RawConfig = []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"outboundTag":"direct"}]}}`)
+			if test.name == "reordered existing user rules" {
+				base.RawConfig = []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"direct"}]}}`)
 			}
 			if err := ValidatePreviewForCurrent(base, []byte(test.desired)); err == nil { t.Fatal("unsafe preview was accepted") }
 		})
@@ -200,5 +213,33 @@ func TestBuildRoutingPreviewRejectsGeneratedDNSUntilAdapterSupportsIt(t *testing
 	generated := []byte(`{"dns":{"tag":"routeweaver-dns","servers":["https://1.1.1.1/dns-query"]},"routing":{"rules":[{"inboundTag":["routeweaver-dns"],"outboundTag":"vpn"}]}}`)
 	if _, err := BuildRoutingPreview(template, generated); err == nil || !strings.Contains(err.Error(), "refusing to silently omit the DNS config") {
 		t.Fatalf("expected explicit DNS preview refusal, got %v", err)
+	}
+}
+
+
+func TestValidatePreviewForCurrentAcceptsPreservedOperatorRules(t *testing.T) {
+	current := Template{RawConfig: []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"type":"field","outboundTag":"block","ip":["geoip:private"]},{"type":"field","outboundTag":"block","protocol":["bittorrent"]}]}}`)}
+	desired := []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"type":"field","outboundTag":"block","ip":["geoip:private"]},{"type":"field","outboundTag":"block","protocol":["bittorrent"]},{"type":"field","outboundTag":"vpn","domain":["domain:example.org"]}]}}`)
+	if err := ValidatePreviewForCurrent(current, desired); err != nil {
+		t.Fatalf("unchanged existing rules followed by RouteWeaver rules should be accepted: %v", err)
+	}
+	tampered := []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"type":"field","outboundTag":"direct","ip":["geoip:private"]},{"type":"field","outboundTag":"block","protocol":["bittorrent"]},{"type":"field","outboundTag":"vpn","domain":["domain:example.org"]}]}}`)
+	if err := ValidatePreviewForCurrent(current, tampered); err == nil {
+		t.Fatal("modified existing private-IP rule was accepted")
+	}
+}
+
+
+func TestBuildRoutingPreviewRejectsDuplicateInternalAPIRule(t *testing.T) {
+	apiRule := map[string]any{"type": "field", "inboundTag": []string{"api"}, "outboundTag": "api"}
+	template := Template{RawConfig: encodePreviewTestJSON(t, map[string]any{
+		"outbounds": []any{map[string]any{"tag": "direct"}, map[string]any{"tag": "vpn"}},
+		"routing": map[string]any{"rules": []any{apiRule, apiRule}},
+	})}
+	generated := encodePreviewTestJSON(t, map[string]any{"routing": map[string]any{
+		"rules": []any{map[string]any{"type": "field", "outboundTag": "vpn"}},
+	}})
+	if _, err := BuildRoutingPreview(template, generated); err == nil || !strings.Contains(err.Error(), "duplicate 3x-ui internal API") {
+		t.Fatalf("expected duplicate API rule rejection, got %v", err)
 	}
 }

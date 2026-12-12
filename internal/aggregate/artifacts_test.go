@@ -453,3 +453,33 @@ func TestWriteArtifactsRejectsSymlinkedBuildDirectoryBeforeConflictReport(t *tes
 		t.Fatalf("external build directory was modified: %q", got)
 	}
 }
+
+func TestWriteArtifactsVerifiesLocalOnlyBundleWithoutRedistribution(t *testing.T) {
+	root := t.TempDir()
+	result := Result{
+		Sources: []SourceInfo{{
+			SourceID: "local-only-feed", Category: "blocked-domains",
+			LocalUseAllowed: true, LocalUseEvidence: &LicenseEvidenceInfo{
+				Type: "written-permission", URL: "https://example.org/terms",
+				Scope: "feed-data-local-use", ReviewedAt: "2026-12-11",
+			},
+			RedistributionAllowed: false,
+		}},
+		Domains: map[string][]string{"blocked-domains": {"example.org"}},
+		Prefixes: map[string][]string{},
+		CanPublish: true,
+		CanRedistribute: false,
+	}
+	written, err := WriteArtifacts(root, result)
+	if err != nil { t.Fatalf("local-only artifact build failed: %v", err) }
+	if err := VerifyLatest(root); err != nil {
+		t.Fatalf("local-only bundle should remain locally verifiable: %v", err)
+	}
+	manifestBytes, err := os.ReadFile(written.ManifestPath)
+	if err != nil { t.Fatal(err) }
+	var manifest ArtifactManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil { t.Fatal(err) }
+	if manifest.CanRedistribute {
+		t.Fatal("local-only manifest was incorrectly marked redistributable")
+	}
+}

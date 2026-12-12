@@ -2,13 +2,13 @@ name: Go tests
 
 on:
   push:
-    branches: [main, release/v1.0.0-prep]
+    branches: [main, release/v1.0.0-prep, "feature/**"]
   pull_request:
-    branches: [main]
+    branches: [main, release/v1.0.0-prep]
   workflow_dispatch:
 
 concurrency:
-  group: routeweaver-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: routeweaver-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -68,6 +68,7 @@ jobs:
         run: |
           go run ./cmd/routeweaver validate-config
           go run ./cmd/routeweaver validate-sources
+          go run ./cmd/routeweaver validate-sources --publication config/sources.example.yaml
           go run ./cmd/routeweaver validate-sources config/sources.candidates.yaml
           go run ./cmd/routeweaver validate-lists
           go run ./cmd/routeweaver explain domain example.org

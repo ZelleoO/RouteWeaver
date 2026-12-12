@@ -53,6 +53,9 @@ class RoutingDataReleasePublisherTests(unittest.TestCase):
         self.release_dir.mkdir(parents=True)
         for name in REQUIRED:
             (self.release_dir / name).write_text("fixture\\n", encoding="utf-8")
+        (self.release_dir / "manifest.json").write_text(
+            json.dumps({"can_redistribute": True}), encoding="utf-8"
+        )
         (self.release_dir / "geosite.dat").write_bytes(b"geo")
         self.bin = self.root / "bin"
         self.bin.mkdir()
@@ -107,6 +110,13 @@ class RoutingDataReleasePublisherTests(unittest.TestCase):
         self.assertIn("draft=false", patch)
         self.assertIn("make_latest=false", patch)
         self.assertIn(".draft == false and .make_latest == false", calls[3])
+
+    def test_rejects_local_only_manifest_before_creating_release(self):
+        manifest = self.release_dir / "manifest.json"
+        manifest.write_text(json.dumps({"can_redistribute": False}), encoding="utf-8")
+        result = self.run_publisher(str(self.release_dir.relative_to(self.root)))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), [])
 
     def test_missing_required_asset_fails_before_creating_release(self):
         (self.release_dir / "xray-routing.json").unlink()

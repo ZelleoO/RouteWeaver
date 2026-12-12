@@ -14,6 +14,7 @@ import (
 type ArtifactManifest struct {
 	SchemaVersion         string         `json:"schema_version"`
 	CanPublish            bool           `json:"can_publish"`
+	CanRedistribute       bool           `json:"can_redistribute"`
 	Sources               []SourceInfo   `json:"sources"`
 	DomainCounts          map[string]int `json:"domain_counts"`
 	PrefixCounts          map[string]int `json:"prefix_counts"`
@@ -139,7 +140,7 @@ func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, 
 	if len(geoSite) > 0 { sum := sha256.Sum256(geoSite); geoSiteHash = hex.EncodeToString(sum[:]) }
 	if len(geoIP) > 0 { sum := sha256.Sum256(geoIP); geoIPHash = hex.EncodeToString(sum[:]) }
 	manifest := ArtifactManifest{
-		SchemaVersion: "1.0", CanPublish: true, Sources: result.Sources,
+		SchemaVersion: "1.0", CanPublish: true, CanRedistribute: result.CanRedistribute, Sources: result.Sources,
 		DomainCounts: make(map[string]int), PrefixCounts: make(map[string]int),
 		ConflictCount: unresolvedConflicts, ResolvedConflictCount: len(result.Conflicts) - unresolvedConflicts,
 		SHA256: aggregationHash, BundleSHA256: bundleHash,

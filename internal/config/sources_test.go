@@ -50,6 +50,42 @@ func TestDecodeSourceFileRejectsEnabledUnlicensedSource(t *testing.T) {
 	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil { t.Fatal("expected redistribution validation error") }
 }
 
+func TestDecodeSourceFileAcceptsLocalUseOnlySource(t *testing.T) {
+	input := strings.Replace(validSources, "redistribution_allowed: true", "redistribution_allowed: false", 1)
+	input = strings.Replace(input, "      attribution_required: false", `      local_use_allowed: true
+      local_use_evidence:
+        type: "explicit-data-license"
+        url: "https://example.org/local-use-terms"
+        scope: "feed-data-local-use"
+        reviewed_at: "2026-12-11"
+      attribution_required: false`, 1)
+	registry, err := DecodeSourceFile(strings.NewReader(strings.Replace(input, "enabled: false", "enabled: true", 1)))
+	if err != nil { t.Fatalf("valid local-only feed rejected: %v", err) }
+	if !registry.Sources[0].License.LocalUseAllowed || registry.Sources[0].License.RedistributionAllowed {
+		t.Fatalf("local-only permissions decoded incorrectly: %+v", registry.Sources[0].License)
+	}
+	if err := registry.ValidateForPublication(); err == nil {
+		t.Fatal("local-only source must not pass public publication validation")
+	}
+}
+
+func TestDecodeSourceFileRejectsLocalOnlySourceWithoutEvidence(t *testing.T) {
+	input := strings.Replace(validSources, "enabled: false", "enabled: true", 1)
+	input = strings.Replace(input, "redistribution_allowed: true", "redistribution_allowed: false", 1)
+	input = strings.Replace(input, "      evidence:\n        type: \"explicit-data-license\"\n        url: \"https://example.org/data-license\"\n        scope: \"feed-data\"\n        reviewed_at: \"2026-12-09\"\n", "", 1)
+	if _, err := DecodeSourceFile(strings.NewReader(input)); err == nil {
+		t.Fatal("local-only source without explicit local-use permission/evidence must be rejected")
+	}
+}
+
+func TestValidateForPublicationAcceptsOnlyRedistributableFeeds(t *testing.T) {
+	registry, err := DecodeSourceFile(strings.NewReader(strings.Replace(validSources, "enabled: false", "enabled: true", 1)))
+	if err != nil { t.Fatal(err) }
+	if err := registry.ValidateForPublication(); err != nil {
+		t.Fatalf("explicitly redistributable source should pass publication validation: %v", err)
+	}
+}
+
 func TestDecodeSourceFileRejectsDuplicateIDs(t *testing.T) {
 	input := strings.Replace(validSources, "sources:\n  - id:", "sources:\n  - id:", 1)
 	input += strings.Replace(validSources[strings.Index(validSources, "  - id:"):], "feed-one", "feed-one", 1)
