@@ -34,7 +34,7 @@ func TestDecideIPPrecedence(t *testing.T) {
 
 func TestDecideIPPrivateBlockProfile(t *testing.T) {
 	p := Policy{PrivateAction: ActionBlock}
-	for _, ip := range []string{"10.1.2.3", "127.0.0.1", "169.254.1.1", "224.0.0.1", "::1", "fc00::1"} {
+	for _, ip := range []string{"0.1.2.3", "10.1.2.3", "127.0.0.1", "169.254.1.1", "224.0.0.1", "240.0.0.1", "::1", "fc00::1"} {
 		got := p.DecideIP(netip.MustParseAddr(ip))
 		if got.Action != ActionBlock || got.Category != CategoryPrivate {
 			t.Errorf("%s: got %+v, want private BLOCK", ip, got)
