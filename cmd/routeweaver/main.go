@@ -200,7 +200,7 @@ func main() {
 		for _, finding := range findings {
 			fmt.Printf("%s [%s] %s\n", finding.Level, finding.Code, finding.Message)
 		}
-		fmt.Println("No changes were sent to the panel. Resolve findings manually, then run diagnose-3xui again.")
+		fmt.Println("No changes were sent to the panel. Resolve BLOCKER findings; review WARNING findings against the selected deployment profile.")
 	case "probe-xray":
 		if len(os.Args) != 6 {
 			usage()
