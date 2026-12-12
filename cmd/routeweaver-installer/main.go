@@ -15,8 +15,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Usage: routeweaver-installer check")
 		os.Exit(2)
 	}
-	_, systemdErr := os.Stat("/run/systemd/system")
-	report, err := installer.InspectHost("/", runtime.GOOS, runtime.GOARCH, systemdErr == nil, exec.LookPath)
+	report, err := installer.InspectHost("/", runtime.GOOS, runtime.GOARCH,
+		installer.SystemdRuntimeActive("/proc", "/run"), exec.LookPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Host inspection failed:", err)
 		os.Exit(1)
@@ -27,5 +27,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Could not encode host report")
 		os.Exit(1)
 	}
-	if !report.Supported { os.Exit(1) }
+	if !report.Supported {
+		os.Exit(1)
+	}
 }
