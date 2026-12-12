@@ -322,8 +322,8 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		fmt.Printf("OK: read-only 3x-ui preview created: %s\nRules added: %d; outbounds: %s\nNo changes were sent to the panel. Protect this file: it contains the full Xray config.\n",
-			outputPath, preview.AddedRules, strings.Join(preview.OutboundTags, ", "))
+		fmt.Printf("OK: read-only 3x-ui preview created: %s\nExisting operator rules preserved: %d; RouteWeaver rules added: %d; outbounds: %s\nExisting operator rules retain precedence over generated RouteWeaver rules. No changes were sent to the panel. Protect this file: it contains the full Xray config.\n",
+			outputPath, preview.PreservedRules, preview.AddedRules, strings.Join(preview.OutboundTags, ", "))
 	case "apply-3xui":
 		if (len(os.Args) != 8 && len(os.Args) != 9) || os.Args[2] != "--confirm" {
 			usage()
