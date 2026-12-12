@@ -6,7 +6,7 @@
 |---:|---|---|---|
 | 1 | Системные и защитные правила | Зависит от правила | Защищённые назначения не должны случайно попасть в VPN |
 | 2 | `blocked` | BLOCK | Явный пользовательский запрет соединения |
-| 3 | `private` | DIRECT | Частные/special-use IP-сети, локальные домены и dotless hostnames |
+| 3 | `private` | `policy.private_action` (`direct` или `block`) | Частные/special-use IP-сети, локальные домены и dotless hostnames; действие зависит от deployment context |
 | 4 | `force-vpn` | VPN outbound | Явное пользовательское исключение |
 | 5 | `force-direct` | DIRECT | Явное пользовательское исключение |
 | 6 | `blocked-domains` | VPN outbound | Географическая блокировка домена |
@@ -18,7 +18,9 @@
 - `blocked` — это запрет соединения, а не геоблок-лист.
 - `blocked-domains`, `blocked-ipv4`, `blocked-ipv6` — списки назначений, которые нужно направлять через VPN.
 - `force-vpn` и `force-direct` — пользовательские правила. При конфликте Force VPN выигрывает.
-- `private` защищает локальные и частные сети от случайной отправки в VPN. Для доменов это `localhost`, суффиксы `.local`, `.lan`, `.home.arpa`, `.internal`, зарезервированные `.example`, `.invalid`, `.test`, `.localdomain`, а также dotless hostnames, соответствующие Xray matcher.
+- `private` — защищённая категория, но действие задаётся явно через `policy.private_action`: `direct` для клиентского split-tunnel сценария (сохранить доступ устройства к своей LAN) или `block` для server-side proxy/VPN ENTRY (не давать удалённым VPN-клиентам обращаться к localhost/LAN сервера). Если поле отсутствует, для обратной совместимости используется `direct`.
+- В server-side proxy deployment используйте `private_action: "block"` и соответствующий `precedence` rule `private → block`. Не переносите server-side BLOCK на клиентское устройство как универсальное правило: локальная LAN пользователя обычно исключается из VPN на клиенте.
+- Для доменов `private` включает `localhost`, суффиксы `.local`, `.lan`, `.home.arpa`, `.internal`, зарезервированные `.example`, `.invalid`, `.test`, `.localdomain`, а также dotless hostnames, соответствующие Xray matcher.
 - Неизвестные назначения всегда получают DIRECT.
 
 ## Домены и IP
