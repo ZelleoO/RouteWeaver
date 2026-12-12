@@ -73,10 +73,10 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 		len(rules[1].Domain) != 0 || len(rules[1].IP) != 1 {
 		t.Fatalf("domain and IP selectors must be separate Xray rules: %+v", rules[:2])
 	}
-	if rules[0].Domain[0] != "geosite:ROUTEWEAVER_BLOCKED" { t.Fatalf("GeoSite selector missing: %+v", rules[0]) }
-	if rules[1].IP[0] != "geoip:ROUTEWEAVER_BLOCKED" { t.Fatalf("GeoIP selector missing: %+v", rules[1]) }
-	if rules[3].IP[0] != "geoip:ROUTEWEAVER_PRIVATE" { t.Fatalf("private GeoIP selector missing: %+v", rules[3]) }
-	if rules[4].Domain[0] != "geosite:ROUTEWEAVER_FORCE_VPN" || rules[8].Domain[0] != "geosite:ROUTEWEAVER_BLOCKED_DOMAINS" { t.Fatalf("category GeoSite selectors missing: %+v", rules) }
+	if rules[0].Domain[0] != "ext:geosite_routeweaver_0000000000000000.dat:ROUTEWEAVER_BLOCKED" { t.Fatalf("GeoSite selector missing: %+v", rules[0]) }
+	if rules[1].IP[0] != "ext:geoip_routeweaver_0000000000000000.dat:ROUTEWEAVER_BLOCKED" { t.Fatalf("GeoIP selector missing: %+v", rules[1]) }
+	if rules[3].IP[0] != "ext:geoip_routeweaver_0000000000000000.dat:ROUTEWEAVER_PRIVATE" { t.Fatalf("private GeoIP selector missing: %+v", rules[3]) }
+	if rules[4].Domain[0] != "ext:geosite_routeweaver_0000000000000000.dat:ROUTEWEAVER_FORCE_VPN" || rules[8].Domain[0] != "ext:geosite_routeweaver_0000000000000000.dat:ROUTEWEAVER_BLOCKED_DOMAINS" { t.Fatalf("category GeoSite selectors missing: %+v", rules) }
 	last := rules[len(rules)-1]
 	if last.Network != "tcp,udp" || last.OutboundTag != "direct-out" {
 		t.Fatalf("missing explicit DIRECT fallback: %+v", last)
@@ -142,4 +142,21 @@ func TestGenerateRoutingCanRouteDNSDirect(t *testing.T) {
 	var fragment RoutingFragment
 	if err := json.Unmarshal(encoded, &fragment); err != nil { t.Fatal(err) }
 	if fragment.Routing.Rules[0].OutboundTag != "direct-out" { t.Fatalf("DNS route = %q, want direct-out", fragment.Routing.Rules[0].OutboundTag) }
+}
+
+
+func TestGenerateRoutingUsesContentAddressedGeoDataAliases(t *testing.T) {
+	policy := testPolicy()
+	data := aggregate.Result{CanPublish: true, Domains: map[string][]string{"blocked-domains": {"example.com"}}}
+	siteAlias, ipAlias := "routeweaver_1111111111111111", "routeweaver_2222222222222222"
+	raw, err := GenerateRoutingWithAliases(policy, data, siteAlias, ipAlias)
+	if err != nil { t.Fatal(err) }
+	var fragment RoutingFragment
+	if err := json.Unmarshal(raw, &fragment); err != nil { t.Fatal(err) }
+	if got := fragment.Routing.Rules[1].IP[0]; got != "ext:geoip_"+ipAlias+".dat:ROUTEWEAVER_PRIVATE" {
+		t.Fatalf("unexpected private GeoIP selector %q", got)
+	}
+	if got := fragment.Routing.Rules[2].Domain[0]; got != "ext:geosite_"+siteAlias+".dat:ROUTEWEAVER_BLOCKED_DOMAINS" {
+		t.Fatalf("unexpected GeoSite selector %q", got)
+	}
 }

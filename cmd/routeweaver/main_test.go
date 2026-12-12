@@ -194,18 +194,12 @@ private_networks:
 	routingPath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "xray-routing.json")
 	routingJSON, err := os.ReadFile(routingPath)
 	if err != nil { t.Fatal(err) }
-	if !contains(string(routingJSON), "geosite:ROUTEWEAVER_FORCE_DIRECT") {
-		t.Fatalf("manual override GeoSite selector missing from Xray routing: %s", routingJSON)
-	}
-	geoIPPath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "geoip.dat")
-	geoIP, err := os.ReadFile(geoIPPath)
-	if err != nil { t.Fatalf("GeoIP asset missing: %v", err) }
-	if !bytes.Contains(geoIP, []byte("ROUTEWEAVER_PRIVATE")) { t.Fatal("GeoIP asset is missing ROUTEWEAVER_PRIVATE") }
-	if !bytes.Contains(geoIP, []byte{10, 0, 0, 0}) { t.Fatal("GeoIP asset is missing configured 10.0.0.0/8 network") }
 	manifestPath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "manifest.json")
 	manifestBytes, err := os.ReadFile(manifestPath)
 	if err != nil { t.Fatal(err) }
 	var manifest struct {
+		GeoSiteAlias string `json:"geosite_alias"`
+		GeoIPAlias string `json:"geoip_alias"`
 		Sources []struct {
 			SourceID string `json:"source_id"`
 			CommercialUseAllowed *bool `json:"commercial_use_allowed"`
@@ -219,6 +213,19 @@ private_networks:
 		} `json:"sources"`
 	}
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil { t.Fatal(err) }
+	expectedSite := "ext:geosite_" + manifest.GeoSiteAlias + ".dat:ROUTEWEAVER_FORCE_DIRECT"
+	if manifest.GeoSiteAlias == "" || !contains(string(routingJSON), expectedSite) {
+		t.Fatalf("manual override custom GeoSite selector missing from Xray routing: %s", routingJSON)
+	}
+	expectedIP := "ext:geoip_" + manifest.GeoIPAlias + ".dat:ROUTEWEAVER_PRIVATE"
+	if manifest.GeoIPAlias == "" || !contains(string(routingJSON), expectedIP) {
+		t.Fatalf("private custom GeoIP selector missing from Xray routing: %s", routingJSON)
+	}
+	geoIPPath := filepath.Join(dataRoot, "build", "releases", entries[0].Name(), "geoip.dat")
+	geoIP, err := os.ReadFile(geoIPPath)
+	if err != nil { t.Fatalf("GeoIP asset missing: %v", err) }
+	if !bytes.Contains(geoIP, []byte("ROUTEWEAVER_PRIVATE")) { t.Fatal("GeoIP asset is missing ROUTEWEAVER_PRIVATE") }
+	if !bytes.Contains(geoIP, []byte{10, 0, 0, 0}) { t.Fatal("GeoIP asset is missing configured 10.0.0.0/8 network") }
 	if len(manifest.Sources) == 0 || manifest.Sources[0].SourceID != "feed" || manifest.Sources[0].LicenseEvidence == nil {
 		t.Fatalf("source license evidence missing from generated manifest: %+v", manifest.Sources)
 	}

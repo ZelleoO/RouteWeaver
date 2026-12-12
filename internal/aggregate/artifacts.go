@@ -26,6 +26,8 @@ type ArtifactManifest struct {
 	XrayRoutingSHA256     string         `json:"xray_routing_sha256,omitempty"`
 	GeoSiteSHA256         string         `json:"geosite_sha256,omitempty"`
 	GeoIPSHA256           string         `json:"geoip_sha256,omitempty"`
+	GeoSiteAlias          string         `json:"geosite_alias,omitempty"`
+	GeoIPAlias            string         `json:"geoip_alias,omitempty"`
 }
 
 type LatestArtifact struct {
@@ -63,11 +65,28 @@ func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, 
 	if len(xrayRouting) > 0 {
 		routingText := string(xrayRouting)
 		if strings.Contains(routingText, "geosite:") && len(geoSite) == 0 {
-			return WrittenArtifacts{}, fmt.Errorf("Xray routing references GeoSite selectors but geosite.dat is missing")
+			return WrittenArtifacts{}, fmt.Errorf("Xray routing references built-in GeoSite selectors but geosite.dat is missing")
 		}
 		if strings.Contains(routingText, "geoip:") && len(geoIP) == 0 {
-			return WrittenArtifacts{}, fmt.Errorf("Xray routing references GeoIP selectors but geoip.dat is missing")
+			return WrittenArtifacts{}, fmt.Errorf("Xray routing references built-in GeoIP selectors but geoip.dat is missing")
 		}
+		siteAlias, err := extractResourceAlias(routingText, "geosite")
+		if err != nil { return WrittenArtifacts{}, err }
+		ipAlias, err := extractResourceAlias(routingText, "geoip")
+		if err != nil { return WrittenArtifacts{}, err }
+		if siteAlias != "" && len(geoSite) == 0 {
+			return WrittenArtifacts{}, fmt.Errorf("Xray routing references custom GeoSite selectors but geosite.dat is missing")
+		}
+		if ipAlias != "" && len(geoIP) == 0 {
+			return WrittenArtifacts{}, fmt.Errorf("Xray routing references custom GeoIP selectors but geoip.dat is missing")
+		}
+		if result.GeoSiteAlias != "" && result.GeoSiteAlias != siteAlias {
+			return WrittenArtifacts{}, fmt.Errorf("aggregation GeoSite alias does not match Xray routing")
+		}
+		if result.GeoIPAlias != "" && result.GeoIPAlias != ipAlias {
+			return WrittenArtifacts{}, fmt.Errorf("aggregation GeoIP alias does not match Xray routing")
+		}
+		result.GeoSiteAlias, result.GeoIPAlias = siteAlias, ipAlias
 	}
 	if err := os.MkdirAll(root, 0o750); err != nil {
 		return WrittenArtifacts{}, fmt.Errorf("create artifact root: %w", err)
@@ -145,6 +164,7 @@ func WriteArtifactsWithAssets(root string, result Result, xrayRouting, geoSite, 
 		ConflictCount: unresolvedConflicts, ResolvedConflictCount: len(result.Conflicts) - unresolvedConflicts,
 		SHA256: aggregationHash, BundleSHA256: bundleHash,
 		ConflictReportSHA256: reportHash, XrayRoutingSHA256: xrayHash, GeoSiteSHA256: geoSiteHash, GeoIPSHA256: geoIPHash,
+		GeoSiteAlias: result.GeoSiteAlias, GeoIPAlias: result.GeoIPAlias,
 	}
 	for category, values := range result.Domains {
 		manifest.DomainCounts[category] = len(values)
@@ -288,4 +308,34 @@ func replaceAtomic(path string, data []byte, mode os.FileMode) error {
 		return fmt.Errorf("publish build artifact: %w", err)
 	}
 	return nil
+}
+
+
+// extractResourceAlias finds the single content-addressed Xray ext resource alias
+// referenced for a GeoSite or GeoIP file. Multiple aliases are rejected because
+// one RouteWeaver bundle contains one resource file of each kind.
+func extractResourceAlias(routingText, kind string) (string, error) {
+	marker := "ext:" + kind + "_"
+	alias := ""
+	remaining := routingText
+	for {
+		index := strings.Index(remaining, marker)
+		if index < 0 { break }
+		remaining = remaining[index+len(marker):]
+		end := strings.IndexByte(remaining, ':')
+		if end < 0 { return "", fmt.Errorf("malformed Xray external %s selector", kind) }
+		filename := remaining[:end]
+		if !strings.HasSuffix(filename, ".dat") { return "", fmt.Errorf("invalid Xray external %s filename %q", kind, filename) }
+		candidate := strings.TrimSuffix(filename, ".dat")
+		const prefix = "routeweaver_"
+		if !strings.HasPrefix(candidate, prefix) || len(candidate) != len(prefix)+16 {
+			return "", fmt.Errorf("invalid RouteWeaver %s resource alias %q", kind, candidate)
+		}
+		if _, err := hex.DecodeString(strings.TrimPrefix(candidate, prefix)); err != nil {
+			return "", fmt.Errorf("invalid RouteWeaver %s resource alias %q", kind, candidate)
+		}
+		if alias != "" && alias != candidate { return "", fmt.Errorf("Xray routing references multiple RouteWeaver %s resources", kind) }
+		alias = candidate
+	}
+	return alias, nil
 }

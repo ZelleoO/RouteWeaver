@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
 	"github.com/ZelleoO/RouteWeaver/internal/config"
 	"github.com/ZelleoO/RouteWeaver/internal/deploy"
@@ -183,8 +185,11 @@ func main() {
 		fmt.Printf("OK: latest artifact release in %s passed checksum and bundle verification.\n", root)
 	case "diagnose-3xui":
 		if len(os.Args) != 3 { usage(); os.Exit(2) }
-		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
-		client, err := threexui.NewClient(os.Args[2], token, nil)
+		token, err := read3XUIToken()
+		if err != nil { fail(err) }
+		panelURL, err := resolve3XUIBaseURL(os.Args[2])
+		if err != nil { fail(err) }
+		client, err := threexui.NewClient(panelURL, token, nil)
 		if err != nil { fail(err) }
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -223,8 +228,11 @@ func main() {
 			result.StatusCode, result.TLSVersion, result.Duration.Round(time.Millisecond))
 	case "route-test-3xui":
 		if len(os.Args) < 6 || len(os.Args) > 8 { usage(); os.Exit(2) }
-		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
-		client, err := threexui.NewClient(os.Args[2], token, nil)
+		token, err := read3XUIToken()
+		if err != nil { fail(err) }
+		panelURL, err := resolve3XUIBaseURL(os.Args[2])
+		if err != nil { fail(err) }
+		client, err := threexui.NewClient(panelURL, token, nil)
 		if err != nil { fail(err) }
 		destination := os.Args[4]
 		request := threexui.RouteTestRequest{Port:443,Network:"tcp"}
@@ -249,13 +257,54 @@ func main() {
 		fmt.Printf("Live Xray decision: %s; matched rule: %t; balancers: %s\n", selected, result.Matched, strings.Join(result.GroupTags, ", "))
 		if selected != os.Args[5] { fail(fmt.Errorf("expected outbound %q, got %q", os.Args[5], selected)) }
 		fmt.Println("OK: active Xray router selected the expected outbound. No traffic was sent to the destination.")
+	case "setup-3xui":
+		if len(os.Args) != 2 {
+			usage()
+			os.Exit(2)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		discovery, err := threexui.DiscoverLocal(ctx)
+		if err != nil {
+			fail(err)
+		}
+		token, err := read3XUIToken()
+		if err != nil {
+			fail(err)
+		}
+		client, err := threexui.NewClient(discovery.BaseURL, token, nil)
+		if err != nil {
+			fail(err)
+		}
+		template, err := client.GetXrayTemplate(ctx)
+		if err != nil {
+			fail(fmt.Errorf("read-only connection to the discovered local 3x-ui panel failed: %w", err))
+		}
+		findings, err := threexui.DiagnoseTemplate(template)
+		if err != nil {
+			fail(err)
+		}
+		fmt.Printf("OK: local 3x-ui discovered and inspected. Port: %d; inbounds: %d; outbounds: %d; routing rules: %d. Panel path and configuration values were not printed.\n",
+			discovery.Port, template.InboundCount, len(template.OutboundTags), template.RoutingRuleCount)
+		if len(findings) == 0 {
+			fmt.Println("No known RouteWeaver compatibility blockers detected. No panel changes were made.")
+			return
+		}
+		fmt.Printf("Compatibility findings: %d\n", len(findings))
+		for _, finding := range findings {
+			fmt.Printf("%s [%s]\n", finding.Level, finding.Code)
+		}
+		fmt.Println("Read-only setup finished. No panel configuration, VPN, DNS, firewall, or service state was changed.")
 	case "inspect-3xui":
 		if len(os.Args) != 3 {
 			usage()
 			os.Exit(2)
 		}
-		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
-		client, err := threexui.NewClient(os.Args[2], token, nil)
+		token, err := read3XUIToken()
+		if err != nil { fail(err) }
+		panelURL, err := resolve3XUIBaseURL(os.Args[2])
+		if err != nil { fail(err) }
+		client, err := threexui.NewClient(panelURL, token, nil)
 		if err != nil {
 			fail(err)
 		}
@@ -273,8 +322,11 @@ func main() {
 			usage()
 			os.Exit(2)
 		}
-		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
-		client, err := threexui.NewClient(os.Args[2], token, nil)
+		token, err := read3XUIToken()
+		if err != nil { fail(err) }
+		panelURL, err := resolve3XUIBaseURL(os.Args[2])
+		if err != nil { fail(err) }
+		client, err := threexui.NewClient(panelURL, token, nil)
 		if err != nil {
 			fail(err)
 		}
@@ -329,8 +381,11 @@ func main() {
 			usage()
 			os.Exit(2)
 		}
-		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
-		client, err := threexui.NewClient(os.Args[3], token, nil)
+		token, err := read3XUIToken()
+		if err != nil { fail(err) }
+		panelURL, err := resolve3XUIBaseURL(os.Args[3])
+		if err != nil { fail(err) }
+		client, err := threexui.NewClient(panelURL, token, nil)
 		if err != nil { fail(err) }
 		previewPath, xrayBinary := os.Args[5], os.Args[6]
 		info, err := os.Lstat(previewPath)
@@ -352,6 +407,15 @@ func main() {
 		if err := validatePreviewBytes(os.Args[4], previewBytes, xrayBinary); err != nil {
 			fail(fmt.Errorf("offline Xray validation failed; panel was not changed: %w", err))
 		}
+		assetDir, err := deploy.ResolveAssetDirectoryForService(ctx, "x-ui.service", xrayBinary)
+		if err != nil { fail(fmt.Errorf("discover the local 3x-ui Xray asset directory: %w", err)) }
+		installedGeoData, err := deploy.InstallGeoData(os.Args[4], assetDir)
+		if err != nil {
+			fail(fmt.Errorf("install versioned GeoData before panel update: %w", err))
+		}
+		if err := client.ValidateGeoDataConfig(ctx, previewBytes); err != nil {
+			fail(fmt.Errorf("3x-ui cannot resolve the installed RouteWeaver GeoData; panel was not changed: %w", err))
+		}
 		var routeAssertions []threexui.RouteAssertion
 		if len(os.Args) == 9 {
 			routeAssertions, err = loadRouteAssertions(os.Args[8])
@@ -359,8 +423,8 @@ func main() {
 		}
 		result, err := threexui.ApplyWithRouteAssertions(ctx, client, threexui.Template{RawConfig: previewBytes}, os.Args[7], routeAssertions)
 		if err != nil { fail(err) }
-		fmt.Printf("OK: 3x-ui template applied and verified. Xray state: %s. Route assertions: %d. Backup: %s. Backup SHA-256: %s\n",
-			result.RuntimeState, len(routeAssertions), result.BackupPath, result.BackupSHA256)
+		fmt.Printf("OK: 3x-ui template applied and verified. Xray state: %s. Route assertions: %d. GeoData files: %s. Backup: %s. Backup SHA-256: %s\n",
+			result.RuntimeState, len(routeAssertions), strings.Join(installedGeoData, ", "), result.BackupPath, result.BackupSHA256)
 	case "validate-3xui-preview":
 		if len(os.Args) != 5 { usage(); os.Exit(2) }
 		if err := deploy.ValidateConfig(os.Args[2], os.Args[3], os.Args[4]); err != nil { fail(err) }
@@ -685,7 +749,9 @@ func runBuild(sourcesPath, root, policyPath string, updateSources bool) error {
 	if err != nil {
 		return fmt.Errorf("generate Xray GeoData: %w", err)
 	}
-	routingJSON, err := xray.GenerateRouting(policyConfig, result)
+	result.GeoSiteAlias = geodata.ResourceAlias(geoAssets.GeoSite)
+	result.GeoIPAlias = geodata.ResourceAlias(geoAssets.GeoIP)
+	routingJSON, err := xray.GenerateRoutingWithAliases(policyConfig, result, result.GeoSiteAlias, result.GeoIPAlias)
 	if err != nil {
 		return err
 	}
@@ -869,6 +935,40 @@ func printDownloadResult(w io.Writer, result releasefeed.Result) {
 		result.Tag, result.Repository, result.Files, result.Bytes, result.BundleSHA256)
 }
 
+func resolve3XUIBaseURL(value string) (string, error) {
+	if value != "--auto" {
+		return value, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	discovery, err := threexui.DiscoverLocal(ctx)
+	if err != nil {
+		return "", err
+	}
+	return discovery.BaseURL, nil
+}
+
+func read3XUIToken() (string, error) {
+	if token := strings.TrimSpace(os.Getenv("ROUTEWEAVER_3XUI_TOKEN")); token != "" {
+		return token, nil
+	}
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		return "", errors.New("3x-ui API token is required: set ROUTEWEAVER_3XUI_TOKEN or run this command interactively")
+	}
+	fmt.Fprint(os.Stderr, "3x-ui API token (input hidden): ")
+	value, err := term.ReadPassword(fd)
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return "", errors.New("could not read the 3x-ui API token securely")
+	}
+	token := strings.TrimSpace(string(value))
+	if token == "" {
+		return "", errors.New("3x-ui API token cannot be empty")
+	}
+	return token, nil
+}
+
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "error:", err)
 	os.Exit(1)
@@ -893,12 +993,14 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  routeweaver recover-xray --confirm <activation-parent-dir> <xray-binary> <systemd-unit> (rolls back interrupted activation unless completed version is healthy)")
 	fmt.Fprintln(os.Stderr, "  routeweaver rollback-xray --confirm <active-dir> <backup-dir> <failed-dir> <xray-binary> <systemd-unit>")
 	fmt.Fprintln(os.Stderr, "  routeweaver validate-3xui-preview <data-root> <preview.json> <xray-binary>")
-	fmt.Fprintln(os.Stderr, "  routeweaver apply-3xui --confirm <panel-url> <data-root> <preview.json> <xray-binary> <new-backup.json> [route-checks.json]")
-	fmt.Fprintln(os.Stderr, "  routeweaver diagnose-3xui <https-panel-base-url> (read-only; token: ROUTEWEAVER_3XUI_TOKEN)")
-	fmt.Fprintln(os.Stderr, "  routeweaver route-test-3xui <https-panel-base-url> <domain|ip> <destination> <expected-outbound-tag> [tcp|udp] [port]")
+	fmt.Fprintln(os.Stderr, "  routeweaver apply-3xui --confirm <panel-url|--auto> <data-root> <preview.json> <xray-binary> <new-backup.json> [route-checks.json]")
+	fmt.Fprintln(os.Stderr, "  3x-ui URL policy: HTTPS for remote hosts; HTTP only for localhost/127.0.0.1/::1.")
+	fmt.Fprintln(os.Stderr, "  routeweaver diagnose-3xui <panel-base-url|--auto> (read-only; token: ROUTEWEAVER_3XUI_TOKEN)")
+	fmt.Fprintln(os.Stderr, "  routeweaver route-test-3xui <panel-base-url|--auto> <domain|ip> <destination> <expected-outbound-tag> [tcp|udp] [port]")
 	fmt.Fprintln(os.Stderr, "  routeweaver probe-xray <loopback-socks5-address> <https-url> <expected-http-status> <expected-body-marker>")
-	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <https-panel-base-url> (token: ROUTEWEAVER_3XUI_TOKEN)")
-	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <https-panel-base-url> <data-root> <new-preview.json> (read-only)")
+	fmt.Fprintln(os.Stderr, "  routeweaver inspect-3xui <panel-base-url|--auto> (token: ROUTEWEAVER_3XUI_TOKEN)")
+	fmt.Fprintln(os.Stderr, "  routeweaver setup-3xui (Linux; auto-discover and read-only inspect local 3x-ui; token: ROUTEWEAVER_3XUI_TOKEN)")
+	fmt.Fprintln(os.Stderr, "  routeweaver plan-3xui <panel-base-url|--auto> <data-root> <new-preview.json> (read-only)")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain domain <name> [policy.yaml]")
 	fmt.Fprintln(os.Stderr, "  routeweaver explain ip <address> [policy.yaml]")
 }

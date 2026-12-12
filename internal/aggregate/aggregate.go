@@ -71,6 +71,8 @@ type Conflict struct {
 }
 
 type Result struct {
+	GeoSiteAlias string `json:"geosite_alias,omitempty"`
+	GeoIPAlias string `json:"geoip_alias,omitempty"`
 	Sources []SourceInfo `json:"sources"`
 	Domains map[string][]string `json:"domains"`
 	Prefixes map[string][]string `json:"prefixes"`

@@ -6,10 +6,10 @@ external destination traffic is used. API credentials are kept out of output.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import pathlib
-import shutil
 import ssl
 import subprocess
 import sys
@@ -100,13 +100,9 @@ def prepare_compatible_test_template():
     if len(api_rules) != 1:
         raise RuntimeError("pinned stock panel template did not contain exactly one internal API rule")
 
-    # Replace stock GeoData only after the stock panel has booted; its initial
-    # template references the built-in geoip:private category.
-    latest = json.loads((DATA_ROOT / "build" / "latest.json").read_text())
-    release_dir = DATA_ROOT / "build" / latest["release_dir"]
-    asset_dir = pathlib.Path(os.environ["XUI_BIN_FOLDER"])
-    for asset in ("geoip.dat", "geosite.dat"):
-        shutil.copyfile(release_dir / asset, asset_dir / asset)
+    # Keep the panel's stock geosite.dat/geoip.dat untouched. The RouteWeaver
+    # apply path must install its own content-addressed ext resources alongside
+    # those files and prove that the panel can resolve them through its API.
 
     # This is a disposable panel. The test deliberately performs the manual
     # migration described in docs/three-x-ui-migration.md: retain API routing,
@@ -257,6 +253,11 @@ def main():
         try:
             wait_for_panel()
             ORIGINAL = get_template()
+            asset_dir = pathlib.Path(os.environ["XUI_BIN_FOLDER"])
+            stock_geo_hashes = {
+                name: hashlib.sha256((asset_dir / name).read_bytes()).hexdigest()
+                for name in ("geosite.dat", "geoip.dat")
+            }
             prepare_compatible_test_template()
             pre_apply_template = get_template()
             rollback_route_baseline = route_test_snapshot("deny.example.net")
@@ -294,6 +295,23 @@ def main():
                 str(PREVIEW), str(XRAY_BINARY), str(BACKUP), str(checks_path),
             )
             verify_live_routes()
+            # Both stock databases must remain byte-for-byte unchanged. The panel
+            # must additionally list the exact versioned resources from this bundle.
+            for name, digest in stock_geo_hashes.items():
+                current = hashlib.sha256((asset_dir / name).read_bytes()).hexdigest()
+                if current != digest:
+                    raise RuntimeError(f"stock Xray GeoData file was modified: {name}")
+            latest = json.loads((DATA_ROOT / "build" / "latest.json").read_text())
+            release_dir = DATA_ROOT / "build" / latest["release_dir"]
+            manifest = json.loads((release_dir / "manifest.json").read_text())
+            visible_files = {item.get("name") for item in request("GET", "/panel/api/xray/geodata/files")}
+            for kind, key in (("geosite", "geosite_alias"), ("geoip", "geoip_alias")):
+                alias = manifest.get(key, "")
+                if alias:
+                    expected = f"{kind}_{alias}.dat"
+                    if expected not in visible_files:
+                        raise RuntimeError(f"3x-ui does not list installed custom GeoData file: {expected}")
+            print("PASS real-panel GeoData E2E: custom resources visible; stock GeoData unchanged")
             status = request("GET", "/panel/api/server/status")
             if status.get("xray", {}).get("state") != "running":
                 raise RuntimeError("Xray did not remain running after live route assertions")
@@ -303,10 +321,8 @@ def main():
             # exercise the same API restoration path before stopping the panel.
             if ORIGINAL is not None and PROCESS.poll() is None:
                 try:
-                    asset_dir = pathlib.Path(os.environ["XUI_BIN_FOLDER"])
-                    original_assets = asset_dir.parent / "xray"
-                    for asset in ("geoip.dat", "geosite.dat"):
-                        shutil.copyfile(original_assets / asset, asset_dir / asset)
+                    # Custom RouteWeaver files are immutable and unreferenced
+                    # after template rollback; stock GeoData was never replaced.
                     update_template(*ORIGINAL)
                 except Exception:
                     print("WARNING: isolated panel cleanup restore failed", file=sys.stderr)

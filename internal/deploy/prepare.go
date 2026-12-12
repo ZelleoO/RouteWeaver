@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -182,18 +181,10 @@ func Prepare(dataRoot, configPath, xrayBinary, stageDir string) error {
 	if err := os.Mkdir(assetsDir, 0o750); err != nil {
 		return fmt.Errorf("create staging assets directory: %w", err)
 	}
-	for _, name := range []string{"geosite.dat", "geoip.dat"} {
-		source := filepath.Join(releaseDir, name)
-		_, err := os.Lstat(source)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("inspect %s: %w", name, err)
-		}
-		if err := copyBoundedFile(source, filepath.Join(assetsDir, name), 512<<20, 0o640); err != nil {
-			return fmt.Errorf("stage %s: %w", name, err)
-		}
+	manifest, err := readArtifactManifest(releaseDir)
+	if err != nil { return fmt.Errorf("read release manifest: %w", err) }
+	if err := stageGeoDataAssets(releaseDir, assetsDir, resourceDirectory(xrayBinary), manifest); err != nil {
+		return fmt.Errorf("stage GeoData assets: %w", err)
 	}
 	configOut := filepath.Join(tempDir, "config.json")
 	if err := writeNew(configOut, stagedConfig, 0o600); err != nil {

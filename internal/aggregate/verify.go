@@ -172,6 +172,19 @@ func verifyReleaseDirectory(releaseDir string, latest LatestArtifact) error {
 	if checked["geoip.dat"] && checkedHashes["geoip.dat"] != manifest.GeoIPSHA256 {
 		return fmt.Errorf("GeoIP digest does not match manifest")
 	}
+	if checked["xray-routing.json"] {
+		routingBytes, err := os.ReadFile(filepath.Join(releaseDir, "xray-routing.json"))
+		if err != nil { return fmt.Errorf("read Xray routing for GeoData alias verification: %w", err) }
+		siteAlias, err := extractResourceAlias(string(routingBytes), "geosite")
+		if err != nil { return err }
+		ipAlias, err := extractResourceAlias(string(routingBytes), "geoip")
+		if err != nil { return err }
+		if siteAlias != manifest.GeoSiteAlias || ipAlias != manifest.GeoIPAlias {
+			return fmt.Errorf("release manifest GeoData aliases do not match Xray routing")
+		}
+	} else if manifest.GeoSiteAlias != "" || manifest.GeoIPAlias != "" {
+		return fmt.Errorf("release manifest declares GeoData aliases without Xray routing")
+	}
 	return nil
 }
 

@@ -32,15 +32,15 @@ API docs и реализация должны быть повторно пров
 4. **Outbound validation.** Проверить, что outbound tags, на которые ссылаются generated rules, существуют в актуальном panel template.
 5. **Preview first.** По умолчанию выполнять read-only plan/diff. Live write требует отдельного явного флага/подтверждения.
 6. **Backup before write.** Сохранить исходный полный template в локальный backup до отправки изменений. Файл содержит чувствительные данные и должен создаваться с ограниченными правами, исключаться из Git и никогда не отправляться в логи.
-7. **TLS required.** Bearer token передаётся только по HTTPS с проверкой сертификата. Не поддерживать отключение проверки TLS в production adapter.
-8. **No credentials in args/logs.** Token считывается из переменной окружения или защищённого файла; никогда не передаётся как CLI positional argument и не печатается.
+7. **TLS / loopback boundary.** Для любого удалённого адреса Bearer token передаётся только по HTTPS с проверкой сертификата. HTTP разрешён исключительно для `localhost`, `127.0.0.1` и `::1`; для `localhost` соединение принудительно устанавливается только на разрешённый loopback IP, а HTTP proxy отключён. HTTP к LAN/private/public IP, wildcard или другим DNS-именам запрещён. Проверку TLS для HTTPS отключать нельзя.
+8. **No credentials in args/logs.** Token считывается из переменной окружения или запрашивается со скрытым вводом в интерактивном терминале; никогда не передаётся как CLI positional argument и не печатается.
 9. **Bounded HTTP.** Таймауты, лимит response body, запрет redirect на другой origin, только HTTP methods/paths из allowlist.
 10. **Verify after apply.** После write повторно прочитать конфигурацию, сравнить её с ожидаемым результатом, проверить состояние Xray через доступный panel status endpoint и подтвердить runtime readiness.
 11. **Rollback is explicit.** При неуспехе отправить сохранённый прежний template обратно и повторно проверить результат. Если rollback не подтверждён, завершиться с отдельным критическим кодом и оставить backup для ручного восстановления.
 
 ## Предлагаемый workflow
 
-1. Проверить base URL, HTTPS, API token и версию 3x-ui.
+1. Проверить base URL (HTTPS для удалённого адреса либо HTTP только для loopback), API token и версию 3x-ui.
 2. Получить текущий template через `POST /panel/api/xray/`.
 3. Проверить envelope, разобрать `obj.xraySetting`, сохранить точную копию для backup.
 4. Загрузить проверенный RouteWeaver bundle и сформировать generated routing fragment.
@@ -83,17 +83,41 @@ API docs и реализация должны быть повторно пров
 - [3x-ui outbound/routing operations](https://github.com/MHSanaei/3x-ui/blob/03f9c1da16edaa772e1687cc0e76859e6a373a80/docs/content/docs/en/operations/outbounds-routing.mdx)
 
 
+## Автоматическое обнаружение локальной 3x-ui
+
+Для Linux добавлена команда первичной настройки без ручного ввода URL панели:
+
+```bash
+routeweaver setup-3xui
+```
+
+Команда выполняет только read-only обнаружение и диагностику:
+
+- находит исполняемый файл из `x-ui.service` через systemd, не предполагая фиксированный каталог установки;
+- вызывает штатную команду `x-ui setting -show` и извлекает только порт и `webBasePath` в памяти;
+- не выводит и не сохраняет полный вывод настроек, поскольку он может содержать секреты;
+- получает MainPID службы и проверяет через `ss -ltnp`, что настроенный порт слушает именно процесс x-ui и только loopback-адрес;
+- отказывается продолжать при wildcard/LAN/public bind, неизвестном владельце сокета, отсутствии systemd/iproute2 или неоднозначных настройках;
+- строит локальный URL `http://127.0.0.1:<port>/<webBasePath>/` и читает Xray template через уже существующий защищённый API-клиент;
+- выводит только безопасные счётчики и диагностические коды. Сам путь панели и полный Xray config не печатаются.
+
+API token берётся из `ROUTEWEAVER_3XUI_TOKEN`; если переменная не задана и команда запущена в интерактивном терминале, токен запрашивается со скрытым вводом. Передавать token аргументом команды нельзя. Параметр `--auto` поддерживается также командами `inspect-3xui`, `diagnose-3xui`, `plan-3xui`, `route-test-3xui` и `apply-3xui`; он повторно обнаруживает локальную панель, поэтому пользователю не нужно копировать её URL или webBasePath. Для удалённой панели по-прежнему можно передать явный HTTPS URL.
+
+**Граница безопасности:** команда не вызывает API update, не меняет 3x-ui, Xray, VPN, DNS, firewall, systemd unit или сетевые настройки. Она не включает feeds и не выполняет Apply. На не-Linux системах локальное обнаружение пока явно не поддерживается.
+
 ## Реализованный первый этап: read-only inspection
 
 В RouteWeaver добавлен пакет `internal/threexui` и команда:
 
 ```bash
-export ROUTEWEAVER_3XUI_TOKEN='...'
-routeweaver inspect-3xui https://panel.example.com/<panel-path>
+# API token is requested with hidden input; for automation use a protected environment variable.
+routeweaver inspect-3xui --auto
+# Для панели, слушающей только loopback на этом же сервере:
+routeweaver inspect-3xui http://127.0.0.1:13852/<panel-path>
 ```
 
 Команда:
-- требует HTTPS и Bearer token из переменной окружения `ROUTEWEAVER_3XUI_TOKEN`;
+- требует HTTPS для удалённых адресов; HTTP разрешает только для loopback (`localhost`, `127.0.0.1`, `::1`) и использует Bearer token из переменной окружения `ROUTEWEAVER_3XUI_TOKEN`;
 - обращается только к `POST /panel/api/xray/` для чтения текущего template;
 - запрещает HTTP redirects, ограничивает ответ 4 MiB и имеет сетевой timeout;
 - проверяет API envelope, JSON template, outbound tags и структуру routing;
@@ -116,8 +140,8 @@ Outbound tags: direct, blocked, proxy
 Добавлена функция `BuildRoutingPreview` и команда:
 
 ```bash
-export ROUTEWEAVER_3XUI_TOKEN='...'
-routeweaver plan-3xui https://panel.example.com/<panel-path> /var/lib/routeweaver ./protected/routeweaver-preview.json
+# API token is requested with hidden input; for automation use a protected environment variable.
+routeweaver plan-3xui --auto /var/lib/routeweaver ./protected/routeweaver-preview.json
 ```
 
 Команда повторно читает текущий template панели, проверяет локальный bundle через aggregate.VerifyLatest, извлекает routing fragment из его content-addressed release directory и формирует полный локальный Xray config для предварительной проверки.
@@ -170,7 +194,7 @@ CI проверяет команду на закреплённом Xray-core v26
 Добавлена команда явного применения:
 
 ```bash
-export ROUTEWEAVER_3XUI_TOKEN='...'
+# API token is requested with hidden input; for automation use a protected environment variable.
 routeweaver apply-3xui --confirm \
   https://panel.example.com/<panel-path> \
   /var/lib/routeweaver \
@@ -222,8 +246,10 @@ routeweaver apply-3xui --confirm \
 Добавлена команда:
 
 ```bash
-export ROUTEWEAVER_3XUI_TOKEN='...'
+# API token is requested with hidden input; for automation use a protected environment variable.
 routeweaver diagnose-3xui https://panel.example.com/<panel-path>
+# Для локальной панели на том же сервере:
+routeweaver diagnose-3xui http://127.0.0.1:13852/<panel-path>
 ```
 
 Команда получает текущий template через read-only API и выводит все обнаруженные блокеры за один проход. Проверяются:
@@ -260,7 +286,7 @@ routeweaver diagnose-3xui https://panel.example.com/<panel-path>
 RouteWeaver предоставляет read-only метод `Client.TestRoute` и CLI:
 
 ```bash
-export ROUTEWEAVER_3XUI_TOKEN='...'
+# API token is requested with hidden input; for automation use a protected environment variable.
 routeweaver route-test-3xui https://panel.example.com/<panel-path> domain blocked.example vpn-exit tcp 443
 routeweaver route-test-3xui https://panel.example.com/<panel-path> ip 203.0.113.10 direct udp 443
 ```
@@ -329,3 +355,24 @@ routeweaver apply-3xui --confirm https://panel.example.com/<panel-path> ./data .
 ## DNS policy support in the current adapter
 
 The guarded 3x-ui preview/apply currently rejects any generated DNS object. This is intentional fail-closed behavior: the adapter only owns the agreed routing fields and cannot yet preserve, compare and verify the panel's DNS object safely. It must not silently drop a DNS block produced by RouteWeaver. The isolated 3x-ui E2E uses a DNS-free fixture; a separate unit test asserts that DNS-enabled previews are rejected. For DNS policy, use standard Xray prepare/activation or configure DNS manually in the panel. Do not treat 3x-ui apply as applying RouteWeaver DNS policy.
+
+## Custom GeoData: обязательная подготовка перед apply
+
+Xray routing теперь использует отдельные content-addressed ресурсы `ext:geosite_routeweaver_<hash>.dat:ROUTEWEAVER_*` и `ext:geoip_routeweaver_<hash>.dat:ROUTEWEAVER_*`. Bundle сохраняет исходные `geosite.dat` / `geoip.dat`, но они не копируются поверх штатных файлов Xray. Новые файлы устанавливаются под версионными именами; это позволяет оставить предыдущую GeoData доступной для rollback.
+
+`apply-3xui --confirm` выполняет следующий preflight до любого panel config write:
+1. Проверяет release manifest, SHA-256 и content-derived alias каждого ресурса.
+2. Устанавливает недостающие файлы в каталог Xray resources атомарно и без overwrite. Если файл с таким именем уже существует с другим содержимым, команда останавливается.
+3. Запрашивает `GET /panel/api/xray/geodata/files` и требует, чтобы запущенная панель видела все необходимые файлы.
+4. Передаёт GeoSite и GeoIP selectors в `POST /panel/api/xray/geodata/validate`; неизвестный файл или категория блокирует apply.
+5. Только после успешной проверки выполняет существующий guarded template backup/apply/read-after-write/runtime/route assertions.
+
+**Команда запускается на самом сервере 3x-ui.** Установка ресурсов выполняется локально в файловую систему, API панели используется для подтверждения того, что процесс 3x-ui читает именно этот каталог. Если RouteWeaver запустить на другой машине, локальная установка не попадёт на сервер панели и API validation должна отказать.
+
+Asset directory для `apply-3xui` разрешается в следующем порядке: явные переменные текущего процесса (`ROUTEWEAVER_XRAY_ASSET_DIR`, `XRAY_LOCATION_ASSET`, `xray.location.asset`, `XUI_BIN_FOLDER`); затем те же известные ключи из `Environment` выбранной systemd-службы `x-ui.service`; затем каталог рядом с переданным Xray binary. Значение из systemd читается в памяти с лимитом 64 KiB, stderr и остальные переменные не выводятся. Путь должен быть абсолютным, нормализованным, существующим реальным каталогом; symlink отклоняется. Если systemd environment не содержит asset path, fallback на каталог Xray binary всё равно не считается доказательством правильности: обязательна успешная проверка через panel API, что запущенная панель видит каждый файл и категорию. Для production запусков не задавайте override наугад.
+
+При неуспехе до изменения template новые файлы могут остаться как неиспользуемые immutable assets; текущий config не затрагивается. Если guarded apply после этого откатывается, предыдущие alias-файлы не удаляются. Автоматический garbage collection отложен до отдельного доказательства, что текущий template и все резервные конфигурации больше не ссылаются на alias.
+
+### DNS в первом локальном VPN запуске
+
+RouteWeaver DNS policy пока намеренно не включается в 3x-ui preview/apply: адаптер безопасно отказывается от generated DNS object, вместо того чтобы молча потерять или перезаписать DNS настройки панели. Для первого RU ENTRY → FI EXIT запуска оставьте `dns:` отсутствующим в локальном policy и сохраните существующую DNS-конфигурацию панели/AdGuard Home. Поддержку безопасного merge DNS settings нужно реализовать и проверить отдельно; это не блокирует тест маршрутизации с уже работающим DNS.

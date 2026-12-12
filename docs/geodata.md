@@ -24,10 +24,19 @@ RouteWeaver генерирует бинарные `geosite.dat` и `geoip.dat` �
 
 ## Интеграция и проверка
 
-CI генерирует тестовые assets и запускает закреплённый Xray-core v26.11.9 с `XRAY_LOCATION_ASSET`, проверяя загрузку пользовательских `geosite:` и `geoip:` селекторов. Это runtime smoke test формата и загрузки файлов.
+CI генерирует тестовые assets с content-derived aliases и запускает закреплённый Xray-core v26.11.9 с `XRAY_LOCATION_ASSET`, проверяя загрузку пользовательских `ext:` GeoSite/GeoIP selectors. Это runtime smoke test формата и загрузки файлов.
 
-Production routing JSON использует `geosite:ROUTEWEAVER_*` и `geoip:ROUTEWEAVER_*` selectors. Локальные доменные имена остаются inline, чтобы поддерживать dotless hostnames и локальные суффиксы. При отсутствии или повреждении GeoData Xray должен не проходить runtime validation; deployment-адаптер обязан проверять assets до применения конфигурации.
+Production routing JSON использует Xray external selectors `ext:geosite_routeweaver_<hash>.dat:ROUTEWEAVER_*` и `ext:geoip_routeweaver_<hash>.dat:ROUTEWEAVER_*`. `<hash>` — 16 hex-символов, полученных из SHA-256 соответствующего бинарного файла. Это позволяет нескольким версиям RouteWeaver GeoData сосуществовать и не конфликтовать со встроенными базами. Локальные доменные имена остаются inline, чтобы поддерживать dotless hostnames и локальные суффиксы. Bundle сохраняет канонические имена `geosite.dat` и `geoip.dat`, а deployment устанавливает их как отдельные `geosite_routeweaver_<hash>.dat` / `geoip_routeweaver_<hash>.dat`. Штатные `geosite.dat` и `geoip.dat` в каталоге Xray не перезаписываются. Перед применением конфигурации RouteWeaver сверяет digest/alias и требует, чтобы API 3x-ui видел новые файлы и разрешал все используемые категории. Старые версионные файлы пока не удаляются: они нужны для rollback.
 
 `ROUTEWEAVER_PRIVATE` формируется отдельно от агрегированных источников: в него попадают встроенные защищённые special-use диапазоны и пользовательские private networks из policy. Те же эффективные диапазоны добавляются в inline private IP rules.
 
 RouteWeaver не скачивает и не перепаковывает сторонние GeoSite/GeoIP базы автоматически. Сгенерированные assets содержат только данные, прошедшие текущую агрегацию и лицензионную проверку источников.
+## Версионная установка в 3x-ui
+
+`apply-3xui --confirm` сначала проверяет bundle и offline Xray config, затем устанавливает custom GeoData в asset directory и только после этого обращается к API панели:
+- `GET /panel/api/xray/geodata/files` — панель должна увидеть оба требуемых файла;
+- `POST /panel/api/xray/geodata/validate` — панель проверяет каждый `ext:` selector и наличие категории.
+
+Команда должна выполняться **на том же сервере**, где запущена 3x-ui: запись в каталог ресурсов локальная, а не удалённая операция через API. Используется `ROUTEWEAVER_XRAY_ASSET_DIR`, `XRAY_LOCATION_ASSET`, `xray.location.asset`, `XUI_BIN_FOLDER` или каталог рядом с указанным Xray binary. Фактический путь обязан совпадать с путём, который использует процесс 3x-ui; если панель не видит файл, apply прекращается до изменения template.
+
+Новые файлы публикуются атомарно под неизменяемыми именами. Уже существующий файл с тем же именем допускается только при совпадении полного SHA-256. При ошибке panel validation Xray config не меняется. При последующем rollback старый template продолжает ссылаться на старый alias; старые файлы сохраняются. Автоматическая очистка версий пока намеренно не реализована.
