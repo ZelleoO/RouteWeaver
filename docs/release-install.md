@@ -50,11 +50,25 @@ if ! dpkg --compare-versions "$gh_version" ge 2.67.0; then
   echo "GitHub CLI >= 2.67.0 is required; found $gh_version" >&2
   exit 1
 fi
-```
-
-Затем выполните следующий блок от обычного пользователя. Он сам определяет архитектуру, скачивает helper из последнего стабильного Release, проверяет attestation именно от release workflow и только затем запускает bootstrap с правами root:
-
 ```bash
+set -euo pipefail
+if ! command -v wget >/dev/null 2>&1; then
+  sudo apt-get update
+  sudo apt-get install -y wget
+fi
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+wget -qO "$tmp/githubcli-archive-keyring.gpg" https://cli.github.com/packages/githubcli-archive-keyring.gpg
+echo "6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b  $tmp/githubcli-archive-keyring.gpg" | sha256sum --check
+sudo install -D -m 0644 "$tmp/githubcli-archive-keyring.gpg" /etc/apt/keyrings/githubcli-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
+sudo apt-get update
+sudo apt-get install -y gh
+gh_version="$(gh version | awk 'NR == 1 {print $3}')"
+if ! dpkg --compare-versions "$gh_version" ge 2.67.0; then
+  echo "GitHub CLI >= 2.67.0 is required; found $gh_version" >&2
+  exit 1
+fi
 arch="$(dpkg --print-architecture)"
 case "$arch" in
   amd64|arm64) ;;
@@ -65,7 +79,6 @@ gh release download --repo ZelleoO/RouteWeaver --pattern "$asset" --dir "$tmp"
 gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver --signer-workflow ZelleoO/RouteWeaver/.github/workflows/release.yml
 sudo "$tmp/$asset" bootstrap
 ```
-
 Bootstrap устанавливает только RouteWeaver CLI в `/usr/local/bin/routeweaver`. Он не меняет 3x-ui, Xray, VPN, DNS, AdGuard Home, firewall или systemd services. Если целевой бинарный файл уже существует, установка безопасно остановится без перезаписи; для обновления используйте `routeweaver self-update`.
 
 Команда использует последний стабильный Release, не RC prerelease. Чистая Ubuntu VM acceptance и проверка полного install-flow остаются обязательными gates до объявления публичного one-command installer готовым.
