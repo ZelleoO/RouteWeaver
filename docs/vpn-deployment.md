@@ -20,13 +20,15 @@ AdGuard Home остаётся отдельной DNS-службой. На пер
 
 ### Known compatibility risk from the last recorded RU configuration
 
-The last recorded RU Xray state included existing private-IP and BitTorrent block rules. The 3x-ui adapter now preserves these operator-owned routing rules, byte-for-byte semantically and in their original order after the panel API rule; RouteWeaver rules are appended afterwards. Existing rules therefore keep first-match precedence and may intentionally override generated policy. A separate unresolved blocker remains: the stock `direct` outbound has an outbound-level private-IP BLOCK `finalRules` entry, which conflicts with the RouteWeaver `private → DIRECT` contract and still causes fail-closed refusal.
+The last recorded RU Xray state included existing private-IP and BitTorrent BLOCK rules. The 3x-ui adapter preserves these operator-owned routing rules, semantically unchanged and in their original order after the panel API rule; RouteWeaver rules are appended afterwards. Existing rules therefore retain first-match precedence.
 
-This is a real policy conflict, not a cosmetic template issue:
-- Preserve BitTorrent blocking unless the operator explicitly changes that policy; it now remains ahead of generated RouteWeaver rules.
-- Do not silently remove or reorder existing rules.
-- Keep the existing private-IP routing BLOCK rule in its original position. Resolve the separate outbound-level `finalRules` conflict before preview/apply; do not silently delete it.
-- Existing routing-rule preservation is now implemented and covered by tests. If the live template still contains the stock outbound-level `settings.finalRules` block for `geoip:private`, the adapter remains fail-closed and is not ready for production apply. Resolve that separate policy conflict explicitly before any live deployment.
+For this server-side proxy deployment, the intended policy is `private_action: "block"`: private/local destinations reachable from RU ENTRY (including localhost and server-side LAN ranges) must be blocked for remote VPN clients. The stock `direct` outbound's `settings.finalRules` block for `geoip:private` is consistent with that policy, not a conflict. The adapter now permits this combination only when the generated private domain/IP rules point to an outbound whose protocol is verified as Xray `blackhole`.
+
+- Preserve existing private-IP routing BLOCK and BitTorrent rules in their original positions.
+- Do not silently remove or reorder existing rules or outbound `finalRules`.
+- A client split-tunnel policy may still use `private_action: "direct"`; that profile is incompatible with a server outbound `finalRules` private block and must fail closed.
+- The generic example keeps DIRECT for backwards compatibility. Use `config/policy.server.example.yaml` as the starting point for the RU ENTRY server profile, then set the actual outbound tags after read-only inspection.
+- No production template has been inspected in this work session; the last recorded RU state is historical and must be re-read before any future apply.
 
 ## 1. Read-only reconnaissance
 
