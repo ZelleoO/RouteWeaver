@@ -46,9 +46,7 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 		if _, exists := available[outbound.Tag]; exists { return Preview{}, fmt.Errorf("3x-ui template contains duplicate outbound tag %q", outbound.Tag) }
 		available[outbound.Tag] = struct{}{}
 		tags = append(tags, outbound.Tag)
-		if hasPrivateFinalBlock(outbound.Settings) {
-			return Preview{}, fmt.Errorf("outbound %q blocks geoip:private in its finalRules; this conflicts with RouteWeaver private DIRECT policy", outbound.Tag)
-		}
+
 		if strings.EqualFold(outbound.Protocol, "dns") && hasNumericZeroDNSQType(outbound.Settings) {
 			return Preview{}, fmt.Errorf("DNS outbound %q contains numeric qType 0, which 3x-ui rewrites on save; refusing preview", outbound.Tag)
 		}
@@ -57,6 +55,15 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 	var fragment routingFragment
 	if err := json.Unmarshal(generatedRouting, &fragment); err != nil { return Preview{}, errors.New("generated RouteWeaver routing fragment is invalid JSON") }
 	if len(fragment.Routing.Rules) == 0 { return Preview{}, errors.New("generated RouteWeaver routing fragment contains no rules") }
+	if hasPrivateFinalBlockInOutbounds(currentOutbounds) {
+		privateOutbound, ok := privateRuleOutbound(fragment.Routing.Rules)
+		if !ok {
+			return Preview{}, errors.New("existing outbound finalRules block geoip:private; generated private action is missing, refusing preview")
+		}
+		if !outboundUsesBlackhole(currentOutbounds, privateOutbound) {
+			return Preview{}, fmt.Errorf("existing outbound finalRules block geoip:private; generated private action uses non-BLOCK outbound %q", privateOutbound)
+		}
+	}
 	if len(fragment.DNS) > 0 && string(fragment.DNS) != "null" {
 		return Preview{}, errors.New("3x-ui preview does not support generated DNS policy yet; refusing to silently omit the DNS config. Use standard Xray prepare or configure DNS manually.")
 	}
@@ -164,9 +171,15 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 	for _, outbound := range outbounds {
 		if outbound.Tag == "" || available[outbound.Tag] { return errors.New("current panel contains invalid or duplicate outbound tags") }
 		available[outbound.Tag] = true
-		if hasPrivateFinalBlock(outbound.Settings) { return fmt.Errorf("outbound %q blocks geoip:private in its finalRules; refusing to apply", outbound.Tag) }
+
 		if strings.EqualFold(outbound.Protocol, "dns") && hasNumericZeroDNSQType(outbound.Settings) {
 			return fmt.Errorf("DNS outbound %q contains numeric qType 0, which 3x-ui rewrites on save; refusing apply", outbound.Tag)
+		}
+	}
+	if hasPrivateFinalBlockInOutbounds(outbounds) {
+		privateOutbound, ok := privateRuleOutbound(newRules[len(oldRules):])
+		if !ok || !outboundUsesBlackhole(outbounds, privateOutbound) {
+			return errors.New("existing outbound finalRules block geoip:private; preview must route private destinations through a verified BLOCK outbound")
 		}
 	}
 	for i, raw := range newRules[len(oldRules):] {
@@ -176,6 +189,45 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 		}
 	}
 	return nil
+}
+
+func hasPrivateFinalBlockInOutbounds(outbounds []struct {
+	Tag string `json:"tag"`
+	Protocol string `json:"protocol"`
+	Settings json.RawMessage `json:"settings"`
+}) bool {
+	for _, outbound := range outbounds {
+		if hasPrivateFinalBlock(outbound.Settings) { return true }
+	}
+	return false
+}
+
+func privateRuleOutbound(rules []json.RawMessage) (string, bool) {
+	privateOutbound := ""
+	found := false
+	for _, raw := range rules {
+		var rule struct {
+			RuleTag string `json:"ruleTag"`
+			OutboundTag string `json:"outboundTag"`
+		}
+		if json.Unmarshal(raw, &rule) != nil { continue }
+		if rule.RuleTag != "rw-private-domains" && rule.RuleTag != "rw-private-ip" { continue }
+		if strings.TrimSpace(rule.OutboundTag) == "" { return "", false }
+		if found && privateOutbound != rule.OutboundTag { return "", false }
+		privateOutbound, found = rule.OutboundTag, true
+	}
+	return privateOutbound, found
+}
+
+func outboundUsesBlackhole(outbounds []struct {
+	Tag string `json:"tag"`
+	Protocol string `json:"protocol"`
+	Settings json.RawMessage `json:"settings"`
+}, tag string) bool {
+	for _, outbound := range outbounds {
+		if outbound.Tag == tag { return strings.EqualFold(outbound.Protocol, "blackhole") }
+	}
+	return false
 }
 
 func isPanelAPIRule(raw json.RawMessage) bool {
