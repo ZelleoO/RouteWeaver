@@ -16,16 +16,16 @@ AdGuard Home остаётся отдельной DNS-службой. На пер
 - Сохранена внешняя резервная копия текущего Xray template/3x-ui базы и конфигурации AdGuard.
 - Панель доступна только по HTTPS с проверкой сертификата; API token хранится в защищённом файле или переменной окружения.
 - Есть консольный доступ к RU VPS на случай ручного восстановления.
-- Проверены правила 3x-ui: текущий адаптер fail-closed отказывается от дополнительных unmanaged routing rules. Не удалять их ради прохождения preview.
+- Проверены правила 3x-ui: адаптер сохраняет существующие operator routing rules в исходном порядке и добавляет RouteWeaver rules после них. Пользовательские правила сохраняют first-match precedence; не удалять и не переставлять их ради прохождения preview.
 
 ### Known compatibility risk from the last recorded RU configuration
 
-The last recorded RU Xray state included existing private-IP and BitTorrent block rules. The current 3x-ui adapter accepts only the panel API rule plus RouteWeaver rules and explicitly refuses additional unmanaged routing rules. It also refuses a private-IP BLOCK finalRule because the RouteWeaver policy contract currently assigns private networks to DIRECT.
+The last recorded RU Xray state included existing private-IP and BitTorrent block rules. The 3x-ui adapter now preserves these operator-owned routing rules, byte-for-byte semantically and in their original order after the panel API rule; RouteWeaver rules are appended afterwards. Existing rules therefore keep first-match precedence and may intentionally override generated policy. A separate unresolved blocker remains: the stock `direct` outbound has an outbound-level private-IP BLOCK `finalRules` entry, which conflicts with the RouteWeaver `private → DIRECT` contract and still causes fail-closed refusal.
 
 This is a real policy conflict, not a cosmetic template issue:
-- Preserve BitTorrent blocking unless the operator explicitly changes that policy.
+- Preserve BitTorrent blocking unless the operator explicitly changes that policy; it now remains ahead of generated RouteWeaver rules.
 - Do not silently remove or reorder existing rules.
-- Reconcile private-IP BLOCK versus RouteWeaver private DIRECT after fresh read-only inspection of the live template.
+- Keep the existing private-IP routing BLOCK rule in its original position. Resolve the separate outbound-level `finalRules` conflict before preview/apply; do not silently delete it.
 - If the live template still contains these rules, the current adapter is not yet ready for production apply. Implement an explicit, reviewed migration/merge contract and tests first.
 
 ## 1. Read-only reconnaissance
