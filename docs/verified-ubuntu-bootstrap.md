@@ -66,7 +66,7 @@ This is read-only and emits machine-readable host compatibility data. A release 
 
 ## First install behavior
 
-The default target is `/usr/local/bin/routeweaver`. An alternate absolute destination may be supplied. The parent directory must already exist and every directory component must be a real directory, not a symlink.
+The installation target is fixed at `/usr/local/bin/routeweaver`; the privileged first-install command does not accept a caller-selected path. Before any download or write, the installer verifies that every directory in the path is a real, non-symlink directory owned by root and not writable by group or other users. This keeps the path-based atomic publication inside a trusted system directory and prevents a writable custom destination from racing the privileged install.
 
 Bootstrap:
 1. Repeats the Ubuntu/systemd preflight.
