@@ -49,7 +49,7 @@ func main() {
 			os.Exit(1)
 		}
 	case "bootstrap":
-		if len(os.Args) > 3 {
+		if len(os.Args) != 2 {
 			usage()
 			os.Exit(2)
 		}
@@ -60,12 +60,6 @@ func main() {
 			fatal("bootstrap must run as root; use sudo")
 		}
 		destination := defaultInstallPath
-		if len(os.Args) == 3 {
-			destination = os.Args[2]
-		}
-		if destination == "" || destination[0] != '/' {
-			fatal("installation destination must be an absolute path")
-		}
 		report, err := inspectHost()
 		if err != nil {
 			fatal("host inspection failed: " + err.Error())
@@ -99,5 +93,5 @@ func fatal(message string) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: routeweaver-installer version | check | bootstrap [absolute-destination]")
+	fmt.Fprintln(os.Stderr, "Usage: routeweaver-installer version | check | bootstrap")
 }
