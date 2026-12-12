@@ -23,23 +23,75 @@
 
 ## Linux
 
-1. Откройте [страницу Releases](https://github.com/ZelleoO/RouteWeaver/releases).
-2. Скачайте архив для своей архитектуры.
-3. Проверьте контрольную сумму по опубликованному `SHA256SUMS`.
-4. Распакуйте архив и установите бинарный файл в каталог из `PATH`.
+### Установка без Go (Ubuntu 24.04 LTS)
 
-Пример для Linux amd64 (замените версию на нужную):
+Для Linux amd64/arm64 Release workflow публикует отдельный бинарный файл `routeweaver-installer-linux-ARCH`. Перед запуском он проверяется через GitHub build provenance с помощью GitHub CLI. После запуска установщик повторно проверяет provenance и SHA-256 основного CLI-архива.
+
+Не используйте пакет `gh` из Ubuntu Universe: в Ubuntu 24.04 доступна ветка 2.45.x, где нет `gh attestation verify`. Требуется GitHub CLI 2.102.0 или новее: эта версия исправляет обход точной проверки `--signer-workflow` по префиксу. В командах ниже используется `--cert-identity` с полным URI сертификата, включая конкретный Git-тег.
+
+Следующий единый shell-блок добавляет официальный подписанный репозиторий GitHub CLI, проверяет SHA-256 keyring, устанавливает актуальный `gh`, скачивает helper нужной архитектуры, проверяет точную certificate identity release workflow для выбранного тега, выставляет executable mode 0755 и запускает bootstrap:
+
+```bash
+set -euo pipefail
+if ! command -v wget >/dev/null 2>&1; then
+  sudo apt-get update
+  sudo apt-get install -y wget
+fi
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+wget -qO "$tmp/githubcli-archive-keyring.gpg" https://cli.github.com/packages/githubcli-archive-keyring.gpg
+echo "6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b  $tmp/githubcli-archive-keyring.gpg" | sha256sum --check
+sudo install -D -m 0644 "$tmp/githubcli-archive-keyring.gpg" /etc/apt/keyrings/githubcli-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
+sudo apt-get update
+sudo apt-get install -y gh
+gh_version="$(gh version | awk 'NR == 1 {print $3}')"
+if ! dpkg --compare-versions "$gh_version" ge 2.102.0; then
+  echo "GitHub CLI >= 2.102.0 is required; found $gh_version" >&2
+  exit 1
+fi
+tag="$(gh release view --repo ZelleoO/RouteWeaver --json tagName --jq .tagName)"
+if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Latest stable release has an unexpected tag: $tag" >&2
+  exit 1
+fi
+arch="$(dpkg --print-architecture)"
+case "$arch" in
+  amd64|arm64) ;;
+  *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+asset="routeweaver-installer-linux-$arch"
+gh release download "$tag" --repo ZelleoO/RouteWeaver --pattern "$asset" --dir "$tmp"
+identity="https://github.com/ZelleoO/RouteWeaver/.github/workflows/release.yml@refs/tags/$tag"
+gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver --cert-identity "$identity"
+chmod 0755 "$tmp/$asset"
+sudo "$tmp/$asset" bootstrap
+```
+
+Bootstrap устанавливает только RouteWeaver CLI в `/usr/local/bin/routeweaver`. Он не меняет 3x-ui, Xray, VPN, DNS, AdGuard Home, firewall или systemd services. Если целевой бинарный файл уже существует, установка безопасно остановится без перезаписи; для обновления используйте `routeweaver self-update`.
+
+Команда использует последний стабильный Release, не RC prerelease. Чистая Ubuntu VM acceptance и проверка полного install-flow остаются обязательными gates до объявления публичного one-command installer готовым.
+
+### Ручная установка
+
+1. Откройте [страницу Releases](https://github.com/ZelleoO/RouteWeaver/releases).
+2. Скачайте архив для своей архитектуры и `SHA256SUMS`.
+3. Проверьте контрольную сумму и GitHub provenance attestation до запуска бинарного файла.
+
+Пример для Linux amd64:
 
 ```bash
 VERSION=v1.0.0
 ARCHIVE="routeweaver-${VERSION}-linux-amd64.tar.gz"
 grep -F "  $ARCHIVE" SHA256SUMS | sha256sum --check
+identity="https://github.com/ZelleoO/RouteWeaver/.github/workflows/release.yml@refs/tags/$VERSION"
+gh attestation verify "$ARCHIVE" --repo ZelleoO/RouteWeaver --cert-identity "$identity"
 tar -xzf "$ARCHIVE"
 sudo install -m 0755 "routeweaver-${VERSION}-linux-amd64/routeweaver" /usr/local/bin/routeweaver
 routeweaver version
 ```
 
-Если архив и файл `SHA256SUMS` загружены в разные каталоги, запускайте проверку из каталога, где находятся оба файла. Перед установкой убедитесь, что в проверяемом списке присутствует именно скачанный архив.
+Если архив и файл `SHA256SUMS` загружены в разные каталоги, запускайте проверку из каталога, где находятся оба файла.
 
 ## Windows
 
@@ -100,10 +152,12 @@ routeweaver rollback-self-update
 Для проверки происхождения архива установи GitHub CLI и выполни:
 
 ```bash
-gh attestation verify routeweaver-vX.Y.Z-linux-amd64.tar.gz --repo ZelleoO/RouteWeaver
+gh attestation verify routeweaver-vX.Y.Z-linux-amd64.tar.gz \\
+  --repo ZelleoO/RouteWeaver \\
+  --cert-identity 'https://github.com/ZelleoO/RouteWeaver/.github/workflows/release.yml@refs/tags/vX.Y.Z'
 ```
 
-Укажи точное имя скачанного ZIP/TAR.GZ для своей платформы. Команда проверяет GitHub build provenance attestation, привязанную к этому репозиторию и workflow. SHA256SUMS дополнительно проверяет целостность архива.
+Укажи точное имя скачанного ZIP/TAR.GZ для своей платформы. Команда проверяет GitHub build provenance attestation, привязанную к точному сертификату release workflow и конкретному тегу. SHA256SUMS дополнительно проверяет целостность архива.
 
 ## Ручное обновление CLI
 

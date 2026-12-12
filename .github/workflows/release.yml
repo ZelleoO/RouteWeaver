@@ -89,6 +89,30 @@ jobs:
             cp -R docs config "dist/$name/"
             tar -C dist -czf "$name.tar.gz" "$name"
           fi
+      - name: Build Linux first-install helper
+        if: matrix.goos == 'linux'
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          export CGO_ENABLED=0
+          export GOOS=linux
+          export GOARCH
+          go build \
+            -trimpath \
+            -ldflags="-s -w -X main.version=$VERSION" \
+            -o "dist/routeweaver-installer-linux-$GOARCH" ./cmd/routeweaver-installer
+          chmod 0755 "dist/routeweaver-installer-linux-$GOARCH"
+      - name: Upload Linux first-install helper
+        if: matrix.goos == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: routeweaver-installer-linux-${{ matrix.goarch }}
+          path: dist/routeweaver-installer-linux-${{ matrix.goarch }}
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload release archive
         uses: actions/upload-artifact@v4
         with:
@@ -138,6 +162,12 @@ jobs:
         with:
           name: routeweaver-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist
+      - name: Download Linux first-install helper
+        if: matrix.goos == 'linux'
+        uses: actions/download-artifact@v4
+        with:
+          name: routeweaver-installer-linux-${{ matrix.goarch }}
+          path: dist
       - name: Extract and execute native archive
         if: runner.os != 'Windows'
         env:
@@ -160,6 +190,20 @@ jobs:
           test -s "$root/NOTICE"
           output="$("$root/routeweaver" version)"
           test "$output" = "RouteWeaver $VERSION"
+          printf '%s\n' "$output"
+      - name: Run native Linux installer version smoke
+        if: matrix.goos == 'linux'
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          installer="dist/routeweaver-installer-linux-$GOARCH"
+          # upload-artifact/download-artifact transports ZIP payloads; restore mode after download.
+          chmod 0755 "$installer"
+          test -x "$installer"
+          output="$("$installer" version)"
+          test "$output" = "RouteWeaver installer $VERSION"
           printf '%s\n' "$output"
       - name: Extract and execute native Windows archive
         if: runner.os == 'Windows'
@@ -208,10 +252,12 @@ jobs:
       - name: Verify release artifact attestations
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${VERSION}"
           for asset in dist/*; do
-            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY"
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" --cert-identity "$identity"
           done
 
       - name: Publish release

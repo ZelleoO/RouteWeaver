@@ -47,7 +47,7 @@ const (
 //go:embed trustroot/github-tuf-root.json
 var githubTUFRoot []byte
 
-type ProvenanceVerifier func(ctx context.Context, client *http.Client, repository, tag, assetName string, digest []byte) error
+type provenanceVerifier func(ctx context.Context, client *http.Client, repository, tag, assetName string, digest []byte) error
 
 type githubRepositoryIdentity struct {
 	ID       int64  `json:"id"`

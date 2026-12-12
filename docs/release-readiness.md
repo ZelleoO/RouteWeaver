@@ -1,6 +1,29 @@
+## Latest installer security checkpoint — 2026-12-12
+
+- GitHub CLI attestation checks now use exact `--cert-identity` values bound to `refs/tags/<tag>`; `--signer-workflow` prefix matching is no longer used in active release workflows or user install examples.
+- Production first-install CLI now rejects caller-selected paths. It writes only to `/usr/local/bin/routeweaver` after verifying each parent directory is a real non-symlink, root-owned and not group/other writable.
+- Current HEAD: `b25c0d23ca72688ac03028ee4886fad792075daa8225ca041ba96f4056070b46`; exact-head Go CI [#49009667781](https://github.com/ZelleoO/RouteWeaver/actions/runs/49009667781) is pending.
+- Previous exact-head Go CI [#49008322079](https://github.com/ZelleoO/RouteWeaver/actions/runs/49008322079) passed all 9 jobs. The fixed-path change is not accepted until the new exact-head CI is green.
+- No tag/Release, merge, production apply or changes to 3x-ui/Xray/VPN/DNS/firewall. Actual published-release and clean Ubuntu VM acceptance remain open. Readiness unchanged.
+
 # Контрольный список первого стабильного релиза
 
 Этот документ отделяет готовность исходного кода от готовности публичного продукта и данных маршрутизации. Успешный CI подтверждает только конкретные проверенные сценарии и не означает, что RouteWeaver готов автоматически управлять любым production Xray.
+
+## Ubuntu first-install bootstrap — checkpoint 2026-12-12
+
+- Implemented Linux amd64/arm64 standalone first-install helper in `cmd/routeweaver-installer`. It installs only the RouteWeaver CLI and fails closed on unsupported host, invalid provenance/checksum/archive, existing destination or unsafe path.
+- Tagged Release workflow builds separate installer assets, includes them in SHA256SUMS, creates GitHub build-provenance attestations and runs native Linux version smoke tests before publication.
+- Artifact-mode review found GitHub Actions artifact transfer does not preserve executable mode; native Release smoke now explicitly restores mode 0755 after download before running the installer.
+- Security review found that GitHub CLI versions before 2.102.0 matched `--signer-workflow` by prefix, not exact identity (GHSA-wjmr-j3rp-mh2g). All current release verification paths now use `--cert-identity` with the exact SAN URI:
+  `https://github.com/ZelleoO/RouteWeaver/.github/workflows/release.yml@refs/tags/<tag>`.
+- Ubuntu bootstrap docs now require gh >=2.102.0, resolve the latest stable tag first, download the helper from that exact tag, and verify its certificate identity before execution. Manual archive verification also pins the tag-specific identity.
+- Official GitHub CLI release page showed v2.107.0 as latest on 2026-12-12; official manual confirms `--cert-identity` requires exact SAN equality. The old Ubuntu Universe gh 2.45.x remains too old.
+- Previous exact-head Go workflow [#49008322079](https://github.com/ZelleoO/RouteWeaver/actions/runs/49008322079) completed SUCCESS across all 9 jobs: Go tests, TUF/SLSA, vet/build/CLI, pinned Xray routing validation and prepare integration, Windows tests/CLI, macOS updater, all six native archives, Antifilter audit, and Linux installer amd64/arm64 packaging/version smoke.
+- A further local privilege-boundary review removed caller-selected install destinations from the privileged CLI. Production bootstrap now accepts only `/usr/local/bin/routeweaver` and verifies the entire parent chain is real, non-symlink, root-owned and not group/other writable before any network fetch or write. This prevents a user-controlled writable destination from racing the root installation. The internal verifier-injection seam remains test-only; the production entrypoint always uses the built-in provenance verifier.
+- Current HEAD `479b3d93c035424e2a838dfb0ebd6ccd7c7b1bad24ff9a4a78f2fe51b20059c3`; exact-head Go workflow [#49009540072](https://github.com/ZelleoO/RouteWeaver/actions/runs/49009540072) is pending after fixed-path hardening and tests.
+- Still OPEN: exact-head CI; actual published stable Release and asset attestation acceptance; clean Ubuntu 24.04 amd64/arm64 VM test for first install, rerun/no-overwrite, interruption and failure behavior; proof that the published command works from a stock host. No tag/Release has been created for testing.
+- This is not a routing installer yet. No Xray/3x-ui, VPN, DNS, AdGuard, firewall, service or existing configuration is modified. Readiness remains unchanged.
 
 ## Уже подтверждено
 

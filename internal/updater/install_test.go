@@ -438,6 +438,6 @@ func TestRollbackRejectsSymlinkBackupWithoutChangingExecutable(t *testing.T) {
 
 
 func installWithTestProvenance(ctx context.Context, repository, currentVersion, executablePath, goos, goarch string, client *http.Client) error {
-	return InstallWithVerifier(ctx, repository, currentVersion, executablePath, goos, goarch, client,
+	return installWithVerifier(ctx, repository, currentVersion, executablePath, goos, goarch, client,
 		func(context.Context, *http.Client, string, string, string, []byte) error { return nil })
 }
