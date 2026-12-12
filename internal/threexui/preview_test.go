@@ -148,8 +148,8 @@ func TestValidatePreviewForCurrentRejectsStaleOrUnsafePreview(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			base := current
-			if test.name == "existing user rules" {
-				base.RawConfig = []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"outboundTag":"direct"}]}}`)
+			if test.name == "reordered existing user rules" {
+				base.RawConfig = []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"outboundTag":"direct"}]}}`)
 			}
 			if err := ValidatePreviewForCurrent(base, []byte(test.desired)); err == nil { t.Fatal("unsafe preview was accepted") }
 		})
@@ -213,5 +213,18 @@ func TestBuildRoutingPreviewRejectsGeneratedDNSUntilAdapterSupportsIt(t *testing
 	generated := []byte(`{"dns":{"tag":"routeweaver-dns","servers":["https://1.1.1.1/dns-query"]},"routing":{"rules":[{"inboundTag":["routeweaver-dns"],"outboundTag":"vpn"}]}}`)
 	if _, err := BuildRoutingPreview(template, generated); err == nil || !strings.Contains(err.Error(), "refusing to silently omit the DNS config") {
 		t.Fatalf("expected explicit DNS preview refusal, got %v", err)
+	}
+}
+
+
+func TestValidatePreviewForCurrentAcceptsPreservedOperatorRules(t *testing.T) {
+	current := Template{RawConfig: []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"type":"field","outboundTag":"block","ip":["geoip:private"]},{"type":"field","outboundTag":"block","protocol":["bittorrent"]}]}}`)}
+	desired := []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"type":"field","outboundTag":"block","ip":["geoip:private"]},{"type":"field","outboundTag":"block","protocol":["bittorrent"]},{"type":"field","outboundTag":"vpn","domain":["domain:example.org"]}]}}`)
+	if err := ValidatePreviewForCurrent(current, desired); err != nil {
+		t.Fatalf("unchanged existing rules followed by RouteWeaver rules should be accepted: %v", err)
+	}
+	tampered := []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"type":"field","outboundTag":"direct","ip":["geoip:private"]},{"type":"field","outboundTag":"block","protocol":["bittorrent"]},{"type":"field","outboundTag":"vpn","domain":["domain:example.org"]}]}}`)
+	if err := ValidatePreviewForCurrent(current, tampered); err == nil {
+		t.Fatal("modified existing private-IP rule was accepted")
 	}
 }
