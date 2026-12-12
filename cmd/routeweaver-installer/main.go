@@ -13,7 +13,7 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/updater"
 )
 
-const defaultInstallPath = "/usr/local/bin/routeweaver"
+var version = "dev"\n\nconst defaultInstallPath = "/usr/local/bin/routeweaver"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -91,5 +91,5 @@ func fatal(message string) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: routeweaver-installer check | bootstrap [absolute-destination]")
+	fmt.Fprintln(os.Stderr, "Usage: routeweaver-installer version | check | bootstrap [absolute-destination]")
 }
