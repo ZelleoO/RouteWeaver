@@ -27,13 +27,17 @@ var categories = []category{
 // Encode serializes deterministic GeoSiteList and GeoIPList protobuf assets.
 // The wire schema is pinned to Xray-core common/geodata/geodat.proto.
 func Encode(result aggregate.Result) (Artifacts, error) {
-	return EncodeWithPrivate(result, nil)
+	return encode(result, nil, false)
 }
 
 // EncodeWithPrivate adds the effective protected/private prefixes from the
 // routing policy to the ROUTEWEAVER_PRIVATE GeoIP entry. These ranges are
 // policy data, not external aggregate sources, so they are passed separately.
 func EncodeWithPrivate(result aggregate.Result, privatePrefixes []netip.Prefix) (Artifacts, error) {
+	return encode(result, privatePrefixes, true)
+}
+
+func encode(result aggregate.Result, privatePrefixes []netip.Prefix, includePrivate bool) (Artifacts, error) {
 	if !result.CanPublish { return Artifacts{}, fmt.Errorf("cannot generate geodata from unresolved conflicts") }
 	var sites, ips []byte
 	for _, c := range categories {
@@ -66,10 +70,11 @@ func EncodeWithPrivate(result aggregate.Result, privatePrefixes []netip.Prefix) 
 			ips = appendBytes(ips, 1, entry)
 		}
  	}
-	// Keep the RouteWeaver-owned GeoIP asset self-contained: it is not the
-	// stock Xray geoip.dat, so its private category must include the standard
-	// local and special-use ranges even when the operator adds no custom CIDRs.
-	standardPrivate := routing.StandardPrivateCIDRs()
+	if includePrivate {
+		// Keep the RouteWeaver-owned GeoIP asset self-contained: it is not the
+		// stock Xray geoip.dat, so its private category must include the standard
+		// local and special-use ranges even when the operator adds no custom CIDRs.
+		standardPrivate := routing.StandardPrivateCIDRs()
 	private := append([]string(nil), standardPrivate...)
 	for _, prefix := range privatePrefixes {
 		if !prefix.IsValid() { return Artifacts{}, fmt.Errorf("invalid private prefix %q", prefix) }
@@ -99,6 +104,7 @@ func EncodeWithPrivate(result aggregate.Result, privatePrefixes []netip.Prefix) 
 			entry = appendBytes(entry, 2, cidr)
 		}
 		ips = appendBytes(ips, 1, entry)
+		}
 	}
 	return Artifacts{GeoSite: sites, GeoIP: ips}, nil
 }
