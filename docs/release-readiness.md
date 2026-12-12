@@ -1,3 +1,11 @@
+## Latest installer security checkpoint — 2026-12-12
+
+- GitHub CLI attestation checks now use exact `--cert-identity` values bound to `refs/tags/<tag>`; `--signer-workflow` prefix matching is no longer used in active release workflows or user install examples.
+- Production first-install CLI now rejects caller-selected paths. It writes only to `/usr/local/bin/routeweaver` after verifying each parent directory is a real non-symlink, root-owned and not group/other writable.
+- Current HEAD: `b25c0d23ca72688ac03028ee4886fad792075daa8225ca041ba96f4056070b46`; exact-head Go CI [#49009667781](https://github.com/ZelleoO/RouteWeaver/actions/runs/49009667781) is pending.
+- Previous exact-head Go CI [#49008322079](https://github.com/ZelleoO/RouteWeaver/actions/runs/49008322079) passed all 9 jobs. The fixed-path change is not accepted until the new exact-head CI is green.
+- No tag/Release, merge, production apply or changes to 3x-ui/Xray/VPN/DNS/firewall. Actual published-release and clean Ubuntu VM acceptance remain open. Readiness unchanged.
+
 # Контрольный список первого стабильного релиза
 
 Этот документ отделяет готовность исходного кода от готовности публичного продукта и данных маршрутизации. Успешный CI подтверждает только конкретные проверенные сценарии и не означает, что RouteWeaver готов автоматически управлять любым production Xray.
