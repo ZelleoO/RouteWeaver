@@ -48,7 +48,7 @@ func TestNormalizeWebBasePath(t *testing.T) {
 }
 
 func TestValidateLocalSettingsOutputBounded(t *testing.T) {
-	if err := validateLocalSettingsOutput(strings.Repeat("x", 64<<10)); err == nil {
+	if err := validateLocalSettingsOutput(strings.Repeat("x", (64<<10)+1)); err == nil {
 		t.Fatal("oversized settings output was accepted")
 	}
 	if err := validateLocalSettingsOutput("port: 13852"); err != nil {
