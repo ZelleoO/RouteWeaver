@@ -18,12 +18,12 @@ func Bootstrap(ctx context.Context, repository, destination, goos, goarch string
 	if err := validateBootstrapDestination(goos, destination); err != nil {
 		return "", err
 	}
-	return BootstrapWithVerifier(ctx, repository, destination, goos, goarch, client, verifyReleaseProvenance)
+	return bootstrapWithVerifier(ctx, repository, destination, goos, goarch, client, verifyReleaseProvenance)
 }
 
-// BootstrapWithVerifier exposes a deterministic verifier seam for tests.
+// bootstrapWithVerifier is an internal deterministic verifier seam for tests.
 // Production callers must use Bootstrap, which always verifies GitHub provenance.
-func BootstrapWithVerifier(ctx context.Context, repository, destination, goos, goarch string, client *http.Client, verifier ProvenanceVerifier) (string, error) {
+func bootstrapWithVerifier(ctx context.Context, repository, destination, goos, goarch string, client *http.Client, verifier ProvenanceVerifier) (string, error) {
 	if verifier == nil {
 		return "", fmt.Errorf("release provenance verifier is required")
 	}
