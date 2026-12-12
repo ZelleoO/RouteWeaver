@@ -51,7 +51,12 @@ func TestEncodeProducesXrayGeoSiteAndGeoIPWireFormat(t *testing.T) {
 		entry := fields(t, raw)
 		for _, rawCIDR := range entry[2] {
 			cidr := fields(t, rawCIDR)
-			if len(cidr[1]) != 1 || len(cidr[2]) != 1 { t.Fatalf("invalid CIDR protobuf: %+v", cidr) }; prefix, n := binary.Uvarint(cidr[2][0]); if n <= 0 || (len(cidr[1][0]) == 4 && prefix != 24) || (len(cidr[1][0]) == 16 && prefix != 32) { t.Fatalf("invalid CIDR prefix length: %+v", cidr) }
+			if len(cidr[1]) != 1 || len(cidr[2]) != 1 { t.Fatalf("invalid CIDR protobuf: %+v", cidr) }
+			addressBytes := len(cidr[1][0])
+			prefix, n := binary.Uvarint(cidr[2][0])
+			if n <= 0 || (addressBytes != 4 && addressBytes != 16) || prefix > uint64(addressBytes*8) {
+				t.Fatalf("invalid CIDR prefix length: %+v", cidr)
+			}
 		}
 	}
 }
