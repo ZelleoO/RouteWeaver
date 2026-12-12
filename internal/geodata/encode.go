@@ -68,21 +68,33 @@ func EncodeWithPrivate(result aggregate.Result, privatePrefixes []netip.Prefix) 
 	// Keep the RouteWeaver-owned GeoIP asset self-contained: it is not the
 	// stock Xray geoip.dat, so its private category must include the standard
 	// local and special-use ranges even when the operator adds no custom CIDRs.
-	private := []string{
+	standardPrivate := []string{
 		"0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16",
 		"172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4",
 		"::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
 	}
+	private := append([]string(nil), standardPrivate...)
 	for _, prefix := range privatePrefixes {
 		if !prefix.IsValid() { return Artifacts{}, fmt.Errorf("invalid private prefix %q", prefix) }
 		if prefix.Addr().Is4In6() { return Artifacts{}, fmt.Errorf("IPv4-mapped IPv6 private prefix is not supported: %s", prefix) }
 		private = append(private, prefix.Masked().String())
 	}
-	if len(private) > 0 {
-		sort.Strings(private)
+	// The staged GeoIP file is RouteWeaver-owned rather than the stock Xray
+	// geoip.dat. Emit both the standard PRIVATE code (used by existing
+	// settings.finalRules such as geoip:private) and the extended RouteWeaver
+	// category (standard ranges plus operator-defined private CIDRs).
+	for _, group := range []struct {
+		code string
+		prefixes []string
+	}{
+		{code: "PRIVATE", prefixes: standardPrivate},
+		{code: "ROUTEWEAVER_PRIVATE", prefixes: private},
+	} {
+		prefixes := append([]string(nil), group.prefixes...)
+		sort.Strings(prefixes)
 		var entry []byte
-		entry = appendString(entry, 1, "ROUTEWEAVER_PRIVATE")
-		for _, raw := range unique(private) {
+		entry = appendString(entry, 1, group.code)
+		for _, raw := range unique(prefixes) {
 			prefix, err := netip.ParsePrefix(raw)
 			if err != nil { return Artifacts{}, fmt.Errorf("invalid private prefix %q: %w", raw, err) }
 			cidr := appendBytes(nil, 1, prefix.Addr().AsSlice())
