@@ -2,6 +2,15 @@
 
 Этот документ отделяет готовность исходного кода от готовности публичного продукта и данных маршрутизации. Успешный CI подтверждает только конкретные проверенные сценарии и не означает, что RouteWeaver готов автоматически управлять любым production Xray.
 
+## Ubuntu first-install bootstrap — checkpoint 2026-12-12
+
+- Implemented Linux amd64/arm64 standalone first-install helper in `cmd/routeweaver-installer`. It installs only the RouteWeaver CLI and fails closed on unsupported host, invalid provenance/checksum/archive, existing destination or unsafe path.
+- Tagged Release workflow now builds separate installer assets, includes them in SHA256SUMS, creates GitHub build-provenance attestations, verifies each asset against the exact release workflow signer, and runs native Linux version smoke tests before publication.
+- Regular Go CI also cross-builds both installer architectures and executes the amd64 version smoke. Latest branch HEAD `f449d07e9674155e1c5d8231f35b0f4a5d83d9f65a4c49ac891884fac31f0a44`; Go workflow [49007398622](https://github.com/ZelleoO/RouteWeaver/actions/runs/49007398622) is pending at this checkpoint.
+- User-facing Ubuntu instructions use GitHub CLI from the official signed GitHub apt repository, verify its keyring checksum, require gh >=2.67.0, and verify the installer attestation with `--signer-workflow` before execution. The installer then independently verifies the main CLI release.
+- Still OPEN: exact-head CI; actual published stable Release and asset attestation acceptance; clean Ubuntu 24.04 amd64/arm64 VM test for first install, rerun/no-overwrite, interruption and failure behavior; proof that the published command works from a stock host. No tag/Release has been created for testing.
+- This is not a routing installer yet. No Xray/3x-ui, VPN, DNS, AdGuard, firewall, service or existing configuration is modified. Readiness remains unchanged.
+
 ## Уже подтверждено
 
 - [x] Публичный репозиторий и лицензия Apache-2.0.
