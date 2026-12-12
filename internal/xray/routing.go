@@ -87,15 +87,15 @@ func GenerateRouting(policy config.PolicyFile, data aggregate.Result) ([]byte, e
 	appendGeoSite("rw-user-block-domains", block, "ROUTEWEAVER_BLOCKED", data.Domains["blocked"])
 	appendGeoIP("rw-user-block-ip", block, "ROUTEWEAVER_BLOCKED", data.Prefixes["blocked"])
 
-	// 2. Local/private domains remain inline; private IP ranges are in GeoIP.
+	// 2. Local/private domains and IP networks are inline so this protection
+	// remains available even when a build has no GeoIP source data.
 	rules = append(rules, RoutingRule{
 		RuleTag: "rw-private-domains", Domain: routing.PrivateDomainPatterns(), OutboundTag: privateOutbound,
 	})
-	// The generated GeoIP asset is a RouteWeaver-owned category set, not the
-	// stock Xray geoip.dat. EncodeWithPrivate always includes standard private
-	// and special-use ranges plus configured custom CIDRs in this category.
+	privateIPs := append(routing.StandardPrivateCIDRs(), policy.Private.IPv4...)
+	privateIPs = append(privateIPs, policy.Private.IPv6...)
 	rules = append(rules, RoutingRule{
-		RuleTag: "rw-private-ip", IP: []string{"geoip:ROUTEWEAVER_PRIVATE"}, OutboundTag: privateOutbound,
+		RuleTag: "rw-private-ip", IP: uniqueSorted(privateIPs), OutboundTag: privateOutbound,
 	})
 
 	// 3-4. Explicit administrator overrides.
