@@ -278,15 +278,15 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		fmt.Printf("OK: local 3x-ui discovered and inspected. Port: %d; inbounds: %d; outbounds: %d; routing rules: %d. Panel path and configuration values were not printed.\\n",
+		fmt.Printf("OK: local 3x-ui discovered and inspected. Port: %d; inbounds: %d; outbounds: %d; routing rules: %d. Panel path and configuration values were not printed.\n",
 			discovery.Port, template.InboundCount, len(template.OutboundTags), template.RoutingRuleCount)
 		if len(findings) == 0 {
 			fmt.Println("No known RouteWeaver compatibility blockers detected. No panel changes were made.")
 			return
 		}
-		fmt.Printf("Compatibility findings: %d\\n", len(findings))
+		fmt.Printf("Compatibility findings: %d\n", len(findings))
 		for _, finding := range findings {
-			fmt.Printf("%s [%s] %s\\n", finding.Level, finding.Code, finding.Message)
+			fmt.Printf("%s [%s]\n", finding.Level, finding.Code)
 		}
 		fmt.Println("Read-only setup finished. No panel configuration, VPN, DNS, firewall, or service state was changed.")
 	case "inspect-3xui":
