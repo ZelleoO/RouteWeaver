@@ -15,6 +15,9 @@ import (
 // and GitHub build provenance, then creates a new executable without replacing
 // an existing file. It is intended for first installation, not self-update.
 func Bootstrap(ctx context.Context, repository, destination, goos, goarch string, client *http.Client) (string, error) {
+	if err := validateBootstrapDestination(goos, destination); err != nil {
+		return "", err
+	}
 	return BootstrapWithVerifier(ctx, repository, destination, goos, goarch, client, verifyReleaseProvenance)
 }
 
