@@ -29,7 +29,7 @@
 
 Не используйте пакет `gh` из Ubuntu Universe: в Ubuntu 24.04 доступна ветка 2.45.x, где нет `gh attestation verify`. Команда появилась в 2.49.0, а версии ниже 2.67.0 имеют известную уязвимость обработки статуса проверки attestation. Требуется GitHub CLI 2.67.0 или новее.
 
-Следующий единый shell-блок добавляет официальный подписанный репозиторий GitHub CLI, проверяет SHA-256 keyring, устанавливает актуальный `gh`, скачивает helper нужной архитектуры, проверяет attestation именно от release workflow и запускает bootstrap:
+Следующий единый shell-блок добавляет официальный подписанный репозиторий GitHub CLI, проверяет SHA-256 keyring, устанавливает актуальный `gh`, скачивает helper нужной архитектуры, проверяет attestation именно от release workflow, выставляет executable mode 0755 и запускает bootstrap:
 
 ```bash
 set -euo pipefail
@@ -58,6 +58,7 @@ esac
 asset="routeweaver-installer-linux-$arch"
 gh release download --repo ZelleoO/RouteWeaver --pattern "$asset" --dir "$tmp"
 gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver --signer-workflow ZelleoO/RouteWeaver/.github/workflows/release.yml
+chmod 0755 "$tmp/$asset"
 sudo "$tmp/$asset" bootstrap
 ```
 
