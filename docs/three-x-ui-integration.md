@@ -33,7 +33,7 @@ API docs и реализация должны быть повторно пров
 5. **Preview first.** По умолчанию выполнять read-only plan/diff. Live write требует отдельного явного флага/подтверждения.
 6. **Backup before write.** Сохранить исходный полный template в локальный backup до отправки изменений. Файл содержит чувствительные данные и должен создаваться с ограниченными правами, исключаться из Git и никогда не отправляться в логи.
 7. **TLS / loopback boundary.** Для любого удалённого адреса Bearer token передаётся только по HTTPS с проверкой сертификата. HTTP разрешён исключительно для `localhost`, `127.0.0.1` и `::1`; для `localhost` соединение принудительно устанавливается только на разрешённый loopback IP, а HTTP proxy отключён. HTTP к LAN/private/public IP, wildcard или другим DNS-именам запрещён. Проверку TLS для HTTPS отключать нельзя.
-8. **No credentials in args/logs.** Token считывается из переменной окружения или защищённого файла; никогда не передаётся как CLI positional argument и не печатается.
+8. **No credentials in args/logs.** Token считывается из переменной окружения или запрашивается со скрытым вводом в интерактивном терминале; никогда не передаётся как CLI positional argument и не печатается.
 9. **Bounded HTTP.** Таймауты, лимит response body, запрет redirect на другой origin, только HTTP methods/paths из allowlist.
 10. **Verify after apply.** После write повторно прочитать конфигурацию, сравнить её с ожидаемым результатом, проверить состояние Xray через доступный panel status endpoint и подтвердить runtime readiness.
 11. **Rollback is explicit.** При неуспехе отправить сохранённый прежний template обратно и повторно проверить результат. Если rollback не подтверждён, завершиться с отдельным критическим кодом и оставить backup для ручного восстановления.
@@ -110,7 +110,7 @@ API token берётся из `ROUTEWEAVER_3XUI_TOKEN`; если перемен�
 В RouteWeaver добавлен пакет `internal/threexui` и команда:
 
 ```bash
-export ROUTEWEAVER_3XUI_TOKEN='...'
+# API token is requested with hidden input; for automation use a protected environment variable.
 routeweaver inspect-3xui --auto
 # Для панели, слушающей только loopback на этом же сервере:
 routeweaver inspect-3xui http://127.0.0.1:13852/<panel-path>
@@ -140,7 +140,7 @@ Outbound tags: direct, blocked, proxy
 Добавлена функция `BuildRoutingPreview` и команда:
 
 ```bash
-export ROUTEWEAVER_3XUI_TOKEN='...'
+# API token is requested with hidden input; for automation use a protected environment variable.
 routeweaver plan-3xui --auto /var/lib/routeweaver ./protected/routeweaver-preview.json
 ```
 
@@ -194,7 +194,7 @@ CI проверяет команду на закреплённом Xray-core v26
 Добавлена команда явного применения:
 
 ```bash
-export ROUTEWEAVER_3XUI_TOKEN='...'
+# API token is requested with hidden input; for automation use a protected environment variable.
 routeweaver apply-3xui --confirm \
   https://panel.example.com/<panel-path> \
   /var/lib/routeweaver \
@@ -246,7 +246,7 @@ routeweaver apply-3xui --confirm \
 Добавлена команда:
 
 ```bash
-export ROUTEWEAVER_3XUI_TOKEN='...'
+# API token is requested with hidden input; for automation use a protected environment variable.
 routeweaver diagnose-3xui https://panel.example.com/<panel-path>
 # Для локальной панели на том же сервере:
 routeweaver diagnose-3xui http://127.0.0.1:13852/<panel-path>
@@ -286,7 +286,7 @@ routeweaver diagnose-3xui http://127.0.0.1:13852/<panel-path>
 RouteWeaver предоставляет read-only метод `Client.TestRoute` и CLI:
 
 ```bash
-export ROUTEWEAVER_3XUI_TOKEN='...'
+# API token is requested with hidden input; for automation use a protected environment variable.
 routeweaver route-test-3xui https://panel.example.com/<panel-path> domain blocked.example vpn-exit tcp 443
 routeweaver route-test-3xui https://panel.example.com/<panel-path> ip 203.0.113.10 direct udp 443
 ```
