@@ -3,7 +3,7 @@ package threexui
 import (
 	"bufio"
 	"errors"
-	"fmt"
+	"net"
 	"net/url"
 	"path"
 	"strconv"
@@ -24,6 +24,7 @@ func parseLocalSettings(output string) (uint16, string, error) {
 	scanner := bufio.NewScanner(strings.NewReader(output))
 	scanner.Buffer(make([]byte, 1024), 64<<10)
 	var portText, basePath string
+	var portSeen, pathSeen bool
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -37,15 +38,15 @@ func parseLocalSettings(output string) (uint16, string, error) {
 		value := strings.Trim(strings.TrimSpace(line[separator+1:]), "\"'")
 		switch key {
 		case "port":
-			if portText != "" && portText != value {
+			if portSeen && portText != value {
 				return 0, "", errors.New("3x-ui settings contain conflicting panel ports")
 			}
-			portText = value
+			portText, portSeen = value, true
 		case "webbasepath":
-			if basePath != "" && basePath != value {
+			if pathSeen && basePath != value {
 				return 0, "", errors.New("3x-ui settings contain conflicting panel paths")
 			}
-			basePath = value
+			basePath, pathSeen = value, true
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -91,13 +92,13 @@ func normalizeWebBasePath(value string) (string, error) {
 	return trimmed + "/", nil
 }
 
-func localPanelURL(port uint16, basePath string) string {
-	return (&url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(int(port)), Path: basePath}).String()
+func localPanelURL(host string, port uint16, basePath string) string {
+	return (&url.URL{Scheme: "http", Host: net.JoinHostPort(host, strconv.Itoa(int(port))), Path: basePath}).String()
 }
 
 func validateLocalSettingsOutput(output string) error {
 	if len(output) > 64<<10 {
-		return fmt.Errorf("3x-ui settings output exceeds the safety limit")
+		return errors.New("3x-ui settings output exceeds the safety limit")
 	}
 	return nil
 }
