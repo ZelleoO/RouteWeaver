@@ -85,7 +85,7 @@ func TestInspectHostAcceptsUbuntuStandardOSReleaseSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("../usr/lib/os-release", filepath.Join(root, "etc", "os-release")); err != nil {
-		t.Fatal(err)
+		t.Skipf("symlink creation is unavailable: %v", err)
 	}
 	got, err := InspectHost(root, "linux", "amd64", true, tools("systemctl", "ss"))
 	if err != nil || !got.Supported {
@@ -103,7 +103,7 @@ func TestInspectHostRejectsUnexpectedOSReleaseSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("../release", filepath.Join(root, "etc", "os-release")); err != nil {
-		t.Fatal(err)
+		t.Skipf("symlink creation is unavailable: %v", err)
 	}
 	if _, err := InspectHost(root, "linux", "amd64", true, tools("systemctl", "ss")); err == nil {
 		t.Fatal("unexpected os-release symlink was accepted")
