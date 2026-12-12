@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/ZelleoO/RouteWeaver/internal/aggregate"
 	"github.com/ZelleoO/RouteWeaver/internal/config"
 	"github.com/ZelleoO/RouteWeaver/internal/deploy"
@@ -254,9 +256,9 @@ func main() {
 			usage()
 			os.Exit(2)
 		}
-		token := os.Getenv("ROUTEWEAVER_3XUI_TOKEN")
-		if strings.TrimSpace(token) == "" {
-			fail(errors.New("3x-ui API token is required in ROUTEWEAVER_3XUI_TOKEN; no panel settings will be changed"))
+		token, err := read3XUIToken()
+		if err != nil {
+			fail(err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
@@ -915,6 +917,27 @@ func printUpdateCheck(w io.Writer, result updater.Result) {
 func printDownloadResult(w io.Writer, result releasefeed.Result) {
 	fmt.Fprintf(w, "OK: downloaded and verified %s routing data from %s. Files: %d; bytes: %d; bundle: %s\n",
 		result.Tag, result.Repository, result.Files, result.Bytes, result.BundleSHA256)
+}
+
+func read3XUIToken() (string, error) {
+	if token := strings.TrimSpace(os.Getenv("ROUTEWEAVER_3XUI_TOKEN")); token != "" {
+		return token, nil
+	}
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		return "", errors.New("3x-ui API token is required: set ROUTEWEAVER_3XUI_TOKEN or run setup-3xui interactively")
+	}
+	fmt.Fprint(os.Stderr, "3x-ui API token (input hidden): ")
+	value, err := term.ReadPassword(fd)
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return "", errors.New("could not read the 3x-ui API token securely")
+	}
+	token := strings.TrimSpace(string(value))
+	if token == "" {
+		return "", errors.New("3x-ui API token cannot be empty")
+	}
+	return token, nil
 }
 
 func fail(err error) {
