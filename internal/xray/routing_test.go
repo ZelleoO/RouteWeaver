@@ -83,6 +83,30 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 	}
 }
 
+func TestGenerateRoutingBlocksPrivateDestinationsWhenConfigured(t *testing.T) {
+	policy := testPolicy()
+	policy.Policy.PrivateAction = "block"
+	encoded, err := GenerateRouting(policy, aggregate.Result{CanPublish: true})
+	if err != nil { t.Fatal(err) }
+	var fragment RoutingFragment
+	if err := json.Unmarshal(encoded, &fragment); err != nil { t.Fatal(err) }
+	var domainRule, ipRule *RoutingRule
+	for i := range fragment.Routing.Rules {
+		switch fragment.Routing.Rules[i].RuleTag {
+		case "rw-private-domains":
+			domainRule = &fragment.Routing.Rules[i]
+		case "rw-private-ip":
+			ipRule = &fragment.Routing.Rules[i]
+		}
+	}
+	if domainRule == nil || domainRule.OutboundTag != "blackhole-out" {
+		t.Fatalf("private domain rule must use BLOCK outbound: %+v", domainRule)
+	}
+	if ipRule == nil || ipRule.OutboundTag != "blackhole-out" {
+		t.Fatalf("private IP rule must use BLOCK outbound: %+v", ipRule)
+	}
+}
+
 func TestGenerateRoutingRejectsConflicts(t *testing.T) {
 	_, err := GenerateRouting(testPolicy(), aggregate.Result{
 		Conflicts: []aggregate.Conflict{{Kind: "domain-overlap"}}, CanPublish: false,
