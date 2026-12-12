@@ -14,7 +14,7 @@
 
 The tagged Release workflow builds a standalone `routeweaver-installer-linux-amd64` and `routeweaver-installer-linux-arm64` executable. They are separate Release assets, receive GitHub build-provenance attestations, and are included in `SHA256SUMS`. Native Linux runners execute the corresponding helper's version smoke test before publication.
 
-The installer executable itself is not self-authenticating. Before running it, verify its GitHub attestation with GitHub CLI (`gh`) from the official GitHub apt repository. Do not use the older Ubuntu Universe package: Ubuntu 24.04 publishes gh 2.45.x, which predates `gh attestation verify` (introduced in 2.49.0). Versions before 2.67.0 also have a known attestation-verification exit-status vulnerability. Require gh 2.67.0 or newer.
+The installer executable itself is not self-authenticating. Before running it, verify its GitHub attestation with GitHub CLI (`gh`) from the official GitHub apt repository. Do not use the older Ubuntu Universe package: Ubuntu 24.04 publishes gh 2.45.x, which predates `gh attestation verify` (introduced in 2.49.0). Require gh 2.102.0 or newer: this release fixes a security flaw where `--signer-workflow` was matched as a prefix instead of an exact identity. The install flow below uses `--cert-identity`, which requires the certificate SAN to match the complete workflow-and-tag URI. The official apt repository currently supplies newer patched versions.
 
 The following single shell block installs the official signed GitHub CLI repository, checks the published keyring SHA-256, installs a sufficiently recent `gh`, downloads the correct helper, verifies that its attestation was signed by this repository's release workflow, and only then executes it:
 
@@ -33,8 +33,13 @@ echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubc
 sudo apt-get update
 sudo apt-get install -y gh
 gh_version="$(gh version | awk 'NR == 1 {print $3}')"
-if ! dpkg --compare-versions "$gh_version" ge 2.67.0; then
-  echo "GitHub CLI >= 2.67.0 is required; found $gh_version" >&2
+if ! dpkg --compare-versions "$gh_version" ge 2.102.0; then
+  echo "GitHub CLI >= 2.102.0 is required; found $gh_version" >&2
+  exit 1
+fi
+tag="$(gh release view --repo ZelleoO/RouteWeaver --json tagName --jq .tagName)"
+if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Latest stable release has an unexpected tag: $tag" >&2
   exit 1
 fi
 arch="$(dpkg --print-architecture)"
@@ -43,13 +48,14 @@ case "$arch" in
   *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
 esac
 asset="routeweaver-installer-linux-$arch"
-gh release download --repo ZelleoO/RouteWeaver --pattern "$asset" --dir "$tmp"
-gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver --signer-workflow ZelleoO/RouteWeaver/.github/workflows/release.yml
+gh release download "$tag" --repo ZelleoO/RouteWeaver --pattern "$asset" --dir "$tmp"
+identity="https://github.com/ZelleoO/RouteWeaver/.github/workflows/release.yml@refs/tags/$tag"
+gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver --cert-identity "$identity"
 chmod 0755 "$tmp/$asset"
 sudo "$tmp/$asset" bootstrap
 ```
 
-This uses the latest stable GitHub Release, not an RC prerelease. The GitHub CLI verifies the installer artifact's provenance before it is executed. The download does not preserve Unix executable mode, so the verified file is explicitly set to mode 0755 first. The installer then independently verifies the selected RouteWeaver CLI archive's checksum and GitHub provenance before installing it. Do not remove either verification step or replace it with a checksum downloaded from the same unverified source.
+This uses the latest stable GitHub Release, not an RC prerelease. The GitHub CLI verifies the installer artifact's provenance against the exact release workflow certificate identity, including the selected stable tag, before it is executed. The download does not preserve Unix executable mode, so the verified file is explicitly set to mode 0755 first. The installer then independently verifies the selected RouteWeaver CLI archive's checksum and GitHub provenance before installing it. Do not remove either verification step or replace it with a checksum downloaded from the same unverified source.
 ## Development check
 
 ```bash
