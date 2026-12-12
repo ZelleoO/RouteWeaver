@@ -204,19 +204,28 @@ func hasPrivateFinalBlockInOutbounds(outbounds []struct {
 
 func privateRuleOutbound(rules []json.RawMessage) (string, bool) {
 	privateOutbound := ""
-	found := false
+	foundDomain, foundIP := false, false
 	for _, raw := range rules {
 		var rule struct {
 			RuleTag string `json:"ruleTag"`
 			OutboundTag string `json:"outboundTag"`
 		}
 		if json.Unmarshal(raw, &rule) != nil { continue }
-		if rule.RuleTag != "rw-private-domains" && rule.RuleTag != "rw-private-ip" { continue }
+		switch rule.RuleTag {
+		case "rw-private-domains":
+			foundDomain = true
+		case "rw-private-ip":
+			foundIP = true
+		case "rw-private-custom-ip":
+			// Optional operator-defined private CIDRs must use the same action.
+		default:
+			continue
+		}
 		if strings.TrimSpace(rule.OutboundTag) == "" { return "", false }
-		if found && privateOutbound != rule.OutboundTag { return "", false }
-		privateOutbound, found = rule.OutboundTag, true
+		if privateOutbound != "" && privateOutbound != rule.OutboundTag { return "", false }
+		privateOutbound = rule.OutboundTag
 	}
-	return privateOutbound, found
+	return privateOutbound, foundDomain && foundIP
 }
 
 func outboundUsesBlackhole(outbounds []struct {
