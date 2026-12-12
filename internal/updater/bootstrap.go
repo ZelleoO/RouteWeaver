@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -153,6 +152,3 @@ func requireRealDirectoryChain(directory string) error {
 	}
 	return nil
 }
-
-// Keep the runtime guard explicit if this helper is reused by another caller.
-var _ = runtime.GOOS
