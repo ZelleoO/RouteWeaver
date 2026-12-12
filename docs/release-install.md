@@ -23,23 +23,57 @@
 
 ## Linux
 
-1. Откройте [страницу Releases](https://github.com/ZelleoO/RouteWeaver/releases).
-2. Скачайте архив для своей архитектуры.
-3. Проверьте контрольную сумму по опубликованному `SHA256SUMS`.
-4. Распакуйте архив и установите бинарный файл в каталог из `PATH`.
+### Установка без Go (Ubuntu 24.04 LTS)
 
-Пример для Linux amd64 (замените версию на нужную):
+Для Linux amd64/arm64 Release workflow публикует отдельный бинарный файл `routeweaver-installer-linux-ARCH`. Перед запуском он проверяется через GitHub build provenance с помощью GitHub CLI. После запуска установщик повторно проверяет provenance и SHA-256 основного CLI-архива.
+
+Сначала установите GitHub CLI из подписанных репозиториев Ubuntu:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y gh
+```
+
+Затем выполните следующий блок от обычного пользователя. Он сам определяет архитектуру, скачивает helper из последнего стабильного Release, проверяет attestation и только затем запускает bootstrap с правами root:
+
+```bash
+set -euo pipefail
+arch="$(dpkg --print-architecture)"
+case "$arch" in
+  amd64|arm64) ;;
+  *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+asset="routeweaver-installer-linux-$arch"
+gh release download --repo ZelleoO/RouteWeaver --pattern "$asset" --dir "$tmp"
+gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver
+sudo "$tmp/$asset" bootstrap
+```
+
+Bootstrap устанавливает только RouteWeaver CLI в `/usr/local/bin/routeweaver`. Он не меняет 3x-ui, Xray, VPN, DNS, AdGuard Home, firewall или systemd services. Если целевой бинарный файл уже существует, установка безопасно остановится без перезаписи; для обновления используйте `routeweaver self-update`.
+
+Команда использует последний стабильный Release, не RC prerelease. Чистая Ubuntu VM acceptance и проверка наличия `gh` в стандартных репозиториях Ubuntu остаются обязательными gates до объявления публичного one-command installer готовым.
+
+### Ручная установка
+
+1. Откройте [страницу Releases](https://github.com/ZelleoO/RouteWeaver/releases).
+2. Скачайте архив для своей архитектуры и `SHA256SUMS`.
+3. Проверьте контрольную сумму и GitHub provenance attestation до запуска бинарного файла.
+
+Пример для Linux amd64:
 
 ```bash
 VERSION=v1.0.0
 ARCHIVE="routeweaver-${VERSION}-linux-amd64.tar.gz"
 grep -F "  $ARCHIVE" SHA256SUMS | sha256sum --check
+gh attestation verify "$ARCHIVE" --repo ZelleoO/RouteWeaver
 tar -xzf "$ARCHIVE"
 sudo install -m 0755 "routeweaver-${VERSION}-linux-amd64/routeweaver" /usr/local/bin/routeweaver
 routeweaver version
 ```
 
-Если архив и файл `SHA256SUMS` загружены в разные каталоги, запускайте проверку из каталога, где находятся оба файла. Перед установкой убедитесь, что в проверяемом списке присутствует именно скачанный архив.
+Если архив и файл `SHA256SUMS` загружены в разные каталоги, запускайте проверку из каталога, где находятся оба файла.
 
 ## Windows
 
