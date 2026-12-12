@@ -23,9 +23,9 @@ type Preview struct {
 	OutboundTags   []string
 }
 
-// BuildRoutingPreview preserves the single known 3x-ui internal API routing
-// rule and inserts RouteWeaver rules after it. Any other existing rule is
-// treated as unmanaged and blocks the operation.
+// BuildRoutingPreview preserves the 3x-ui internal API rule and every existing
+// operator routing rule in its original order, then appends RouteWeaver rules.
+// Existing operator rules retain first-match precedence over generated rules.
 func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, error) {
 	if len(template.RawConfig) == 0 { return Preview{}, errors.New("3x-ui template is empty") }
 	var current map[string]json.RawMessage
