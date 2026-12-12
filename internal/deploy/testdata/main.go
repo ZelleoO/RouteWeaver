@@ -73,7 +73,14 @@ func main() {
 	default:
 		fail("mode must be both, ip-only or domain-only")
 	}
-	assets, err := geodata.EncodeWithPrivate(result, private)
+	var assets geodata.Artifacts
+	if mode == "domain-only" {
+		// Deliberately omit all GeoIP artifacts: private IP protection must be
+		// encoded inline in the Xray routing rule, not depend on GeoIP sources.
+		assets, err = geodata.Encode(result)
+	} else {
+		assets, err = geodata.EncodeWithPrivate(result, private)
+	}
 	if err != nil { fail(err.Error()) }
 	routing, err := xray.GenerateRouting(policy, result)
 	if err != nil { fail(err.Error()) }
