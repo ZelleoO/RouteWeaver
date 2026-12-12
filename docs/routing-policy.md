@@ -23,7 +23,7 @@
 - Для доменов `private` включает `localhost`, суффиксы `.local`, `.lan`, `.home.arpa`, `.internal`, зарезервированные `.example`, `.invalid`, `.test`, `.localdomain`, а также dotless hostnames, соответствующие Xray matcher.
 - Неизвестные назначения всегда получают DIRECT.
 
-Для Xray Builder GeoIP-файл RouteWeaver является собственным набором категорий, а не stock `geoip.dat`. Он содержит `PRIVATE` (стандартные private/special-use CIDR для совместимости с существующими `geoip:private` finalRules) и `ROUTEWEAVER_PRIVATE` (те же стандартные CIDR плюс пользовательские сети из `private_networks`). Сгенерированное правило `geoip:ROUTEWEAVER_PRIVATE` получает выбранный `private_action`; server-side BLOCK не зависит от заполнения custom CIDR.
+Xray Builder формирует private IP rule из inline CIDR, а не из GeoIP selector: стандартные private/special-use сети и пользовательские `private_networks` включаются непосредственно в `rw-private-ip`. Поэтому локальная защита работает и при сборке без внешних GeoIP-источников. Для конфигураций, где уже используется `geoip:private` в `settings.finalRules`, policy-aware GeoData artifact дополнительно содержит `PRIVATE` и `ROUTEWEAVER_PRIVATE` категории.
 
 ## Домены и IP
 
