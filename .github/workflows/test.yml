@@ -156,6 +156,18 @@ jobs:
             fi
           done
           test "$(/tmp/routeweaver-release/routeweaver-v0.0.0-ci-linux-amd64/routeweaver version)" = "RouteWeaver $version"
+          # The standalone first-install helper is a separate Linux release asset.
+          for arch in amd64 arm64; do
+            installer="/tmp/routeweaver-release/routeweaver-installer-linux-$arch"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build \
+              -trimpath \
+              -ldflags="-s -w -X main.version=$version" \
+              -o "$installer" ./cmd/routeweaver-installer
+            test -s "$installer"
+            if [ "$arch" = "amd64" ]; then
+              test "$("$installer" version)" = "RouteWeaver installer $version"
+            fi
+          done
 
   windows:
     name: Windows tests
