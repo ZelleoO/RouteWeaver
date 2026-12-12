@@ -95,7 +95,7 @@ func TestBootstrapWithVerifierInstallsOnlyAfterProvenancePasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	verified := false
-	gotVersion, err := BootstrapWithVerifier(context.Background(), repository, destination, "linux", "amd64", client,
+	gotVersion, err := bootstrapWithVerifier(context.Background(), repository, destination, "linux", "amd64", client,
 		func(_ context.Context, _ *http.Client, gotRepository, gotTag, gotAsset string, gotDigest []byte) error {
 			verified = true
 			if gotRepository != repository || gotTag != version || gotAsset != assetName || !bytes.Equal(gotDigest, digest[:]) {
@@ -140,7 +140,7 @@ func TestBootstrapWithVerifierRejectsProvenanceBeforeWriting(t *testing.T) {
 		}
 	})}
 	destination := filepath.Join(t.TempDir(), "routeweaver")
-	_, err := BootstrapWithVerifier(context.Background(), repository, destination, "linux", "amd64", client,
+	_, err := bootstrapWithVerifier(context.Background(), repository, destination, "linux", "amd64", client,
 		func(context.Context, *http.Client, string, string, string, []byte) error {
 			return fmt.Errorf("test provenance rejection")
 		})
