@@ -36,6 +36,7 @@ type Decision struct {
 // Policy contains normalized domain suffixes and IP prefixes.
 // Domain entries match the exact domain and all its subdomains.
 type Policy struct {
+	PrivateAction       Action
 	BlockedDomains      []string
 	GeoBlockedDomains   []string
 	BlockedPrefixes     []netip.Prefix
@@ -94,7 +95,7 @@ func (p Policy) DecideDomain(domain string) (Decision, bool) {
 		return Decision{Action: ActionBlock, Category: CategoryBlocked, Matched: matched, Reason: "user deny rule has highest priority"}, true
 	}
 	if IsPrivateDomain(name) {
-		return Decision{Action: ActionDirect, Category: CategoryPrivate, Matched: name, Reason: "local or special-use domain is kept DIRECT"}, true
+		return p.privateDecision(name), true
 	}
 	if matched, ok := matchDomain(p.ForceVPNDomains, name); ok {
 		return Decision{Action: ActionVPN, Category: CategoryForceVPN, Matched: matched, Reason: "explicit Force VPN rule"}, true
@@ -117,10 +118,10 @@ func (p Policy) DecideIP(addr netip.Addr) Decision {
 		return Decision{Action: ActionBlock, Category: CategoryBlocked, Matched: prefix.String(), Reason: "user deny rule has highest priority"}
 	}
 	if addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
-		return Decision{Action: ActionDirect, Category: CategoryPrivate, Matched: addr.String(), Reason: "system-protected local or special-use address is kept DIRECT"}
+		return p.privateDecision(addr.String())
 	}
 	if prefix, ok := firstContaining(p.PrivatePrefixes, addr); ok {
-		return Decision{Action: ActionDirect, Category: CategoryPrivate, Matched: prefix.String(), Reason: "private or local network is kept DIRECT"}
+		return p.privateDecision(prefix.String())
 	}
 	if prefix, ok := firstContaining(p.ForceVPNPrefixes, addr); ok {
 		return Decision{Action: ActionVPN, Category: CategoryForceVPN, Matched: prefix.String(), Reason: "explicit Force VPN rule"}
@@ -136,6 +137,18 @@ func (p Policy) DecideIP(addr netip.Addr) Decision {
 		return Decision{Action: ActionVPN, Category: category, Matched: prefix.String(), Reason: "destination is present in geographic IP block list"}
 	}
 	return Decision{Action: ActionDirect, Reason: "no rule matched; default action is DIRECT"}
+}
+
+func (p Policy) privateDecision(matched string) Decision {
+	action := p.PrivateAction
+	if action == "" {
+		action = ActionDirect
+	}
+	reason := "local or special-use destination is kept DIRECT"
+	if action == ActionBlock {
+		reason = "local or special-use destination is blocked by server-side policy"
+	}
+	return Decision{Action: action, Category: CategoryPrivate, Matched: matched, Reason: reason}
 }
 
 func matchDomain(entries []string, name string) (string, bool) {
