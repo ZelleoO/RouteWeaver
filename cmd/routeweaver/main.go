@@ -262,13 +262,13 @@ func main() {
 			usage()
 			os.Exit(2)
 		}
-		token, err := read3XUIToken()
-		if err != nil {
-			fail(err)
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
 		discovery, err := threexui.DiscoverLocal(ctx)
+		if err != nil {
+			fail(err)
+		}
+		token, err := read3XUIToken()
 		if err != nil {
 			fail(err)
 		}
