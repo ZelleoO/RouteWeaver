@@ -28,7 +28,7 @@ API docs и реализация должны быть повторно пров
 
 1. **Read before write.** Никогда не отправлять шаблон, собранный только из примера RouteWeaver. Сначала получить фактический полный template из панели.
 2. **Preserve unknown fields.** Парсить JSON как структуру с сохранением неизвестных полей; менять только согласованные поля routing.
-3. **No silent replacement.** Первое существующее правило обязано быть системным API-rule 3x-ui (`inboundTag=api` → `outboundTag=api`); оно сохраняется первым. Все остальные существующие routing rules сохраняются без изменения содержимого и порядка, затем добавляются RouteWeaver rules. Xray использует first-match semantics, поэтому существующие пользовательские rules имеют приоритет над сгенерированными правилами RouteWeaver и считаются явными операторскими исключениями. Дублированное API-rule, отсутствующее/перемещённое API-rule или конфликтующий outbound-level `finalRules` для `geoip:private` по-прежнему приводят к отказу.
+3. **No silent replacement.** Первое существующее правило обязано быть системным API-rule 3x-ui (`inboundTag=api` → `outboundTag=api`); оно сохраняется первым. Все остальные существующие routing rules сохраняются без изменения содержимого и порядка, затем добавляются RouteWeaver rules. Xray использует first-match semantics, поэтому существующие пользовательские rules имеют приоритет над сгенерированными правилами RouteWeaver и считаются явными операторскими исключениями. Дублированное API-rule или отсутствующее/перемещённое API-rule приводят к отказу. Private `finalRules` проверяются с учётом generated `private_action`: для BLOCK они совместимы только при выборе blackhole outbound, для DIRECT остаются конфликтом.
 4. **Outbound validation.** Проверить, что outbound tags, на которые ссылаются generated rules, существуют в актуальном panel template.
 5. **Preview first.** По умолчанию выполнять read-only plan/diff. Live write требует отдельного явного флага/подтверждения.
 6. **Backup before write.** Сохранить исходный полный template в локальный backup до отправки изменений. Файл содержит чувствительные данные и должен создаваться с ограниченными правами, исключаться из Git и никогда не отправляться в логи.
@@ -209,9 +209,9 @@ routeweaver apply-3xui --confirm \
 
 ### Совместимость со стандартным шаблоном 3x-ui
 
-В проверенном `internal/web/service/config.json` на commit `03f9c1da16edaa772e1687cc0e76859e6a373a80` стандартный шаблон содержит API-rule, routing rule `geoip:private` → `blocked`, BitTorrent rule и `direct` outbound с `settings.finalRules`, блокирующим `geoip:private`. Адаптер сохраняет первые три routing rules (API + operator rules) в исходном порядке и добавляет RouteWeaver rules после них. Но outbound-level `finalRules` остаётся отдельным блокером: он не позволяет выполнить контракт `private → DIRECT`, поэтому такой stock template по-прежнему отклоняется.
+В проверенном `internal/web/service/config.json` на commit `03f9c1da16edaa772e1687cc0e76859e6a373a80` стандартный шаблон содержит API-rule, routing rule `geoip:private` → `blocked`, BitTorrent rule и `direct` outbound с `settings.finalRules`, блокирующим `geoip:private`. Адаптер сохраняет исходные routing rules и добавляет RouteWeaver rules после них. Для server-side `private_action: block` stock private BLOCK и outbound `finalRules` согласованы: preview/apply разрешаются только если сгенерированные private rules направлены в outbound с protocol `blackhole`. Для client-side `private_action: direct` такой `finalRules` остаётся конфликтом, и адаптер отказывает в preview/apply.
 
-Для применения политики администратору сначала потребуется осознанно согласовать конфликтующий outbound-level `finalRules` в самой панели. RouteWeaver не удаляет и не переписывает `outbounds`/`finalRules`; существующие routing rules при этом сохраняются без перестановки. До такого согласования `plan-3xui`/`apply-3xui` должны завершаться безопасным отказом. Это важное ограничение совместимости, а не ошибка, которую следует обходить.
+RouteWeaver не удаляет и не переписывает `outbounds`/`finalRules`; существующие routing rules сохраняются без перестановки. Совместимость определяется выбранным `private_action` и фактическим протоколом outbound. Если конфигурация не доказывает BLOCK для server-side private policy, `plan-3xui`/`apply-3xui` завершаются безопасным отказом.
 
 
 Также адаптер отказывается от DNS outbound, в котором `settings.rules[].qType` содержит числовой `0`: проверенный `SaveXraySetting` 3x-ui переписывает такое значение в строку при сохранении. Это изменение нарушило бы точный read-after-write и могло бы помешать восстановлению исходного template. До отдельной реализации обратимого нормализатора такие шаблоны не применяются.
@@ -229,13 +229,12 @@ routeweaver diagnose-3xui https://panel.example.com/<panel-path>
 Команда получает текущий template через read-only API и выводит все обнаруженные блокеры за один проход. Проверяются:
 
 - отсутствие, дублирование или неправильная позиция внутреннего API-rule 3x-ui;
-- конфликтующие outbound-level `settings.finalRules`, блокирующие `geoip:private`;
+- наличие outbound-level `settings.finalRules`, блокирующих `geoip:private` (profile-dependent warning; preview сверяет их с generated private action);
 - отсутствующие и повторяющиеся outbound tags;
-- `settings.finalRules`, блокирующие `geoip:private` и конфликтующие с контрактом `private → DIRECT`;
 - числовой `qType: 0` в DNS outbound, который закреплённый save path панели переписывает;
 - некорректная структура routing/outbounds, если она доступна для анализа.
 
-Диагностика не выводит полный Xray config, клиентские UUID, credentials или значения настроек и не вызывает endpoint записи. Найденные несовместимости выводятся как `BLOCKER` с кодом и безопасным пояснением. Код возврата 0 означает только, что перечисленные проверки не нашли известных блокеров; это не подтверждает совместимость неизвестных расширений, runtime traffic или production readiness.
+Диагностика не выводит полный Xray config, клиентские UUID, credentials или значения настроек и не вызывает endpoint записи. Найденные несовместимости выводятся как `BLOCKER`, а profile-dependent условия — как `WARNING` с безопасным пояснением. Код возврата 0 означает только, что перечисленные проверки не нашли известных блокеров; это не подтверждает совместимость неизвестных расширений, runtime traffic или production readiness.
 
 Если API envelope, JSON или структура outbounds настолько повреждены, что клиент не может безопасно разобрать template, команда завершится с общей ошибкой чтения. Для структурно корректного template, но с пустыми/повторяющимися tags, read-only client сохраняет значения для диагностики; `plan-3xui` и `apply-3xui` по-прежнему отклоняют такие конфигурации.
 
@@ -247,7 +246,7 @@ routeweaver diagnose-3xui https://panel.example.com/<panel-path>
 4. Только после отсутствия известных блокеров сформировать preview и отдельно проверить его через Xray.
 5. Не считать успешную диагностику заменой изолированного real-panel E2E.
 
-Команда сохраняет существующие routing rules, включая пользовательские `geoip:private` BLOCK и BitTorrent rules, перед RouteWeaver rules. Поэтому они сохраняют приоритет и могут намеренно переопределять категории RouteWeaver. Автоматически удалять или переставлять их нельзя. Отдельно остаётся блокер stock template: outbound-level `settings.finalRules`, блокирующий `geoip:private`, конфликтует с обещанием policy `private → DIRECT` и продолжает приводить к fail-closed отказу.
+Команда сохраняет существующие routing rules, включая пользовательские `geoip:private` BLOCK и BitTorrent rules, перед RouteWeaver rules. Поэтому они сохраняют приоритет и могут намеренно переопределять категории RouteWeaver. Автоматически удалять или переставлять их нельзя. Outbound-level `settings.finalRules` не изменяется: он совместим с server-side `private_action: block` при подтверждённом blackhole outbound и несовместим с `private_action: direct`.
 
 
 См. также: [процедура ручной миграции и согласования stock template](three-x-ui-migration.md). Автоматическая миграция конфликтующих outbound-level `finalRules` по-прежнему не поддерживается.
