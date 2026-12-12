@@ -45,7 +45,7 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 	if fragment.Routing.DomainStrategy != "IPOnDemand" { t.Fatalf("unexpected domain strategy: %s", fragment.Routing.DomainStrategy) }
 	rules := fragment.Routing.Rules
 	wantTags := []string{
-		"rw-user-block-domains", "rw-user-block-ip", "rw-private-domains", "rw-private-ip",
+		"rw-user-block-domains", "rw-user-block-ip", "rw-private-domains", "rw-private-ip", "rw-private-custom-ip",
 		"rw-force-vpn-domains", "rw-force-vpn-ip",
 		"rw-force-direct-domains", "rw-force-direct-ip",
 		"rw-geo-block-domains", "rw-geo-block-ipv4", "rw-geo-block-ipv6",
@@ -57,7 +57,7 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 	}
 	if rules[0].OutboundTag != "blackhole-out" || rules[1].OutboundTag != "blackhole-out" ||
 		rules[2].OutboundTag != "direct-out" || rules[3].OutboundTag != "direct-out" ||
-		rules[4].OutboundTag != "exit-out" || rules[6].OutboundTag != "direct-out" {
+		rules[5].OutboundTag != "exit-out" || rules[7].OutboundTag != "direct-out" {
 		t.Fatalf("unexpected outbound precedence: %+v", rules[:6])
 	}
 	wantPrivateDomains := routingpolicy.PrivateDomainPatterns()
@@ -75,8 +75,9 @@ func TestGenerateRoutingOrderAndDefault(t *testing.T) {
 	}
 	if rules[0].Domain[0] != "geosite:ROUTEWEAVER_BLOCKED" { t.Fatalf("GeoSite selector missing: %+v", rules[0]) }
 	if rules[1].IP[0] != "geoip:ROUTEWEAVER_BLOCKED" { t.Fatalf("GeoIP selector missing: %+v", rules[1]) }
-	if rules[3].IP[0] != "geoip:ROUTEWEAVER_PRIVATE" { t.Fatalf("private GeoIP selector missing: %+v", rules[3]) }
-	if rules[4].Domain[0] != "geosite:ROUTEWEAVER_FORCE_VPN" || rules[8].Domain[0] != "geosite:ROUTEWEAVER_BLOCKED_DOMAINS" { t.Fatalf("category GeoSite selectors missing: %+v", rules) }
+	if rules[3].IP[0] != "geoip:private" { t.Fatalf("built-in private GeoIP selector missing: %+v", rules[3]) }
+	if rules[4].IP[0] != "geoip:ROUTEWEAVER_PRIVATE" { t.Fatalf("custom private GeoIP selector missing: %+v", rules[4]) }
+	if rules[5].Domain[0] != "geosite:ROUTEWEAVER_FORCE_VPN" || rules[9].Domain[0] != "geosite:ROUTEWEAVER_BLOCKED_DOMAINS" { t.Fatalf("category GeoSite selectors missing: %+v", rules) }
 	last := rules[len(rules)-1]
 	if last.Network != "tcp,udp" || last.OutboundTag != "direct-out" {
 		t.Fatalf("missing explicit DIRECT fallback: %+v", last)
@@ -105,6 +106,22 @@ func TestGenerateRoutingBlocksPrivateDestinationsWhenConfigured(t *testing.T) {
 	if ipRule == nil || ipRule.OutboundTag != "blackhole-out" {
 		t.Fatalf("private IP rule must use BLOCK outbound: %+v", ipRule)
 	}
+}
+
+func TestGenerateRoutingIncludesBuiltInPrivateIPWithoutCustomRanges(t *testing.T) {
+	policy := testPolicy()
+	policy.Private = config.PrivateNetworks{}
+	encoded, err := GenerateRouting(policy, aggregate.Result{CanPublish: true})
+	if err != nil { t.Fatal(err) }
+	var fragment RoutingFragment
+	if err := json.Unmarshal(encoded, &fragment); err != nil { t.Fatal(err) }
+	found := false
+	for _, rule := range fragment.Routing.Rules {
+		if rule.RuleTag == "rw-private-ip" && len(rule.IP) == 1 && rule.IP[0] == "geoip:private" {
+			found = rule.OutboundTag == "direct-out"
+		}
+	}
+	if !found { t.Fatal("built-in geoip:private rule must be emitted without custom private_networks") }
 }
 
 func TestGenerateRoutingRejectsConflicts(t *testing.T) {
