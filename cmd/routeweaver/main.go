@@ -953,7 +953,7 @@ func read3XUIToken() (string, error) {
 	}
 	fd := int(os.Stdin.Fd())
 	if !term.IsTerminal(fd) {
-		return "", errors.New("3x-ui API token is required: set ROUTEWEAVER_3XUI_TOKEN or run setup-3xui interactively")
+		return "", errors.New("3x-ui API token is required: set ROUTEWEAVER_3XUI_TOKEN or run this command interactively")
 	}
 	fmt.Fprint(os.Stderr, "3x-ui API token (input hidden): ")
 	value, err := term.ReadPassword(fd)
