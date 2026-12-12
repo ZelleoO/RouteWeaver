@@ -46,7 +46,7 @@ func TestEncodeProducesXrayGeoSiteAndGeoIPWireFormat(t *testing.T) {
 	}
 	if !foundDomain { t.Fatal("GeoSite domain entry missing") }
 	ipList := fields(t, got.GeoIP)
-	if len(ipList[1]) != 4 { t.Fatalf("GeoIPList entries = %d, want 4 including PRIVATE and ROUTEWEAVER_PRIVATE categories", len(ipList[1])) }
+	if len(ipList[1]) != 2 { t.Fatalf("GeoIPList entries = %d, want 2 aggregate categories", len(ipList[1])) }
 	for _, raw := range ipList[1] {
 		entry := fields(t, raw)
 		for _, rawCIDR := range entry[2] {
