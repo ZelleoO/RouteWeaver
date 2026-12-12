@@ -199,6 +199,8 @@ jobs:
         run: |
           set -euo pipefail
           installer="dist/routeweaver-installer-linux-$GOARCH"
+          # upload-artifact/download-artifact transports ZIP payloads; restore mode after download.
+          chmod 0755 "$installer"
           test -x "$installer"
           output="$("$installer" version)"
           test "$output" = "RouteWeaver installer $VERSION"
