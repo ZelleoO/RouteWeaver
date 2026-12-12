@@ -45,10 +45,11 @@ esac
 asset="routeweaver-installer-linux-$arch"
 gh release download --repo ZelleoO/RouteWeaver --pattern "$asset" --dir "$tmp"
 gh attestation verify "$tmp/$asset" --repo ZelleoO/RouteWeaver --signer-workflow ZelleoO/RouteWeaver/.github/workflows/release.yml
+chmod 0755 "$tmp/$asset"
 sudo "$tmp/$asset" bootstrap
 ```
 
-This uses the latest stable GitHub Release, not an RC prerelease. The GitHub CLI verifies the installer artifact's provenance before it is executed. The installer then independently verifies the selected RouteWeaver CLI archive's checksum and GitHub provenance before installing it. Do not remove either verification step or replace it with a checksum downloaded from the same unverified source.
+This uses the latest stable GitHub Release, not an RC prerelease. The GitHub CLI verifies the installer artifact's provenance before it is executed. The download does not preserve Unix executable mode, so the verified file is explicitly set to mode 0755 first. The installer then independently verifies the selected RouteWeaver CLI archive's checksum and GitHub provenance before installing it. Do not remove either verification step or replace it with a checksum downloaded from the same unverified source.
 ## Development check
 
 ```bash
