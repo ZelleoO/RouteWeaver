@@ -26,6 +26,9 @@ func DiagnoseTemplate(template Template) ([]Diagnostic, error) {
 	add := func(code, message string) {
 		findings = append(findings, Diagnostic{Code: code, Level: "BLOCKER", Message: message})
 	}
+	warn := func(code, message string) {
+		findings = append(findings, Diagnostic{Code: code, Level: "WARNING", Message: message})
+	}
 
 	var outbounds []struct {
 		Tag      string          `json:"tag"`
@@ -45,7 +48,7 @@ func DiagnoseTemplate(template Template) ([]Diagnostic, error) {
 			}
 			seen[tag] = true
 			if hasPrivateFinalBlock(outbound.Settings) {
-				add("PRIVATE_FINAL_BLOCK", fmt.Sprintf("outbound %q blocks geoip:private in settings.finalRules; this conflicts with RouteWeaver private → DIRECT policy", tag))
+				warn("PRIVATE_FINAL_BLOCK_PRESENT", fmt.Sprintf("outbound %q blocks geoip:private in settings.finalRules; compatible only when the generated private_action is BLOCK and the selected private outbound is a blackhole outbound", tag))
 			}
 			if strings.EqualFold(outbound.Protocol, "dns") && hasNumericZeroDNSQType(outbound.Settings) {
 				add("DNS_QTYPE_ZERO_REWRITE", fmt.Sprintf("DNS outbound %q uses numeric qType 0, which the pinned 3x-ui save path rewrites", tag))
