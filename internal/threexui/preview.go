@@ -17,9 +17,10 @@ type routingFragment struct {
 }
 
 type Preview struct {
-	Config       []byte
-	AddedRules   int
-	OutboundTags []string
+	Config         []byte
+	AddedRules     int
+	PreservedRules int
+	OutboundTags   []string
 }
 
 // BuildRoutingPreview preserves the single known 3x-ui internal API routing
@@ -73,18 +74,21 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 	if raw, exists := routing["rules"]; exists {
 		if err := json.Unmarshal(raw, &existing); err != nil { return Preview{}, errors.New("existing Xray routing.rules is invalid") }
 	}
-	var apiRule json.RawMessage
-	switch len(existing) {
-	case 0:
-		return Preview{}, errors.New("3x-ui internal API routing rule is missing; the panel would auto-insert it on save, so a reversible apply cannot be guaranteed")
-	case 1:
-		if !isPanelAPIRule(existing[0]) { return Preview{}, errors.New("unmanaged 3x-ui routing rule is present; refusing to overwrite or reorder it") }
-		apiRule = existing[0]
-	default:
-		return Preview{}, errors.New("additional 3x-ui routing rules are present; safe precedence migration is not implemented")
+	if len(existing) == 0 || !isPanelAPIRule(existing[0]) {
+		return Preview{}, errors.New("3x-ui internal API routing rule must be the first existing rule; refusing a non-reversible or ambiguous merge")
 	}
-	mergedRules := make([]json.RawMessage, 0, 1+len(fragment.Routing.Rules))
-	mergedRules = append(mergedRules, apiRule)
+	for i, rule := range existing[1:] {
+		if isPanelAPIRule(rule) {
+			return Preview{}, fmt.Errorf("duplicate 3x-ui internal API routing rule at existing index %d", i+1)
+		}
+	}
+	// Xray evaluates routing rules in order. Keep every operator-owned rule
+	// byte-for-byte (semantically) in its original position after the panel API
+	// rule, then append RouteWeaver rules. Existing operator rules therefore
+	// retain precedence over generated policy; they are never silently moved
+	// behind a broader RouteWeaver match or discarded.
+	mergedRules := make([]json.RawMessage, 0, len(existing)+len(fragment.Routing.Rules))
+	mergedRules = append(mergedRules, existing...)
 	mergedRules = append(mergedRules, fragment.Routing.Rules...)
 	rulesJSON, err := json.Marshal(mergedRules)
 	if err != nil { return Preview{}, fmt.Errorf("encode generated routing rules: %w", err) }
@@ -101,7 +105,7 @@ func BuildRoutingPreview(template Template, generatedRouting []byte) (Preview, e
 	if err != nil { return Preview{}, fmt.Errorf("encode Xray preview: %w", err) }
 	output = append(output, '\n')
 	if !json.Valid(output) || bytes.TrimSpace(output)[0] != '{' { return Preview{}, errors.New("generated Xray preview failed JSON validation") }
-	return Preview{Config: output, AddedRules: len(fragment.Routing.Rules), OutboundTags: tags}, nil
+	return Preview{Config: output, AddedRules: len(fragment.Routing.Rules), PreservedRules: len(existing)-1, OutboundTags: tags}, nil
 }
 
 // ValidatePreviewForCurrent allows only RouteWeaver routing changes on top of
@@ -129,14 +133,22 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 	if raw := beforeRouting["rules"]; len(raw) > 0 {
 		if err := json.Unmarshal(raw, &oldRules); err != nil { return errors.New("current panel routing rules are invalid") }
 	}
-	if len(oldRules) != 1 || !isPanelAPIRule(oldRules[0]) {
-		return errors.New("current template must contain exactly one 3x-ui internal API rule; refusing non-reversible apply")
+	if len(oldRules) == 0 || !isPanelAPIRule(oldRules[0]) {
+		return errors.New("current template must contain the 3x-ui internal API rule as its first rule")
 	}
-	if raw := desiredRouting["rules"]; len(raw) == 0 || json.Unmarshal(raw, &newRules) != nil || len(newRules) < 2 {
-		return errors.New("preview must contain the internal API rule followed by non-empty RouteWeaver routing.rules")
+	for i, rule := range oldRules[1:] {
+		if isPanelAPIRule(rule) {
+			return fmt.Errorf("current template contains a duplicate 3x-ui internal API rule at index %d", i+1)
+		}
 	}
-	if !isPanelAPIRule(newRules[0]) { return errors.New("preview does not preserve the 3x-ui internal API rule at the first position") }
-	if !sameJSON(oldRules[0], newRules[0]) { return errors.New("preview changes the existing 3x-ui internal API rule") }
+	if raw := desiredRouting["rules"]; len(raw) == 0 || json.Unmarshal(raw, &newRules) != nil || len(newRules) <= len(oldRules) {
+		return errors.New("preview must preserve all existing routing rules and append non-empty RouteWeaver rules")
+	}
+	for i, oldRule := range oldRules {
+		if !sameJSON(oldRule, newRules[i]) {
+			return fmt.Errorf("preview changes or reorders existing operator routing rule at index %d", i)
+		}
+	}
 	for key, raw := range beforeRouting {
 		if key == "rules" || key == "domainStrategy" { continue }
 		other, ok := desiredRouting[key]
@@ -157,7 +169,7 @@ func ValidatePreviewForCurrent(current Template, desiredRaw []byte) error {
 			return fmt.Errorf("DNS outbound %q contains numeric qType 0, which 3x-ui rewrites on save; refusing apply", outbound.Tag)
 		}
 	}
-	for i, raw := range newRules[1:] {
+	for i, raw := range newRules[len(oldRules):] {
 		var rule struct { OutboundTag string `json:"outboundTag"` }
 		if err := json.Unmarshal(raw, &rule); err != nil || rule.OutboundTag == "" || !available[rule.OutboundTag] {
 			return fmt.Errorf("preview rule %d references an invalid or unavailable outbound tag", i)
