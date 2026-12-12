@@ -272,6 +272,27 @@ func TestValidatePreviewForCurrentAcceptsPreservedOperatorRules(t *testing.T) {
 }
 
 
+func TestValidatePreviewForCurrentRequiresLeadingPrivateGuardForServerBlockProfile(t *testing.T) {
+	outbounds := \`"outbounds":[{"tag":"direct","protocol":"freedom"},{"tag":"block","protocol":"blackhole"},{"tag":"vpn","protocol":"vless"}]\`
+	api := \`{"type":"field","inboundTag":["api"],"outboundTag":"api"}\`
+	privateGuard := \`{"type":"field","outboundTag":"block","ip":["geoip:private"]}\`
+	privateDomain := \`{"ruleTag":"rw-private-domains","outboundTag":"block"}\`
+	privateIP := \`{"ruleTag":"rw-private-ip","outboundTag":"block"}\`
+	defaultRule := \`{"ruleTag":"rw-default-direct","outboundTag":"direct"}\`
+
+	withoutGuard := Template{RawConfig: []byte(\`{\`+outbounds+\`,"routing":{"rules":[\`+api+\`]}}\`)}
+	unsafe := []byte(\`{\`+outbounds+\`,"routing":{"rules":[\`+api+\`,\`+privateDomain+\`,\`+privateIP+\`,\`+defaultRule+\`]}}\`)
+	if err := ValidatePreviewForCurrent(withoutGuard, unsafe); err == nil || !strings.Contains(err.Error(), "requires the existing geoip:private BLOCK rule") {
+		t.Fatalf("server-side private BLOCK must fail without leading guard, got %v", err)
+	}
+
+	withGuard := Template{RawConfig: []byte(\`{\`+outbounds+\`,"routing":{"rules":[\`+api+\`,\`+privateGuard+\`]}}\`)}
+	safe := []byte(\`{\`+outbounds+\`,"routing":{"rules":[\`+api+\`,\`+privateGuard+\`,\`+privateDomain+\`,\`+privateIP+\`,\`+defaultRule+\`]}}\`)
+	if err := ValidatePreviewForCurrent(withGuard, safe); err != nil {
+		t.Fatalf("server-side private BLOCK with leading guard should be accepted: %v", err)
+	}
+}
+
 func TestBuildRoutingPreviewRejectsDuplicateInternalAPIRule(t *testing.T) {
 	apiRule := map[string]any{"type": "field", "inboundTag": []string{"api"}, "outboundTag": "api"}
 	template := Template{RawConfig: encodePreviewTestJSON(t, map[string]any{
