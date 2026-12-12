@@ -35,6 +35,18 @@ type Decision struct {
 
 // Policy contains normalized domain suffixes and IP prefixes.
 // Domain entries match the exact domain and all its subdomains.
+var standardPrivateCIDRs = []string{
+	"0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16",
+	"172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4",
+	"::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
+}
+
+// StandardPrivateCIDRs returns a copy of the baseline local and special-use
+// networks protected by the private policy, independent of external GeoIP data.
+func StandardPrivateCIDRs() []string {
+	return append([]string(nil), standardPrivateCIDRs...)
+}
+
 type Policy struct {
 	PrivateAction       Action
 	BlockedDomains      []string
