@@ -207,7 +207,7 @@ routeweaver apply-3xui --confirm \
 Команда экспериментальная. Не используйте её на production-панели до тестирования на отдельной 3x-ui с той же версией. Текущая реализация не даёт обещания безотказного rollback при сетевой изоляции панели, сбое процесса или параллельных изменениях.
 
 
-Generated policy always emits the built-in Xray `geoip:private` matcher for standard private/special-use IP ranges. Additional operator CIDRs from `private_networks` are emitted separately as `geoip:ROUTEWEAVER_PRIVATE`; both rules use the same configured `private_action`. This prevents a server BLOCK profile from silently omitting standard private IP protection when the custom CIDR list is empty.
+The RouteWeaver GeoIP artifact is a dedicated category set, not the stock Xray `geoip.dat`. Its `ROUTEWEAVER_PRIVATE` category always contains standard private/special-use IP ranges plus any operator CIDRs from `private_networks`; the generated `geoip:ROUTEWEAVER_PRIVATE` rule uses the configured `private_action`. This keeps the server BLOCK profile self-contained without relying on a stock `PRIVATE` entry that may not exist in the RouteWeaver-owned asset.
 
 ### Совместимость со стандартным шаблоном 3x-ui
 
