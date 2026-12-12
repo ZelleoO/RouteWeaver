@@ -127,7 +127,7 @@ func TestBuildRoutingPreviewRejectsMissingInternalAPIRule(t *testing.T) {
 		"rules": []any{map[string]any{"type": "field", "outboundTag": "direct"}},
 	}})
 	_, err := BuildRoutingPreview(template, generated)
-	if err == nil || !strings.Contains(err.Error(), "internal API routing rule is missing") {
+	if err == nil || !strings.Contains(err.Error(), "must be the first existing rule") {
 		t.Fatalf("expected refusal without API rule, got %v", err)
 	}
 }
@@ -226,5 +226,20 @@ func TestValidatePreviewForCurrentAcceptsPreservedOperatorRules(t *testing.T) {
 	tampered := []byte(`{"outbounds":[{"tag":"direct"},{"tag":"vpn"},{"tag":"block"}],"routing":{"rules":[{"type":"field","inboundTag":["api"],"outboundTag":"api"},{"type":"field","outboundTag":"direct","ip":["geoip:private"]},{"type":"field","outboundTag":"block","protocol":["bittorrent"]},{"type":"field","outboundTag":"vpn","domain":["domain:example.org"]}]}}`)
 	if err := ValidatePreviewForCurrent(current, tampered); err == nil {
 		t.Fatal("modified existing private-IP rule was accepted")
+	}
+}
+
+
+func TestBuildRoutingPreviewRejectsDuplicateInternalAPIRule(t *testing.T) {
+	apiRule := map[string]any{"type": "field", "inboundTag": []string{"api"}, "outboundTag": "api"}
+	template := Template{RawConfig: encodePreviewTestJSON(t, map[string]any{
+		"outbounds": []any{map[string]any{"tag": "direct"}, map[string]any{"tag": "vpn"}},
+		"routing": map[string]any{"rules": []any{apiRule, apiRule}},
+	})}
+	generated := encodePreviewTestJSON(t, map[string]any{"routing": map[string]any{
+		"rules": []any{map[string]any{"type": "field", "outboundTag": "vpn"}},
+	}})
+	if _, err := BuildRoutingPreview(template, generated); err == nil || !strings.Contains(err.Error(), "duplicate 3x-ui internal API") {
+		t.Fatalf("expected duplicate API rule rejection, got %v", err)
 	}
 }
