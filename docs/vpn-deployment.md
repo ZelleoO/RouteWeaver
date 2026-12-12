@@ -30,7 +30,7 @@ For this server-side proxy deployment, the intended policy is `private_action: "
 - The generic example keeps DIRECT for backwards compatibility. Use `config/policy.server.example.yaml` as the starting point for the RU ENTRY server profile, then set the actual outbound tags after read-only inspection.
 - No production template has been inspected in this work session; the last recorded RU state is historical and must be re-read before any future apply.
 
-The server example emits a `geoip:ROUTEWEAVER_PRIVATE` rule. The RouteWeaver-owned GeoIP artifact always contains standard private/special-use CIDRs and adds operator-defined `private_networks`; all are routed to BLOCK under `private_action: block`.
+The server example emits a `geoip:ROUTEWEAVER_PRIVATE` rule. The RouteWeaver-owned GeoIP artifact contains both `PRIVATE` (for existing `geoip:private` finalRules) and `ROUTEWEAVER_PRIVATE` (standard private/special-use CIDRs plus operator-defined `private_networks`); the generated private rule routes these destinations to BLOCK under `private_action: block`.
 
 ## 1. Read-only reconnaissance
 
