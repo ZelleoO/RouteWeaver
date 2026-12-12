@@ -97,7 +97,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" go build \
+          export CGO_ENABLED=0
+          export GOOS=linux
+          export GOARCH
+          go build \
             -trimpath \
             -ldflags="-s -w -X main.version=$VERSION" \
             -o "dist/routeweaver-installer-linux-$GOARCH" ./cmd/routeweaver-installer
