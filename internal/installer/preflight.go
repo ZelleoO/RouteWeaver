@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -113,7 +114,8 @@ func resolveOSReleasePath(root string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read os-release symlink: %w", err)
 	}
-	normalizedTarget := path.Clean(strings.ReplaceAll(target, "\\\\", "/"))\n\tif normalizedTarget != "../usr/lib/os-release" || filepath.IsAbs(target) {
+	normalizedTarget := path.Clean(strings.ReplaceAll(target, "\\", "/"))
+	if normalizedTarget != "../usr/lib/os-release" || filepath.IsAbs(target) {
 		return "", errors.New("os-release symlink target is not the supported ../usr/lib/os-release path")
 	}
 	resolved := filepath.Join(root, "usr", "lib", "os-release")
