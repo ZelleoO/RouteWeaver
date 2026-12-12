@@ -13,7 +13,7 @@ import (
 	"github.com/ZelleoO/RouteWeaver/internal/updater"
 )
 
-var version = "dev"\n\nvar version = "dev"
+var version = "dev"
 
 const defaultInstallPath = "/usr/local/bin/routeweaver"
 
