@@ -2,7 +2,14 @@
 
 package threexui
 
-import (\n\t"context"\n\t"os"\n\t"path/filepath"\n\t"strings"\n\t"testing"\n\t"time"\n)
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestVerifyLoopbackListener(t *testing.T) {
 	valid := "LISTEN 0 4096 127.0.0.1:13852 0.0.0.0:* users:((\"x-ui\",pid=1234,fd=3))\n"
