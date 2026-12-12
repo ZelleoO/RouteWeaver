@@ -22,8 +22,8 @@ var assetSystemdUnitPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:-]*
 
 // ResolveAssetDirectoryForService prefers explicit operator overrides, then
 // the environment of the actual systemd service, and finally the directory
-// containing the supplied Xray executable. The systemd output is inspected in
-// memory only; unrelated environment variables are never logged or returned.
+// containing the supplied Xray executable. EnvironmentFiles are detected but
+// deliberately fail closed until their syntax and path trust can be verified.
 func ResolveAssetDirectoryForService(ctx context.Context, unit, xrayBinary string) (string, error) {
 	if ctx == nil {
 		return "", errors.New("asset discovery requires a context")
@@ -41,20 +41,40 @@ func ResolveAssetDirectoryForService(ctx context.Context, unit, xrayBinary strin
 	}
 	commandCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	command := exec.CommandContext(commandCtx, "systemctl", "show", unit, "--property=Environment", "--value")
+	command := exec.CommandContext(commandCtx, "systemctl", "show", unit, "--property=Environment", "--property=EnvironmentFiles")
 	output := &boundedAssetOutput{limit: maxSystemdEnvironmentBytes}
 	command.Stdout = output
 	command.Stderr = io.Discard
 	if err := command.Run(); err != nil {
 		return "", fmt.Errorf("could not inspect the %s service environment for Xray asset paths", unit)
 	}
-	if value := parseSystemdAssetDirectory(output.String()); value != "" {
+	environment, environmentFiles := parseSystemdEnvironmentProperties(output.String())
+	if environmentFiles != "" && environmentFiles != "[]" {
+		return "", errors.New("the systemd service uses EnvironmentFiles; automatic Xray asset discovery stops safely until those files can be validated")
+	}
+	if value := parseSystemdAssetDirectory(environment); value != "" {
 		return validateAssetDirectory(value)
 	}
 	if strings.TrimSpace(xrayBinary) == "" || !filepath.IsAbs(xrayBinary) {
 		return "", errors.New("Xray asset directory was not present in the service environment and the Xray executable path is not absolute")
 	}
 	return validateAssetDirectory(filepath.Dir(filepath.Clean(xrayBinary)))
+}
+
+func parseSystemdEnvironmentProperties(output string) (environment, environmentFiles string) {
+	for _, line := range strings.Split(output, "\n") {
+		name, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		switch name {
+		case "Environment":
+			environment = value
+		case "EnvironmentFiles":
+			environmentFiles = strings.TrimSpace(value)
+		}
+	}
+	return environment, environmentFiles
 }
 
 func validateAssetDirectory(value string) (string, error) {

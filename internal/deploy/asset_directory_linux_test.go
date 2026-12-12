@@ -31,6 +31,16 @@ func TestParseSystemdAssetDirectoryRejectsUnsafeValues(t *testing.T) {
 	}
 }
 
+func TestParseSystemdEnvironmentProperties(t *testing.T) {
+	environment, files := parseSystemdEnvironmentProperties("Environment=XRAY_LOCATION_ASSET=/opt/x-ui/assets TOKEN=secret\nEnvironmentFiles=/etc/default/x-ui (ignore_errors=no)\n")
+	if environment != "XRAY_LOCATION_ASSET=/opt/x-ui/assets TOKEN=secret" {
+		t.Fatalf("unexpected environment property %q", environment)
+	}
+	if files != "/etc/default/x-ui (ignore_errors=no)" {
+		t.Fatalf("unexpected EnvironmentFiles property %q", files)
+	}
+}
+
 func TestResolveAssetDirectoryForServiceReadsOnlyKnownSystemdVariable(t *testing.T) {
 	dir := t.TempDir()
 	systemctl := filepath.Join(dir, "systemctl")
@@ -38,7 +48,7 @@ func TestResolveAssetDirectoryForServiceReadsOnlyKnownSystemdVariable(t *testing
 	if err := os.Mkdir(assetDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\nprintf 'API_TOKEN=secret XUI_BIN_FOLDER=/opt/x-ui/bin XRAY_LOCATION_ASSET=" + assetDir + "\\n'\n"
+	script := "#!/bin/sh\nprintf 'Environment=API_TOKEN=secret XUI_BIN_FOLDER=/opt/x-ui/bin XRAY_LOCATION_ASSET=" + assetDir + "\\nEnvironmentFiles=\\n'\n"
 	if err := os.WriteFile(systemctl, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -54,6 +64,29 @@ func TestResolveAssetDirectoryForServiceReadsOnlyKnownSystemdVariable(t *testing
 	}
 	if got != assetDir {
 		t.Fatalf("asset directory = %q, want %q", got, assetDir)
+	}
+}
+
+func TestResolveAssetDirectoryForServiceFailsClosedOnEnvironmentFiles(t *testing.T) {
+	dir := t.TempDir()
+	systemctl := filepath.Join(dir, "systemctl")
+	assetDir := filepath.Join(dir, "assets")
+	if err := os.Mkdir(assetDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nprintf 'Environment=XRAY_LOCATION_ASSET=/ignored/path\\nEnvironmentFiles=/etc/default/x-ui (ignore_errors=no)\\n'\n"
+	if err := os.WriteFile(systemctl, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"ROUTEWEAVER_XRAY_ASSET_DIR", "XRAY_LOCATION_ASSET", "xray.location.asset", "XUI_BIN_FOLDER"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("PATH", dir)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := ResolveAssetDirectoryForService(ctx, "x-ui.service", filepath.Join(assetDir, "xray"))
+	if err == nil || !strings.Contains(err.Error(), "EnvironmentFiles") {
+		t.Fatalf("expected fail-closed EnvironmentFiles error, got %v", err)
 	}
 }
 
